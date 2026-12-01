@@ -109,6 +109,7 @@ test.describe('sobre el build', () => {
     ['/expenses', '/expenses/analytics'],
     ['/roles', '/roles/templates'],
     ['/billing/invoices', '/billing/wo-to-be-billed'],
+    ['/billing/wo-to-be-billed', '/billing/reconciliations'],
   ]
 
   for (const [from, to] of PAIRS) {

@@ -19,15 +19,20 @@ export type FormDialogProps = {
   bodyClassName?: string
 }
 
-/** Bloque del cuerpo del modal: tarjeta como la de `FilterPanel`, con encabezado opcional. */
+/**
+ * Bloque de formulario: tarjeta como la de `FilterPanel`, con encabezado opcional. Va en el cuerpo del modal y también
+ * suelto en una pantalla (la barra del cheque de Reconciliations). `actions`: botones a la derecha del encabezado.
+ */
 export function FormSection({
   title,
   icon: Icon,
+  actions,
   className,
   children,
 }: {
   title?: React.ReactNode
   icon?: LucideIcon
+  actions?: React.ReactNode
   className?: string
   children: React.ReactNode
 }) {
@@ -40,7 +45,8 @@ export function FormSection({
               <Icon className="h-3.5 w-3.5" />
             </div>
           ) : null}
-          <h2 className="text-sm font-semibold text-foreground">{title}</h2>
+          <h2 className="flex min-w-0 flex-wrap items-center gap-2 text-sm font-semibold text-foreground">{title}</h2>
+          {actions ? <div className="ml-auto flex shrink-0 items-center gap-1.5">{actions}</div> : null}
         </div>
       ) : null}
       <div className={cn('min-w-0 p-4', className)}>{children}</div>

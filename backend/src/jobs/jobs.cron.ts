@@ -12,11 +12,13 @@ const DAILY_CRON = '30 0 * * *'
 const WATCHDOG_CRON = '0 9 * * *'
 /** 01:00 NY: reconsulta de los VIN resueltos por patrón, después del snapshot (plans/plan-vin-recheck). */
 const VIN_RECHECK_CRON = '0 1 * * *'
+/** Cada minuto: el estado de pago de las invoices que cambiaron (plans/plan-reconciliations-v0 §7.4). */
+const PAY_STATUS_CRON = '* * * * *'
 
 /**
  * Crons de los jobs, registrados al arrancar solo si corresponde (ver `jobs-env.ts`): en dev
  * nunca, en producción con JOBS_CRON_ENABLED=true. `JOBS_CRON_EXPR` / `JOBS_WATCHDOG_CRON_EXPR` /
- * `JOBS_VIN_RECHECK_CRON_EXPR` acortan las expresiones para probar en local con JOBS_DEV_FORCE.
+ * `JOBS_VIN_RECHECK_CRON_EXPR` / `JOBS_PAY_STATUS_CRON_EXPR` acortan las expresiones para probar en local con JOBS_DEV_FORCE.
  */
 @Injectable()
 export class JobsCron implements OnApplicationBootstrap {
@@ -40,6 +42,9 @@ export class JobsCron implements OnApplicationBootstrap {
     )
     this.add('car-vin-recheck-daily', process.env.JOBS_VIN_RECHECK_CRON_EXPR?.trim() || VIN_RECHECK_CRON, () =>
       this.runner.run('car-vin-recheck', {}, 'cron'),
+    )
+    this.add('payment-status-refresh', process.env.JOBS_PAY_STATUS_CRON_EXPR?.trim() || PAY_STATUS_CRON, () =>
+      this.runner.run('payment-status-refresh', {}, 'cron'),
     )
   }
 

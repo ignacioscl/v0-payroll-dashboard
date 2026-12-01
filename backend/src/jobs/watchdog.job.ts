@@ -9,8 +9,27 @@ import { emptyJobResult, JobContext, JobHandler, JobResult } from './job.interfa
 /** La corrida diaria tiene que haber terminado `ok` en las últimas 26 h. */
 export const DAILY_RUN_MAX_AGE_MS = 26 * 3_600_000
 
-/** Jobs que el watchdog y `/api/health/jobs` vigilan (corren por cron una vez por día). */
-export const CRITICAL_DAILY_JOBS = ['payroll-snapshot', 'car-vin-recheck'] as const
+/**
+ * La ventana de cada job según su frecuencia (regla `worker-jobs`): `payment-status-refresh` corre cada minuto, así que
+ * 15 minutos sin una corrida ok ya es atraso (plans/plan-reconciliations-v0 §14, review de código R13). Los demás, 26 h.
+ */
+export const JOB_RUN_MAX_AGE_MS: Record<string, number> = {
+  'payment-status-refresh': 15 * 60_000,
+}
+
+export function jobRunMaxAgeMs(jobName: string): number {
+  return JOB_RUN_MAX_AGE_MS[jobName] ?? DAILY_RUN_MAX_AGE_MS
+}
+
+function ageLabel(ms: number): string {
+  return ms % 3_600_000 === 0 ? `${ms / 3_600_000} h` : `${Math.round(ms / 60_000)} min`
+}
+
+/**
+ * Jobs que el watchdog y `/api/health/jobs` vigilan: su última corrida por cron terminó ok y dentro de su ventana
+ * (`jobRunMaxAgeMs`: 26 h los diarios, 15 min `payment-status-refresh`, que corre cada minuto).
+ */
+export const CRITICAL_DAILY_JOBS = ['payroll-snapshot', 'car-vin-recheck', 'payment-status-refresh'] as const
 
 /** Motivo por el que la corrida diaria de un job no está al día, o null si está bien. */
 export async function dailyRunProblem(runs: JobRunService, jobName: string): Promise<string | null> {
@@ -19,9 +38,10 @@ export async function dailyRunProblem(runs: JobRunService, jobName: string): Pro
   if (last.status === 'failed') return `last daily run failed (run ${last.id}, ${last.startedAt} UTC)`
   const lastOk = last.status === 'ok' ? last : await runs.lastOf(jobName, 'cron', 'ok')
   if (!lastOk) return 'no successful daily run'
-  const since = utcNow(new Date(Date.now() - DAILY_RUN_MAX_AGE_MS))
+  const maxAge = jobRunMaxAgeMs(jobName)
+  const since = utcNow(new Date(Date.now() - maxAge))
   if (String(lastOk.finishedAt ?? lastOk.startedAt) < since) {
-    return `last successful daily run is older than 26 h (run ${lastOk.id}, ${lastOk.startedAt} UTC)`
+    return `last successful run is older than ${ageLabel(maxAge)} (run ${lastOk.id}, ${lastOk.startedAt} UTC)`
   }
   return null
 }

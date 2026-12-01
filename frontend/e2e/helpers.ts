@@ -151,6 +151,19 @@ export async function setAllDealers(page: Page, scope: Locator, checked: boolean
  */
 async function chooseOneDealer(page: Page, scope: Locator, name?: string) {
   const popover = page.locator('[data-slot="popover-content"]')
+  // Otro desplegable abierto (p. ej. Department, que queda abierto al elegir) o todavía cerrándose con su animación deja
+  // dos buscadores en pantalla y el de dealers no se puede distinguir. Primero se espera a que termine de cerrarse; si
+  // sigue abierto, Escape (solo entonces: en celular, un Escape sin desplegable cierra la hoja de filtros). 29/11/2026.
+  if (await popover.count()) {
+    const gone = await expect(popover)
+      .toHaveCount(0, { timeout: 2_000 })
+      .then(() => true)
+      .catch(() => false)
+    if (!gone) {
+      await page.keyboard.press('Escape')
+      await expect(popover).toHaveCount(0)
+    }
+  }
   await (await dealersComboReady(scope)).click()
   await expect(popover.locator('[cmdk-input]')).toBeVisible()
   const single = (await popover.locator('button').filter({ hasText: /All Dealers/i }).count()) === 0

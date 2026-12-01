@@ -19,8 +19,9 @@ export interface HeaderFilters {
   /** Tope del rango de fechas, en años (Punch Report: 1). */
   maxRangeYears?: number
   /**
-   * `woToBeBilled`: el combo de dealers de a uno y el calendario con el dealer y el rango propios de WO to be Billed
-   * (`woDealers` / `woDateRange` del contexto), que arrancan vacíos y se recuerdan 30 minutos.
+   * `woToBeBilled`: el combo de dealers de a uno y el calendario con el dealer y el rango propios de la pantalla
+   * (`woDealers` / `woDateRange` del contexto): WO to be Billed (se recuerdan 30 minutos) y Reconciliations (el dealer
+   * se recuerda igual; el rango arranca siempre vacío).
    */
   dealer?: 'woToBeBilled'
 }
@@ -34,6 +35,9 @@ const ROWS: { matches: (pathname: string) => boolean; filters: HeaderFilters }[]
   { matches: under('/billing/invoices'), filters: { search: true, district: true, date: 'invoice' } },
   // WO to be Billed: su dealer (de a uno) y su rango, vacíos al entrar como legacy; sin buscador ni distritos.
   { matches: under('/billing/wo-to-be-billed'), filters: { search: false, district: false, date: 'woToBeBilled', dealer: 'woToBeBilled' } },
+  // Reconciliations: el mismo combo de un dealer a la vez y su rango (sobre la Check Date), que arranca vacío al entrar
+  // (plans/plan-reconciliations-v0, P7 y §2 fila 2). Lo de cada pantalla se recuerda aparte (`enterWoToBeBilled`).
+  { matches: under('/billing/reconciliations'), filters: { search: false, district: false, date: 'woToBeBilled', dealer: 'woToBeBilled' } },
   { matches: under('/roles'), filters: { search: true, district: false, date: null } },
   { matches: under('/expenses'), filters: { search: false, district: false, date: 'range' } },
   { matches: under('/issues'), filters: { search: true, district: false, date: 'range', maxRangeYears: 1 } },

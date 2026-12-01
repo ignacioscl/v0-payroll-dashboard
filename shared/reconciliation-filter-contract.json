@@ -1,0 +1,23 @@
+{
+  "_doc": "Reconciliations (plans/plan-reconciliations-v0, T11.1): el pedido que arma la pantalla para cada filtro. Lo usan lib/srs-reconciliations-api.test.ts (el front arma exactamente esto) y backend/src/srs/billing/reconciliation-filter-contract.spec.ts (el ValidationPipe real no descarta ninguna clave).",
+  "cases": [
+    {
+      "name": "al entrar: dealer, sin rango, Pending",
+      "input": { "idDealer": 664, "dateFrom": null, "dateTo": null, "checkNumber": "", "amount": "", "total": "", "status": "0", "notes": "" },
+      "request": { "idDealer": 664, "status": "0" },
+      "query": "idDealer=664&status=0"
+    },
+    {
+      "name": "todos los filtros",
+      "input": { "idDealer": 340, "dateFrom": "2026-10-01", "dateTo": "2026-10-31", "checkNumber": " 1237 ", "amount": "5545.00", "total": "5545", "status": "1", "notes": " ach " },
+      "request": { "idDealer": 340, "dateFrom": "2026-10-01", "dateTo": "2026-10-31", "checkNumber": "1237", "amount": 5545, "total": 5545, "status": "1", "notes": "ach" },
+      "query": "idDealer=340&dateFrom=2026-10-01&dateTo=2026-10-31&checkNumber=1237&amount=5545&total=5545&status=1&notes=ach"
+    },
+    {
+      "name": "Clear all: todos los estados, un monto en cero",
+      "input": { "idDealer": 664, "dateFrom": null, "dateTo": null, "checkNumber": "", "amount": "0", "total": "", "status": "", "notes": "" },
+      "request": { "idDealer": 664, "amount": 0 },
+      "query": "idDealer=664&amount=0"
+    }
+  ]
+}

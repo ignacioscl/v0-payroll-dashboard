@@ -156,6 +156,35 @@ test.describe('La X en todo buscador', () => {
   })
 })
 
+test.describe('La X en el buscador de Reconciliations', () => {
+  test.beforeEach(async ({ page }) => {
+    test.skip(E2E_MISSING_USER, E2E_MISSING_USER_REASON)
+    await login(page)
+  })
+
+  // plans/plan-reconciliations-v0, T11.5: «Check #» borra solo ese filtro y deja el Status como estaba.
+  test('«Check #» en Reconciliations: borra ese filtro y deja los demás como estaban', async ({ page }) => {
+    await page.goto('/billing/reconciliations')
+    await pickDealerAndRange(page, 'Tesla Orange Park Mall Pop-Up', '06/01/2026', '10/31/2026')
+    // Los filtros de cheques están en la solapa «Checks» (mock v2).
+    await page.getByRole('tab', { name: /^Checks/ }).click()
+    const input = page.locator('#recon-filter-checkNumber')
+    if (!(await input.isVisible().catch(() => false))) {
+      await page.locator('main').getByRole('button', { name: /^Filters/ }).click()
+    }
+    await expect(input).toBeEnabled()
+    await page.getByRole('radio', { name: 'Reconciled' }).click()
+    const chipsBefore = await page.getByRole('button', { name: /^Clear Status: / }).allInnerTexts()
+    await input.fill('650')
+    const clear = input.locator('xpath=..').getByRole('button', { name: 'Clear search' })
+    await expectClearInside(input, clear)
+    await clear.click()
+    await expect(input).toHaveValue('')
+    await expectFocused(input)
+    expect(await page.getByRole('button', { name: /^Clear Status: / }).allInnerTexts(), 'el Status sigue igual').toEqual(chipsBefore)
+  })
+})
+
 test.describe('Panel de filtros del celular', () => {
   test('la lista de dealers se recorre con la rueda', async ({ page }, testInfo) => {
     test.skip(testInfo.project.name !== 'mobile', 'el panel de filtros es del celular')

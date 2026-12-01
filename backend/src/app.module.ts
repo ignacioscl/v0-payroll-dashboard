@@ -35,6 +35,7 @@ import { SrsLogGenericModule } from './features/srs-log-generic/srs-log-generic.
 import { SrsLogChangeModule } from './features/srs-log-change/srs-log-change.module'
 import { SrsInvoiceModule } from './features/srs-invoice/srs-invoice.module'
 import { SrsInvoiceStatementModule } from './features/srs-invoice-statement/srs-invoice-statement.module'
+import { SrsBillingFeatureModule } from './features/srs-billing/srs-billing.module'
 // --- Monthly Closing y Window Tint Closing (plans/plan-monthly-closing, plans/plan-reporte-tint) ---
 import { SrsMonthlyClosingModule } from './srs/monthly-closing/monthly-closing.module'
 // --- Jobs (worker) ---
@@ -95,6 +96,7 @@ import { validateEnv } from './config/env.validation'
     // WO to be Billed (plans/plan-wo-to-be-billed-v0): eliminar WO / RO# PO# y generar invoices.
     SrsInvoiceModule,
     SrsInvoiceStatementModule,
+    SrsBillingFeatureModule,
     JobsModule,
     //TemplateModule
     //NO BORRAR LA LINEA DE ARRIBA

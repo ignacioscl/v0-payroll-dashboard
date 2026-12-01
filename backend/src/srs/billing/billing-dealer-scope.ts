@@ -33,6 +33,17 @@ export async function assertDealerInScope(
   }
 }
 
+/** Lo mismo que `assertDealerInScope`, como respuesta: para decidir fila por fila sin cortar el pedido entero. */
+export async function isDealerInScope(ctx: SrsContext, idDealer: number, reader: DealerScopeReader): Promise<boolean> {
+  try {
+    await assertDealerInScope(ctx, idDealer, reader)
+    return true
+  } catch (err) {
+    if (err instanceof ForbiddenException) return false
+    throw err
+  }
+}
+
 export async function dealerRelExistsSql(
   db: SqlRunner,
   idDealer: number,

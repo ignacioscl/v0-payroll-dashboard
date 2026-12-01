@@ -1,0 +1,57 @@
+{
+  "_": "Casos compartidos de las reglas pareja de los datos del cheque de Reconciliations (plans/plan-reconciliations-v0, D16): backend/src/srs/billing/reconciliation-check-rules.ts <-> frontend/lib/billing/reconciliation-check-rules.ts. Los corren reconciliation-check-rules.spec.ts (jest) y reconciliation-check-rules.test.ts (vitest). `error` es el nombre de la constante del mensaje, o null si el valor vale.",
+  "today": "2026-11-28",
+  "dateMax": "2027-11-28",
+  "field": [
+    { "field": "checkNumber", "value": "58801", "error": null },
+    { "field": "checkNumber", "value": "", "error": "MSG_CHECK_NUMBER_REQUIRED" },
+    { "field": "checkNumber", "value": null, "error": "MSG_CHECK_NUMBER_REQUIRED" },
+    { "field": "checkNumber", "value": "1330.00", "error": "MSG_CHECK_NUMBER_DIGITS" },
+    { "field": "checkNumber", "value": "12a4", "error": "MSG_CHECK_NUMBER_DIGITS" },
+    { "field": "checkNumber", "value": "1111111111111111111111111111111111111111111111111111111111111111", "error": null },
+    { "field": "checkNumber", "value": "11111111111111111111111111111111111111111111111111111111111111111", "error": "MSG_CHECK_NUMBER_LONG" },
+    { "field": "amount", "value": 0, "error": null },
+    { "field": "amount", "value": 1250.5, "error": null },
+    { "field": "amount", "value": 99999999.99, "error": null },
+    { "field": "amount", "value": null, "error": "MSG_CHECK_AMOUNT_REQUIRED" },
+    { "field": "amount", "value": -1, "error": "MSG_CHECK_AMOUNT_RANGE" },
+    { "field": "amount", "value": 1.234, "error": "MSG_CHECK_AMOUNT_RANGE" },
+    { "field": "amount", "value": 10.001, "error": "MSG_CHECK_AMOUNT_RANGE" },
+    { "field": "amount", "value": 100000000, "error": "MSG_CHECK_AMOUNT_RANGE" },
+    { "field": "checkDate", "value": "2026-11-20", "error": null },
+    { "field": "checkDate", "value": "2027-11-28", "error": null },
+    { "field": "checkDate", "value": "", "error": "MSG_CHECK_DATE_REQUIRED" },
+    { "field": "checkDate", "value": "2026-02-30", "error": "MSG_CHECK_DATE_RANGE" },
+    { "field": "checkDate", "value": "0203-03-17", "error": "MSG_CHECK_DATE_RANGE" },
+    { "field": "checkDate", "value": "2027-11-29", "error": "MSG_CHECK_DATE_RANGE" },
+    { "field": "notes", "value": null, "error": null },
+    { "field": "notes", "value": "Paid in full, ñandú «ok» — 100%", "error": null },
+    { "field": "notes", "value": "Thanks 🙂", "error": "MSG_CHECK_NOTES_CHARS" }
+  ],
+  "existing": [
+    {
+      "name": "un cheque viejo con datos raros se guarda si no se tocan",
+      "current": { "checkNumber": "1330.00", "checkDate": "0203-03-17", "amount": -5, "notes": null },
+      "next": { "checkNumber": "1330.00", "checkDate": "0203-03-17", "amount": -5, "notes": "ok" },
+      "fields": []
+    },
+    {
+      "name": "lo que cambia se valida",
+      "current": { "checkNumber": "1330.00", "checkDate": "0203-03-17", "amount": -5, "notes": null },
+      "next": { "checkNumber": "1330.00", "checkDate": "0203-03-17", "amount": -6, "notes": null },
+      "fields": ["amount"]
+    },
+    {
+      "name": "un Amount de tres decimales es un cambio, no el mismo valor redondeado (review de código R11)",
+      "current": { "checkNumber": "58801", "checkDate": "2026-11-20", "amount": 10, "notes": null },
+      "next": { "checkNumber": "58801", "checkDate": "2026-11-20", "amount": 10.001, "notes": null },
+      "fields": ["amount"]
+    },
+    {
+      "name": "en el alta se valida todo",
+      "current": null,
+      "next": { "checkNumber": "x", "checkDate": "", "amount": null, "notes": null },
+      "fields": ["checkNumber", "checkDate", "amount"]
+    }
+  ]
+}

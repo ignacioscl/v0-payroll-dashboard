@@ -144,6 +144,7 @@ function purge() {
     `DELETE FROM LOG_CHANGE WHERE id_invoice_statement IN (${list});
      DELETE FROM INVOICE_STATEMENT_SEL_SER_REL WHERE id_statement IN (${list});
      DELETE FROM INVOICE_STATEMENT_INV_REL WHERE id_statement IN (${list});
+     DELETE FROM INVOICE_STATEMENT_PAY_STATUS WHERE id_statement IN (${list});
      DELETE FROM INVOICE_STATEMENT WHERE id IN (${list});`,
   )
 }

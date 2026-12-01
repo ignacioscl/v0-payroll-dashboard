@@ -30,6 +30,9 @@ import { OpenInvoicesCompareService } from './service/open-invoices-compare.serv
 import { WoToBeBilledController } from './controller/wo-to-be-billed.controller'
 import { WoToBeBilledRepository } from './repository/wo-to-be-billed.repository'
 import { WoToBeBilledService } from './service/wo-to-be-billed.service'
+import { ReconciliationController } from './controller/reconciliation.controller'
+import { ReconciliationRepository } from './repository/reconciliation.repository'
+import { ReconciliationService } from './service/reconciliation.service'
 
 @Module({
   imports: [
@@ -58,6 +61,9 @@ import { WoToBeBilledService } from './service/wo-to-be-billed.service'
     // WO to be Billed (plans/plan-wo-to-be-billed-v0, T4): la lectura; las escrituras van en features/srs-invoice*.
     WoToBeBilledRepository,
     WoToBeBilledService,
+    // Reconciliations (plans/plan-reconciliations-v0, T4): la lectura; las escrituras van en features/srs-billing.
+    ReconciliationRepository,
+    ReconciliationService,
   ],
   // The export controllers go before InvoiceController so `/invoices/export` and
   // `/invoices/list-export` are never read as `/invoices/:id/...`.
@@ -68,10 +74,21 @@ import { WoToBeBilledService } from './service/wo-to-be-billed.service'
     InvoiceController,
     GenericInvoiceController,
     WoToBeBilledController,
+    ReconciliationController,
   ],
   // BillingKpiRepository: Income por dealer y por línea para Monthly Closing (T1 de plans/plan-monthly-closing).
   // WoToBeBilledService / Repository: la generación (features/srs-invoice-statement) valida el filtro y lee las líneas
   // pendientes dentro de su transacción. Ninguno de los dos importa al feature: no hay ciclo.
-  exports: [BillingKpiService, InvoiceService, BillingKpiRepository, WoToBeBilledService, WoToBeBilledRepository],
+  // ReconciliationService / Repository: la conciliación (features/srs-billing) revisa el acceso y relee los totales
+  // dentro de su transacción.
+  exports: [
+    BillingKpiService,
+    InvoiceService,
+    BillingKpiRepository,
+    WoToBeBilledService,
+    WoToBeBilledRepository,
+    ReconciliationService,
+    ReconciliationRepository,
+  ],
 })
 export class SrsBillingModule {}

@@ -9,7 +9,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { E2E_MISSING_USER, E2E_MISSING_USER_REASON, login, pickAllDealersAndDatePreset, pickDealerAndRange } from './helpers'
 
-const PAGES = ['/billing/invoices', '/billing/wo-to-be-billed', '/', '/reports/production-vs-goal', '/roles/templates']
+const PAGES = ['/billing/invoices', '/billing/wo-to-be-billed', '/billing/reconciliations', '/', '/reports/production-vs-goal', '/roles/templates']
 
 async function tableProblems(page: Page) {
   return page.evaluate(() => {
@@ -52,6 +52,10 @@ test.describe('Tablas en celular', () => {
       // Con todos los dealers y un mes, para que las tablas tengan filas (los filtros no se guardan entre pantallas).
       // WO to be Billed es de a un dealer.
       if (path === '/billing/wo-to-be-billed') await pickDealerAndRange(page, 'Tesla Orange Park Mall Pop-Up', '11/10/2026')
+      else if (path === '/billing/reconciliations') {
+        // De a un dealer: al entrar, sus invoices abiertas (mock v2).
+        await pickDealerAndRange(page, 'Tesla Orange Park Mall Pop-Up', '06/01/2026', '11/30/2026')
+      }
       else if (path !== '/roles/templates') await pickAllDealersAndDatePreset(page, 'Last 30 days')
       await waitForTables(page)
       const rows = page.locator('main table tbody tr')

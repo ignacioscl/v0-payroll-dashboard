@@ -6,6 +6,12 @@ export const ROL_ACCION_INVOICE_SEND_EMAIL = 20
 export const ROL_ACCION_INVOICE_EDIT_PO_RO = 64
 /** District filter on invoice list (legacy districtManager). */
 export const ROL_ACCION_BILLING_DISTRICT = 69
+/**
+ * Reconciliation > Edit/Delete Reconciliation (legacy `app.binvoice_modal_recon.js:236`). Mismo número en
+ * `backend/src/srs/auth/srs-permission.repository.ts`. El Nest lo revisa en cada pedido (plans/plan-reconciliations-v0,
+ * D17); acá solo decide qué botones se ven.
+ */
+export const ROL_ACCION_RECONCILIATION_EDIT_DELETE = 31
 
 export function canDeleteInvoice(
   hasPermission: (id: number) => boolean,

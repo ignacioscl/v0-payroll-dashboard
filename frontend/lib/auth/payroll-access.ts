@@ -121,6 +121,19 @@ export function canAccessWoToBeBilled(
   )
 }
 
+/**
+ * Billing → Reconciliations (`/billing/reconciliations`, plans/plan-reconciliations-v0 T8): solo usuarios internos (D13,
+ * como hoy el botón de legacy) y admin o «Invoices > Modulde Access» (15). Crear un cheque no pide más (P6); editar o
+ * reabrir uno ajeno o Reconciled, y borrar, piden «Reconciliation > Edit/Delete Reconciliation» (31), que decide el Nest.
+ */
+export function canAccessReconciliations(
+  user: SrsMeUser | null | undefined,
+  hasPermission: (id: number) => boolean,
+): boolean {
+  if (!user || (user.isExternalSession ?? user.isCompanyTypeCompany)) return false
+  return adminOr(user, hasPermission, ROL_ACCION_INVOICES_MODULE_ACCESS)
+}
+
 /** @deprecated Prefer {@link canAccessBusinessKpis}. True only for Admin General (not Admin Company). */
 export function isAdminGeneralUser(user: SrsMeUser | null | undefined): boolean {
   if (!user?.isSystemAdmin) return false

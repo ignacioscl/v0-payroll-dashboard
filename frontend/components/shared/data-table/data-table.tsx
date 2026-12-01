@@ -918,6 +918,9 @@ export function DataTable<TData, TValue = unknown>({
       // La barra de arriba no tiene barra vertical y la tabla sí: se le suma ese ancho para que
       // las dos recorran lo mismo. Si no, la de arriba topea antes y tira de la tabla para atrás.
       setMirrorWidth(el.scrollWidth + (el.offsetWidth - el.clientWidth))
+      // El ancho de la barra vertical, para el detalle desplegado («full»): `100cqw` la incluye, y con barras visibles
+      // (mouse) el detalle quedaba pegado a ella, sin margen a la derecha (Ignacio, 29/11/2026).
+      el.style.setProperty('--dt-vscroll', `${el.offsetWidth - el.clientWidth}px`)
     }
     update()
     const ro = new ResizeObserver(update)
@@ -1131,8 +1134,12 @@ export function DataTable<TData, TValue = unknown>({
             <div
               className={cn(
                 'sticky left-0 z-[1]',
+                // «full»: el ancho de la tabla menos la barra azul de 4px de la izquierda (`border-l-4` de
+                // EXPANDED_DETAIL_CLASS) y menos la barra de scroll vertical (`--dt-vscroll`, la mide el efecto de
+                // arriba). Con `100cqw` a secas el panel se corría y se comía el margen derecho (Ignacio, 29/11/2026,
+                // Reconciliations: «¿por qué no tiene padding a la derecha?»).
                 subComponentLayout === 'full'
-                  ? 'w-[100cqw] min-w-0 max-w-[100cqw]'
+                  ? 'w-[calc(100cqw-4px-var(--dt-vscroll,0px))] min-w-0 max-w-[calc(100cqw-4px-var(--dt-vscroll,0px))]'
                   : 'w-max max-w-[min(100vw-3rem,56rem)]',
               )}
             >
@@ -1247,7 +1254,12 @@ export function DataTable<TData, TValue = unknown>({
           {/* NOTE: no `sticky` here — each `<th>` sticks on both axes itself
               (see getHeaderCellStyle). A sticky thead + sticky th drifts. */}
           <TableHeader
-            className={cn('[&_tr]:border-0', headerClassName)}
+            className={cn(
+              '[&_tr]:border-0',
+              // La casilla del encabezado de color: borde blanco, que se ve sobre ese fondo.
+              headerIsColored && '[&_[data-slot=checkbox]]:border-table-header-foreground/85',
+              headerClassName,
+            )}
           >
             {table.getHeaderGroups().map((group) => (
               <TableRow

@@ -68,6 +68,11 @@ export class EnvironmentVariables {
   @IsIn(['true', 'false'])
   JOBS_CRON_ENABLED?: string
 
+  /** «Open invoices» de Reconciliations lee INVOICE_STATEMENT_PAY_STATUS (plans/plan-reconciliations-v0, §7.7). */
+  @IsOptional()
+  @IsIn(['true', 'false'])
+  PAY_STATUS_READERS_ENABLED?: string
+
   @IsOptional()
   @Matches(/^\d{4}-\d{2}-\d{2}$/)
   PAYROLL_SNAPSHOT_FROM?: string

@@ -1,94 +1,129 @@
 'use client'
 
 import * as React from 'react'
-import { Filter, X } from 'lucide-react'
+import { Loader2, Plus, X } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import { parseWoInput, woNumbersToInput } from '@/lib/invoice-advanced-filters'
-import { cn } from '@/lib/utils'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { cleanWoNumber } from '@/lib/invoice-advanced-filters'
 import { useTranslation } from '@/lib/i18n/locale-context'
 
 interface WoNumberFilterProps {
   value: string[]
   onChange: (value: string[]) => void
   disabled?: boolean
+  /**
+   * Revisa que la WO exista para lo que mira la pantalla antes de agregarla: devuelve el mensaje si no sirve, o `null`.
+   * Cada pantalla pasa la suya (Invoices: que alguna invoice la tenga; Reconciliations: que tenga líneas abiertas).
+   */
+  validate?: (wo: string) => Promise<string | null>
+  /** Para el `id` del campo (dos filtros en la misma página no comparten id). */
+  idPrefix?: string
 }
 
-export function WoNumberFilter({ value, onChange, disabled }: WoNumberFilterProps) {
+/**
+ * Filtro de WO de a una (pedido de Ignacio, 29/11/2026, en lugar del cuadro de texto libre «Multiple work orders»):
+ * se escribe una WO y se agrega con Enter o con el botón «+»; queda como etiqueta con su X. No entra una repetida
+ * (sin importar mayúsculas), ni una con espacios o comas (de a una), ni una que la pantalla no encuentra. El error va
+ * debajo del campo y el foco queda en el campo.
+ */
+export function WoNumberFilter({ value, onChange, disabled, validate, idPrefix = 'wo-filter' }: WoNumberFilterProps) {
   const { t } = useTranslation()
-  const [dialogOpen, setDialogOpen] = React.useState(false)
-  const [draft, setDraft] = React.useState('')
-  const [input, setInput] = React.useState(woNumbersToInput(value))
+  const [input, setInput] = React.useState('')
+  const [error, setError] = React.useState<string | null>(null)
+  const [checking, setChecking] = React.useState(false)
+  const inputRef = React.useRef<HTMLInputElement>(null)
+  const inputId = `${idPrefix}-input`
+  const errorId = `${idPrefix}-error`
 
-  React.useEffect(() => {
-    setInput(woNumbersToInput(value))
-  }, [value])
-
-  const commitInput = (raw: string) => {
-    const next = parseWoInput(raw)
-    onChange(next)
-  }
-
-  const handleInputBlur = () => {
-    commitInput(input)
-  }
-
-  const handleInputKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === 'Enter') {
-      e.preventDefault()
-      commitInput(input)
+  const add = async () => {
+    if (checking) return
+    const raw = input.trim()
+    if (!raw) return
+    if (/[\s,;]/.test(raw)) {
+      setError(t('invoices.filterWoOneAtATime'))
+      inputRef.current?.focus()
+      return
     }
-  }
-
-  const openMulti = () => {
-    setDraft(woNumbersToInput(value))
-    setDialogOpen(true)
-  }
-
-  const applyMulti = () => {
-    onChange(parseWoInput(draft))
-    setDialogOpen(false)
-  }
-
-  const removeWo = (wo: string) => {
-    onChange(value.filter((w) => w !== wo))
+    const wo = cleanWoNumber(raw)
+    if (!wo) return
+    if (value.some((w) => w.toUpperCase() === wo.toUpperCase())) {
+      setError(t('invoices.filterWoDuplicate', { wo }))
+      inputRef.current?.focus()
+      return
+    }
+    if (validate) {
+      setChecking(true)
+      try {
+        const problem = await validate(wo)
+        if (problem) {
+          setError(problem)
+          inputRef.current?.focus()
+          return
+        }
+      } catch {
+        setError(t('invoices.filterWoCheckFailed'))
+        inputRef.current?.focus()
+        return
+      } finally {
+        setChecking(false)
+      }
+    }
+    onChange([...value, wo])
+    setInput('')
+    setError(null)
+    inputRef.current?.focus()
   }
 
   return (
     <div className="space-y-1.5">
       <div className="flex gap-1.5">
         <Input
+          ref={inputRef}
+          id={inputId}
           value={input}
-          onChange={(e) => setInput(e.target.value)}
-          onBlur={handleInputBlur}
-          onKeyDown={handleInputKeyDown}
+          onChange={(e) => {
+            setInput(e.target.value)
+            if (error) setError(null)
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault()
+              void add()
+            }
+          }}
           placeholder={t('invoices.filterWoPlaceholder')}
+          aria-label={t('invoices.filterWoLabel')}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={error ? errorId : undefined}
           className="h-8 text-xs"
           disabled={disabled}
+          maxLength={32}
         />
-        <Button
-          type="button"
-          variant="outline"
-          size="icon"
-          className="h-8 w-8 shrink-0 border-border"
-          onClick={openMulti}
-          disabled={disabled}
-          aria-label={t('invoices.filterWoMulti')}
-          title={t('invoices.filterWoMulti')}
-        >
-          <Filter className="h-3.5 w-3.5" />
-        </Button>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              type="button"
+              variant="outline"
+              size="icon"
+              className="h-8 w-8 shrink-0 border-border"
+              onClick={() => void add()}
+              disabled={disabled || checking || !input.trim()}
+              aria-label={t('invoices.filterWoAdd')}
+            >
+              {checking ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Plus className="h-3.5 w-3.5" />}
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent>{t('invoices.filterWoAdd')}</TooltipContent>
+        </Tooltip>
       </div>
+
+      {error ? (
+        <p id={errorId} role="alert" className="text-[11px] text-destructive">
+          {error}
+        </p>
+      ) : null}
 
       {value.length > 0 ? (
         <div className="flex flex-wrap gap-1">
@@ -100,9 +135,9 @@ export function WoNumberFilter({ value, onChange, disabled }: WoNumberFilterProp
               {wo}
               <button
                 type="button"
-                className="rounded p-0.5 text-muted-foreground hover:text-foreground"
+                className="cursor-pointer rounded p-0.5 text-muted-foreground hover:text-foreground"
                 aria-label={`${t('common.clear')} ${wo}`}
-                onClick={() => removeWo(wo)}
+                onClick={() => onChange(value.filter((w) => w !== wo))}
                 disabled={disabled}
               >
                 <X className="h-2.5 w-2.5" />
@@ -111,40 +146,6 @@ export function WoNumberFilter({ value, onChange, disabled }: WoNumberFilterProp
           ))}
         </div>
       ) : null}
-
-      <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>{t('invoices.filterWoMultiTitle')}</DialogTitle>
-            <DialogDescription>{t('invoices.filterWoMultiHint')}</DialogDescription>
-          </DialogHeader>
-          <div className="space-y-2">
-            <Label htmlFor="wo-multi" className="text-xs">
-              {t('invoices.filterWoLabel')}
-            </Label>
-            <textarea
-              id="wo-multi"
-              value={draft}
-              onChange={(e) => setDraft(e.target.value)}
-              rows={6}
-              className={cn(
-                'border-input bg-background ring-offset-background placeholder:text-muted-foreground',
-                'focus-visible:border-ring focus-visible:ring-ring/50 flex min-h-[120px] w-full rounded-md border px-3 py-2 text-xs',
-                'focus-visible:ring-[3px] focus-visible:outline-none',
-              )}
-              placeholder={t('invoices.filterWoPlaceholder')}
-            />
-          </div>
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => setDialogOpen(false)}>
-              {t('common.cancel')}
-            </Button>
-            <Button type="button" onClick={applyMulti}>
-              {t('common.apply')}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
     </div>
   )
 }

@@ -19,6 +19,7 @@ import {
   CalendarCheck,
   CarFront,
   Hourglass,
+  Banknote,
   FilePlus2,
 } from 'lucide-react'
 import type { MessageKey } from '@/lib/i18n/messages'
@@ -27,6 +28,7 @@ import {
   canAccessBusinessKpis,
   canAccessMonthlyClosing,
   canAccessOpenInvoices,
+  canAccessReconciliations,
   canAccessWoToBeBilled,
   canAccessIncomeByDealer,
   canAccessPayrollDashboard,
@@ -74,6 +76,7 @@ export const ALL_NAVIGATION: NavItemDef[] = [
     children: [
       { nameKey: 'nav.invoices', href: '/billing/invoices', icon: ReceiptText },
       { nameKey: 'nav.woToBeBilled', href: '/billing/wo-to-be-billed', icon: FilePlus2 },
+      { nameKey: 'nav.reconciliations', href: '/billing/reconciliations', icon: Banknote },
     ],
   },
   {
@@ -144,6 +147,9 @@ export const BILLING_NAV_HREFS = ['/billing/invoices'] as const
 /** WO to be Billed: internos con 15 y 16, o admin (`canAccessWoToBeBilled`, plans/plan-wo-to-be-billed-v0). */
 export const WO_TO_BE_BILLED_NAV_HREFS = ['/billing/wo-to-be-billed'] as const
 
+/** Reconciliations: internos con 15, o admin (`canAccessReconciliations`, plans/plan-reconciliations-v0 T8). */
+export const RECONCILIATIONS_NAV_HREFS = ['/billing/reconciliations'] as const
+
 /** Roles Admin — gated by ROL_ACCION 42 (list/view). Includes the Role Templates sub-route. */
 export const ROLES_NAV_HREFS = ['/roles', '/roles/templates'] as const
 
@@ -212,6 +218,7 @@ export function isProdAllowedPath(
   canAccessOpenInvoices = false,
   canAccessIncomeByDealer = false,
   canAccessWoToBeBilled = false,
+  canAccessReconciliations = false,
 ) {
   if (pathname === '/') return !isCompanyTypeCompany
   if (pathname === '/issues') return true
@@ -225,6 +232,7 @@ export function isProdAllowedPath(
   if (canAccessOpenInvoices && matches(PROD_OPEN_INVOICES_HREFS)) return true
   if (canAccessBillingInvoices && matches(BILLING_NAV_HREFS)) return true
   if (canAccessWoToBeBilled && matches(WO_TO_BE_BILLED_NAV_HREFS)) return true
+  if (canAccessReconciliations && matches(RECONCILIATIONS_NAV_HREFS)) return true
   if (canManageRoleTemplates && matches(ROLE_TEMPLATES_NAV_HREFS)) return true
   if (canAccessSystemConfig && matches(SETTINGS_NAV_HREFS)) return true
   if (canViewRoles && (pathname === '/roles' || pathname.startsWith('/roles/'))) {
@@ -269,6 +277,8 @@ export function getVisibleNavigation(options: {
   canAccessOpenInvoices?: boolean
   /** WO to be Billed (internal, 15 and 16 or admin). */
   canAccessWoToBeBilled?: boolean
+  /** Reconciliations (internal, 15 or admin). */
+  canAccessReconciliations?: boolean
   /** Company checks: in dev the menu shows everything except the modules the company doesn't have. */
   companyModules: CompanyModules
   t: (key: MessageKey) => string
@@ -288,6 +298,7 @@ export function getVisibleNavigation(options: {
     canAccessWindowTintClosing = false,
     canAccessOpenInvoices = false,
     canAccessWoToBeBilled = false,
+    canAccessReconciliations = false,
     companyModules,
     t,
   } = options
@@ -320,7 +331,8 @@ export function getVisibleNavigation(options: {
     !canAccessMonthlyClosing &&
     !canAccessWindowTintClosing &&
     !canAccessOpenInvoices &&
-    !canAccessWoToBeBilled
+    !canAccessWoToBeBilled &&
+    !canAccessReconciliations
   ) {
     return []
   }
@@ -336,6 +348,7 @@ export function getVisibleNavigation(options: {
     ...(canAccessOpenInvoices ? PROD_OPEN_INVOICES_HREFS : []),
     ...(canAccessBillingInvoices ? BILLING_NAV_HREFS : []),
     ...(canAccessWoToBeBilled ? WO_TO_BE_BILLED_NAV_HREFS : []),
+    ...(canAccessReconciliations ? RECONCILIATIONS_NAV_HREFS : []),
     ...(canViewRoles ? ['/roles'] : []),
     ...(canManageRoleTemplates ? ROLE_TEMPLATES_NAV_HREFS : []),
     ...(canAccessExpenses ? EXPENSES_NAV_HREFS : []),
@@ -394,6 +407,7 @@ export function getScreenAccess(
     // Entra en hasAnyModule: un rol con solo Open Invoices no ve «sin módulos» (review 1 de plans/plan-reporte-javier).
     openInvoices: canAccessOpenInvoices(user, hasPermission),
     woToBeBilled: canAccessWoToBeBilled(user, hasPermission),
+    reconciliations: canAccessReconciliations(user, hasPermission),
   }
   const hasAnyModule = Object.values(access).some(Boolean)
   if (!hasAnyModule) return options.isDev ? 'allowed' : 'no-modules'
@@ -423,6 +437,7 @@ export function getScreenAccess(
     access.openInvoices,
     access.incomeByDealer,
     access.woToBeBilled,
+    access.reconciliations,
   )
     ? 'allowed'
     : 'denied'

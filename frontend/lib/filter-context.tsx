@@ -16,7 +16,15 @@ import { useSrsMe } from '@/lib/auth/use-srs-me'
 import { canViewFakeGps } from '@/lib/auth/ttk-permissions'
 import { getDefaultDateRange, isTodayOnlyDateRange } from '@/lib/filters/date-range-presets'
 import type { InvoiceDateMode } from '@/lib/filters/date-range-open-ends'
-import { fromYmd, readWoHeaderMemory, toYmd, woHeaderOnEntry, writeWoHeaderMemory } from '@/lib/filters/wo-header-memory'
+import {
+  fromYmd,
+  readWoHeaderMemory,
+  SINGLE_DEALER_SCREENS,
+  toYmd,
+  woHeaderOnEntry,
+  writeWoHeaderMemory,
+  type SingleDealerScreen,
+} from '@/lib/filters/wo-header-memory'
 import {
   TODAY_LIVE_STATUS_ALL,
   type TodayLiveStatusFilter,
@@ -115,15 +123,19 @@ interface FilterContextType {
   setInvoiceShowZeroOnce: (value: boolean) => void
   /**
    * WO to be Billed: su propio dealer (de a uno) y su rango, aparte de los del resto de las pantallas, con la memoria de
-   * 30 minutos (`lib/filters/wo-header-memory.ts`). `woHeaderReady` es falso hasta que la pantalla entra
-   * (`enterWoToBeBilled`), así no sale un pedido con lo de una visita vieja.
+   * 30 minutos (`lib/filters/wo-header-memory.ts`). `woHeaderScreen` dice qué pantalla ya restauró su dealer y su rango
+   * (`enterWoToBeBilled`); cada pantalla espera a que sea **ella**, así no sale un pedido con lo de una visita vieja ni con
+   * lo de la pantalla anterior. Un booleano compartido no alcanzaba: al pasar sin recargar de WO to be Billed a
+   * Reconciliations, el primer render de la nueva todavía lo veía prendido por la anterior, y el enlace de Invoices
+   * soltaba su cheque (review del manual de Reconciliations, ciclo 3, R2, 29/11/2026).
    */
   woDealers: string[]
   setWoDealers: (value: string[]) => void
   woDateRange: DateRange | undefined
   setWoDateRange: (value: DateRange | undefined) => void
-  woHeaderReady: boolean
-  enterWoToBeBilled: () => void
+  woHeaderScreen: SingleDealerScreen | null
+  /** Entra a una pantalla con la barra de un dealer (WO to be Billed por defecto; Reconciliations). */
+  enterWoToBeBilled: (screen?: SingleDealerScreen) => void
   leaveWoToBeBilled: () => void
   /**
    * «Generate Invoice» sin rango: sube el número y el encabezado abre el calendario (en celular, la hoja de filtros con el
@@ -206,14 +218,21 @@ export function FilterProvider({ children }: { children: ReactNode }) {
 
   const [woDealers, setWoDealersState] = useState<string[]>([])
   const [woDateRange, setWoDateRangeState] = useState<DateRange | undefined>(undefined)
-  const [woHeaderReady, setWoHeaderReady] = useState(false)
+  const [woHeaderScreen, setWoHeaderScreen] = useState<SingleDealerScreen | null>(null)
   const [woDateRequest, setWoDateRequest] = useState(0)
   const requestWoDate = useCallback(() => setWoDateRequest((n) => n + 1), [])
   // Lo último elegido, para guardarlo con la hora sin depender del render.
   const woHeaderRef = useRef<{ dealer: string | null; from: string | null; to: string | null }>({ dealer: null, from: null, to: null })
+  // La pantalla que usa la barra de un dealer: cada una guarda lo suyo con su clave (`SINGLE_DEALER_SCREENS`).
+  const woScreenRef = useRef<SingleDealerScreen>('woToBeBilled')
   const saveWoHeader = useCallback((next: { dealer: string | null; from: string | null; to: string | null }) => {
     woHeaderRef.current = next
-    writeWoHeaderMemory(typeof window !== 'undefined' ? window.localStorage : undefined, next, Date.now())
+    writeWoHeaderMemory(
+      typeof window !== 'undefined' ? window.localStorage : undefined,
+      next,
+      Date.now(),
+      SINGLE_DEALER_SCREENS[woScreenRef.current].key,
+    )
   }, [])
   const setWoDealers = useCallback(
     (value: string[]) => {
@@ -232,19 +251,21 @@ export function FilterProvider({ children }: { children: ReactNode }) {
     },
     [saveWoHeader],
   )
-  const enterWoToBeBilled = useCallback(() => {
+  const enterWoToBeBilled = useCallback((screen: SingleDealerScreen = 'woToBeBilled') => {
+    woScreenRef.current = screen
+    const { key, rememberRange } = SINGLE_DEALER_SCREENS[screen]
     const storage = typeof window !== 'undefined' ? window.localStorage : undefined
-    const next = woHeaderOnEntry(selectedDealersRef.current, readWoHeaderMemory(storage), Date.now())
+    const next = woHeaderOnEntry(selectedDealersRef.current, readWoHeaderMemory(storage, key), Date.now(), rememberRange)
     setWoDealersState(next.dealer ? [next.dealer] : [])
     const from = fromYmd(next.from)
     setWoDateRangeState(from ? { from, to: fromYmd(next.to) ?? from } : undefined)
     saveWoHeader(next)
-    setWoHeaderReady(true)
+    setWoHeaderScreen(screen)
   }, [saveWoHeader])
   const leaveWoToBeBilled = useCallback(() => {
     // La «última vez» es cuando se deja la pantalla.
     saveWoHeader(woHeaderRef.current)
-    setWoHeaderReady(false)
+    setWoHeaderScreen(null)
   }, [saveWoHeader])
   const [invoiceIgnorePeriod, setInvoiceIgnorePeriod] = useState(false)
   const [invoiceIgnorePeriodLocked, setInvoiceIgnorePeriodLocked] = useState(false)
@@ -409,7 +430,7 @@ export function FilterProvider({ children }: { children: ReactNode }) {
       setWoDealers,
       woDateRange,
       setWoDateRange,
-      woHeaderReady,
+      woHeaderScreen,
       enterWoToBeBilled,
       leaveWoToBeBilled,
       woDateRequest,
