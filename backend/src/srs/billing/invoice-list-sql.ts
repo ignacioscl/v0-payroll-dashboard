@@ -12,8 +12,10 @@ import { StatementType, statementTypesSqlIn } from './entity/invoice-statement.s
 import { sqlInInts } from './dto/invoice-filter-parsers'
 import { InvoiceDeletedMode, InvoiceListFilter, InvoiceRowDto } from './dto/invoice-list.dto'
 import { formatFullNroWithNroBilled } from './invoice-nro-billed'
+import { billingJoinSql, type UnionKind } from './billing-paid-sql'
 
-export type UnionKind = 1 | 2 | 3
+// La regla de cobrada vive en billing-paid-sql.ts (plans/plan-reconciliations-v0, D11); el tipo se sigue exportando acá.
+export type { UnionKind }
 
 export type InvoiceRowIdentity = {
   id: number
@@ -50,29 +52,6 @@ function roSql(kind: UnionKind): string {
     return `CASE WHEN (s.ro IS NULL OR s.ro='') THEN get_invoice_ro(s.id,'{"get":"ro"}') ELSE s.ro END AS ro`
   }
   return 's.ro AS ro'
-}
-
-function billingJoinSql(kind: UnionKind): string {
-  if (kind === 1) {
-    return `
-      LEFT JOIN BILLING_WO_REL bwr ON bwr.id_statement = s.id
-      LEFT JOIN BILLING b ON b.id = bwr.id_billing AND b.estado = 1`
-  }
-  // El tenant es el PROVIDER, no el dealer. Un cheque puede estar emitido a nombre de otro
-  // dealer del mismo provider (NPP20110 / billing 17305): legacy lo muestra igual porque sólo
-  // pide `b.id = bwr.id_billing AND b.estado = 1` (InvoiceStatementHelperDao.php:715 y :791).
-  // Con `b.id_dealer = s.id_dealer` esa invoice se caía de las tres ramas y desaparecía de v0.
-  if (kind === 2) {
-    return `
-      INNER JOIN BILLING_WO_REL bwr ON bwr.id_statement = s.id
-      INNER JOIN BILLING b ON b.id = bwr.id_billing AND b.estado = 1
-        AND b.id_dealer_provider = s.id_dealer_provider`
-  }
-  return `
-      INNER JOIN INVOICE_STATEMENT_INV_REL isir ON isir.id_statement = s.id
-      INNER JOIN BILLING_WO_REL bwr ON bwr.id_statement_inv_rel = isir.id
-      INNER JOIN BILLING b ON b.id = bwr.id_billing AND b.estado = 1
-        AND b.id_dealer_provider = s.id_dealer_provider`
 }
 
 // La plata de cada fila (Subtotal / Discount / Total) ya no sale de las funciones legacy

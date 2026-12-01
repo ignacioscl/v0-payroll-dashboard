@@ -1,0 +1,30 @@
+---
+description: Ningún campo (buscador, combo, input, switch de filtro) suelto sobre el fondo gris del contenido; va dentro de una tarjeta. Lo controla e2e/fields-inside-cards.spec.ts.
+globs: v0-payroll-dashboard/frontend/**/*.{ts,tsx}
+alwaysApply: false
+---
+
+# Ningún campo suelto sobre el fondo
+
+Todo campo del contenido de una pantalla —buscador, combo, input, select, el switch de un filtro, el botón que actúa
+sobre la lista— va **dentro de una tarjeta**. Nunca suelto sobre el gris de la página.
+
+Dónde va, según qué es (se usa la pieza que ya existe, no una tarjeta inventada):
+
+- **Filtros de una lista** → el `FilterPanel` común (`components/shared/filter-panel.tsx`): la tarjeta «Filters», con
+  sus chips y «Clear all». Como Invoices, WO to be Billed, Checks de Reconciliations, Roles y Role Templates. Las
+  etiquetas con `FILTER_FIELD_LABEL`; los switches en su fila, debajo de los campos, con `border-t`.
+- **Lo que se usa todo el tiempo sobre la tabla** (el buscador principal, «Select all shown», «Remove selected») → la
+  barra de la `DataTable` común, con `toolbarLeading`: queda dentro de la tarjeta de la tabla y siempre a la vista.
+  Como «Open invoices» e «In this check» de Reconciliations.
+- **Un formulario** → su `Card` o el modal común (`form-dialog-layout`).
+
+Los avisos van con el `Alert` común (que ya es una caja), nunca como texto suelto.
+
+**Control automático:** `e2e/fields-inside-cards.spec.ts` recorre todas las pantallas del menú lateral, en compu y en
+celular, y falla con la lista de los campos que no tienen una tarjeta alrededor (fondo `bg-card`, con borde, más grande
+que el campo). Trae también el caso que prueba que el detector ve un campo suelto.
+
+*(Regla de Ignacio, 29/11/2026: en Reconciliations, el buscador, el filtro de WO y «Select all shown» de «Open
+invoices» quedaron sueltos sobre el gris —«ya te lo dije mil veces»—. Al armar el control aparecieron Roles y Role
+Templates con el mismo problema; se corrigieron en el mismo cambio.)*

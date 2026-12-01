@@ -41,7 +41,7 @@ test.describe('Manito en todo botón', () => {
   test('Dashboard, Invoices, WO to be Billed, Roles y Expenses', async ({ page }) => {
     test.skip(E2E_MISSING_USER, E2E_MISSING_USER_REASON)
     await login(page)
-    for (const path of ['/', '/billing/invoices', '/billing/wo-to-be-billed', '/roles', '/expenses']) {
+    for (const path of ['/', '/billing/invoices', '/billing/wo-to-be-billed', '/billing/reconciliations', '/roles', '/expenses']) {
       await page.goto(path)
       await expect(page.locator('main')).toBeVisible()
       await page.waitForLoadState('networkidle').catch(() => {})

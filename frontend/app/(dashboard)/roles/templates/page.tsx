@@ -4,6 +4,7 @@ import { useCallback, useState } from 'react'
 import { Layers, Plus } from 'lucide-react'
 
 import { PageHeading } from '@/components/layout/page-heading'
+import { FILTER_FIELD_LABEL, FilterPanel, type FilterPanelChip } from '@/components/shared/filter-panel'
 import { AccessDenied } from '@/components/layout/access-denied'
 import { RolesGuideButton } from '@/components/roles/roles-guide-button'
 import { RoleTemplateActivitySheet } from '@/components/roles/templates/role-template-activity-sheet'
@@ -67,6 +68,22 @@ export default function RoleTemplatesPage() {
     setActivityOpen(true)
   }, [])
 
+  // Los filtros que se apartan de cómo entra la pantalla, como chips del panel «Filters».
+  const filterChips: FilterPanelChip[] = [
+    ...(typeFilter !== 'all'
+      ? [
+          {
+            key: 'type',
+            label: `${t('roleTemplates.type')}: ${typeFilter === '1' ? t('roleTemplates.typeInternal') : t('roleTemplates.typeExternal')}`,
+            onRemove: () => setTypeFilter('all'),
+          },
+        ]
+      : []),
+    ...(showInactive
+      ? [{ key: 'inactive', label: t('roleTemplates.showInactive'), onRemove: () => setShowInactive(false) }]
+      : []),
+  ]
+
   if (!loading && !canManage) {
     return <AccessDenied message={t('roleTemplates.noAccess')} />
   }
@@ -88,43 +105,59 @@ export default function RoleTemplatesPage() {
         }
       />
 
-      <div className="flex flex-wrap items-center gap-4">
-        <div className="flex items-center gap-2">
-          <Label htmlFor="rt-type-filter" className="text-sm text-muted-foreground">
-            {t('roleTemplates.type')}
-          </Label>
-          <Select
-            value={typeFilter}
-            onValueChange={(v) => setTypeFilter(v as 'all' | '1' | '2')}
-          >
-            <SelectTrigger id="rt-type-filter" className="w-[160px] cursor-pointer">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all" className="cursor-pointer">
-                {t('roleTemplates.typeAll')}
-              </SelectItem>
-              <SelectItem value="1" className="cursor-pointer">
-                {t('roleTemplates.typeInternal')}
-              </SelectItem>
-              <SelectItem value="2" className="cursor-pointer">
-                {t('roleTemplates.typeExternal')}
-              </SelectItem>
-            </SelectContent>
-          </Select>
+      {/* Los filtros en el panel común «Filters», como Roles e Invoices: ningún campo suelto sobre el fondo (regla
+          `.cursor/rules/filtros-dentro-de-una-tarjeta.mdc`, 29/11/2026). */}
+      <FilterPanel
+        storageKey="role-templates-filters-open"
+        chips={filterChips}
+        onClearAll={() => {
+          setTypeFilter('all')
+          setShowInactive(false)
+        }}
+      >
+        <div className="space-y-3">
+          <div className="grid grid-cols-1 items-start gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="min-w-0 space-y-1">
+              <Label htmlFor="rt-type-filter" className={FILTER_FIELD_LABEL}>
+                {t('roleTemplates.type')}
+              </Label>
+              <Select
+                value={typeFilter}
+                onValueChange={(v) => setTypeFilter(v as 'all' | '1' | '2')}
+              >
+                <SelectTrigger id="rt-type-filter" className="w-full cursor-pointer">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all" className="cursor-pointer">
+                    {t('roleTemplates.typeAll')}
+                  </SelectItem>
+                  <SelectItem value="1" className="cursor-pointer">
+                    {t('roleTemplates.typeInternal')}
+                  </SelectItem>
+                  <SelectItem value="2" className="cursor-pointer">
+                    {t('roleTemplates.typeExternal')}
+                  </SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+          {/* El switch en su fila, debajo de los campos, como en Roles y WO to be Billed. */}
+          <div className="flex flex-wrap items-center gap-x-6 gap-y-3 border-t border-border/60 pt-3">
+            <div className="flex items-center gap-2">
+              <Switch
+                id="rt-show-inactive"
+                checked={showInactive}
+                className="cursor-pointer"
+                onCheckedChange={setShowInactive}
+              />
+              <Label htmlFor="rt-show-inactive" className="cursor-pointer text-sm">
+                {t('roleTemplates.showInactive')}
+              </Label>
+            </div>
+          </div>
         </div>
-        <div className="flex items-center gap-2">
-          <Switch
-            id="rt-show-inactive"
-            checked={showInactive}
-            className="cursor-pointer"
-            onCheckedChange={setShowInactive}
-          />
-          <Label htmlFor="rt-show-inactive" className="cursor-pointer text-sm">
-            {t('roleTemplates.showInactive')}
-          </Label>
-        </div>
-      </div>
+      </FilterPanel>
 
       <RoleTemplatesDataTable
         typeFilter={typeFilter}

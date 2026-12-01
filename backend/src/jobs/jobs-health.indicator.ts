@@ -7,7 +7,7 @@ import { dailyRunProblem } from './watchdog.job'
 
 /**
  * `GET /api/health/jobs`: `down` (503) si la última corrida diaria (`trigger = 'cron'`) del job no
- * terminó ok o tiene más de 26 h. Sin cron (dev, o JOBS_CRON_ENABLED apagado) no hay corrida que
+ * terminó ok o es más vieja que su ventana (`jobRunMaxAgeMs`: 26 h los diarios, 15 min el refresco de estado de pago). Sin cron (dev, o JOBS_CRON_ENABLED apagado) no hay corrida que
  * esperar: `up` con el motivo.
  */
 @Injectable()

@@ -264,6 +264,17 @@ test.describe('Forms: the screen goes to the missing field (3.17)', () => {
     await dialog.getByRole('button', { name: 'Cancel' }).click()
   })
 
+  // Reconciliations (plans/plan-reconciliations-v0, T11.5): «Start» sin Check # deja el foco en el campo con su error.
+  test('Reconciliations: Start without Check # focuses Check #', async ({ page }) => {
+    await login(page)
+    await page.goto('/billing/reconciliations')
+    await pickDealerAndRange(page, 'AutoNation Chevrolet Pembroke Pines', '10/01/2026', '10/31/2026')
+    // La barra del cheque es la pantalla (mock v2): «Start» sin Check # no graba y lleva al campo.
+    await page.getByRole('button', { name: 'Start', exact: true }).click()
+    await expect(page.getByText('Enter the check number.')).toBeVisible()
+    await expectFocusOnSelector(page, '#recon-check-number')
+  })
+
   // WO to be Billed (plans/plan-wo-to-be-billed-v0, T11): el botón «Generate Invoice» está fuera del panel de filtros.
   test('WO to be Billed: Generate without Invoice Type opens the filters and focuses the type', async ({ page }) => {
     await login(page)

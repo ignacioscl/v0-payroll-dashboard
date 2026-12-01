@@ -9,6 +9,18 @@
  */
 
 export const WO_HEADER_MEMORY_KEY = 'srs.woToBeBilled.header'
+
+/**
+ * Las pantallas que usan esta barra (un dealer a la vez y su rango). Cada una recuerda lo suyo con su clave.
+ * Reconciliations (plans/plan-reconciliations-v0, §2 fila 2) recuerda el dealer igual, pero arranca **sin rango**, como
+ * abre hoy el historial de legacy.
+ */
+export type SingleDealerScreen = 'woToBeBilled' | 'reconciliations'
+
+export const SINGLE_DEALER_SCREENS: Record<SingleDealerScreen, { key: string; rememberRange: boolean }> = {
+  woToBeBilled: { key: WO_HEADER_MEMORY_KEY, rememberRange: true },
+  reconciliations: { key: 'srs.reconciliations.header', rememberRange: false },
+}
 /** Pasado esto desde la última vez, el encabezado arranca limpio. */
 export const WO_HEADER_MEMORY_MS = 30 * 60 * 1000
 
@@ -23,16 +35,21 @@ export type WoHeaderMemory = {
 
 export type WoHeaderState = { dealer: string | null; from: string | null; to: string | null }
 
-/** Lo que se muestra al entrar a la pantalla. */
-export function woHeaderOnEntry(sharedDealers: string[], memory: WoHeaderMemory | null, now: number): WoHeaderState {
+/** Lo que se muestra al entrar a la pantalla. Sin `rememberRange`, el rango arranca vacío aunque se recuerde el dealer. */
+export function woHeaderOnEntry(
+  sharedDealers: string[],
+  memory: WoHeaderMemory | null,
+  now: number,
+  rememberRange = true,
+): WoHeaderState {
   const fresh = memory != null && now - memory.at < WO_HEADER_MEMORY_MS
   const dealer = sharedDealers.length === 1 ? sharedDealers[0] : fresh ? memory.dealer : null
-  return fresh ? { dealer, from: memory.from, to: memory.to } : { dealer, from: null, to: null }
+  return fresh && rememberRange ? { dealer, from: memory.from, to: memory.to } : { dealer, from: null, to: null }
 }
 
-export function readWoHeaderMemory(storage: Pick<Storage, 'getItem'> | undefined): WoHeaderMemory | null {
+export function readWoHeaderMemory(storage: Pick<Storage, 'getItem'> | undefined, key = WO_HEADER_MEMORY_KEY): WoHeaderMemory | null {
   try {
-    const raw = storage?.getItem(WO_HEADER_MEMORY_KEY)
+    const raw = storage?.getItem(key)
     if (!raw) return null
     const m = JSON.parse(raw) as Partial<WoHeaderMemory>
     if (typeof m.at !== 'number') return null
@@ -43,9 +60,14 @@ export function readWoHeaderMemory(storage: Pick<Storage, 'getItem'> | undefined
   }
 }
 
-export function writeWoHeaderMemory(storage: Pick<Storage, 'setItem'> | undefined, state: WoHeaderState, now: number) {
+export function writeWoHeaderMemory(
+  storage: Pick<Storage, 'setItem'> | undefined,
+  state: WoHeaderState,
+  now: number,
+  key = WO_HEADER_MEMORY_KEY,
+) {
   try {
-    storage?.setItem(WO_HEADER_MEMORY_KEY, JSON.stringify({ ...state, at: now } satisfies WoHeaderMemory))
+    storage?.setItem(key, JSON.stringify({ ...state, at: now } satisfies WoHeaderMemory))
   } catch {
     /* sin almacenamiento: no se recuerda */
   }

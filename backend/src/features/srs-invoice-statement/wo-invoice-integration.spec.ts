@@ -125,6 +125,8 @@ describeIf('WO to be Billed — las escrituras contra la copia local', () => {
     await other.query(`DELETE FROM LOG_CHANGE WHERE id_invoice_statement IN (${marks})`, all)
     await other.query(`DELETE FROM INVOICE_STATEMENT_SEL_SER_REL WHERE id_statement IN (${marks})`, all)
     await other.query(`DELETE FROM INVOICE_STATEMENT_INV_REL WHERE id_statement IN (${marks})`, all)
+    // La fila de estado de pago va antes: su FK es ON DELETE RESTRICT (migration 038).
+    await other.query(`DELETE FROM INVOICE_STATEMENT_PAY_STATUS WHERE id_statement IN (${marks})`, all)
     await other.query(`DELETE FROM INVOICE_STATEMENT WHERE id IN (${marks}) AND id_dealer = ? AND id_dealer_provider = ?`, [...all, DEALER, PROV])
     for (const id of all) created.delete(id)
   }

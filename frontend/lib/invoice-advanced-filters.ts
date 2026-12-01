@@ -47,16 +47,12 @@ export const EMPTY_ADVANCED_FILTERS: InvoiceAdvancedFilterState = {
   overdue: false,
 }
 
-/** Comma/whitespace-separated WO numbers (letters + digits allowed, e.g. LFT9750). */
-export function parseWoInput(raw: string): string[] {
-  if (!raw.trim()) return []
-  const set = new Set<string>()
-  for (const token of raw.split(/[,\s\n]+/)) {
-    // Keep alphanumerics; drop quotes/$/# like legacy sanitization without stripping letters.
-    const cleaned = token.trim().replace(/['"$#]/g, '')
-    if (cleaned) set.add(cleaned)
-  }
-  return [...set]
+/**
+ * Una WO del filtro de a una (`WoNumberFilter`): letras y números (p. ej. LFT9750); saca comillas, $ y # como la
+ * limpieza de legacy, sin tocar las letras.
+ */
+export function cleanWoNumber(raw: string): string {
+  return raw.trim().replace(/['"$#]/g, '')
 }
 
 export function woNumbersToInput(nums: string[]): string {

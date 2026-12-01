@@ -41,7 +41,11 @@ function flattenErrorPaths(errors: FieldErrors, prefix = ''): string[] {
   return out
 }
 
-const FOCUSABLE = 'input, select, textarea, button, [tabindex]:not([tabindex="-1"]), [role="combobox"]'
+/** Reintentos del foco mientras el campo sigue apagado (el form termina de grabar): 40 × 50 ms = 2 s. */
+const FOCUS_RETRIES = 40
+const FOCUS_RETRY_MS = 50
+
+const FOCUSABLE ='input, select, textarea, button, [tabindex]:not([tabindex="-1"]), [role="combobox"]'
 
 function findFieldElement(path: string, root: ParentNode): HTMLElement | null {
   // `:not(meta)`: un campo «description» encontraba primero el `<meta name="description">` del head.
@@ -68,12 +72,19 @@ export function focusFirstInvalidField(errors: FieldErrors, root: ParentNode = d
   // En el frame siguiente, con los mensajes de error ya pintados, y sin animación: un scroll suave que
   // arranca antes de que aparezcan los mensajes termina corrido y deja el campo fuera de la pantalla
   // (e2e de Expenses en celular, 12/11/2026).
-  window.setTimeout(() => {
+  // Un form que apaga sus campos mientras graba los vuelve a prender recién cuando termina el pedido: un campo apagado no
+  // recibe el foco, así que se reintenta hasta que se prende (28/11/2026: el error del servidor no llegaba al campo).
+  const focusWhenEnabled = (triesLeft: number) => {
+    if (first.matches(':disabled') && triesLeft > 0) {
+      window.setTimeout(() => focusWhenEnabled(triesLeft - 1), FOCUS_RETRY_MS)
+      return
+    }
     first.scrollIntoView({ block: 'center' })
     // Después del scroll, así el foco no lo pisa (`preventScroll` mantiene el centrado).
     first.focus({ preventScroll: true })
     if (!first.matches(FOCUSABLE)) first.setAttribute('tabindex', '-1')
-  }, 0)
+  }
+  window.setTimeout(() => focusWhenEnabled(FOCUS_RETRIES), 0)
   return true
 }
 
@@ -135,16 +146,19 @@ export function useFormWithFocus<T extends FieldValues>(props: UseFormProps<T>):
   const applyServerErrors = useCallback(
     (errors: ServerValidationError[] | undefined, mapField?: (f: string) => string) => {
       if (!errors || errors.length === 0) return false
-      let applied = 0
+      // Los campos marcados, armados acá: `form.formState.errors` dentro del `setTimeout` puede ser todavía el de antes
+      // del `setError` (React no volvió a dibujar) y entonces no se enfocaba nada (28/11/2026, Check # repetido en
+      // Reconciliations: el error aparecía bajo el campo y el foco quedaba en el modal).
+      const applied: FieldErrors = {}
       for (const err of errors) {
         const field = (mapField ? mapField(err.field) : err.field) as Path<T>
         if (!field) continue
         form.setError(field, { type: 'server', message: err.message })
-        applied += 1
+        applied[field] = { type: 'server', message: err.message }
       }
-      if (applied === 0) return false
-      // Los errores ya están en el estado: enfocar en el siguiente frame, con el DOM pintado.
-      window.setTimeout(() => focusFirstInvalidField(form.formState.errors), 0)
+      if (Object.keys(applied).length === 0) return false
+      // Enfocar en el siguiente frame, con el DOM pintado.
+      window.setTimeout(() => focusFirstInvalidField(applied), 0)
       return true
     },
     [form],

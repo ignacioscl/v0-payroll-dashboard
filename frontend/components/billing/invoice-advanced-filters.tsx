@@ -17,7 +17,7 @@ import {
   remainingFilterIds,
   type InvoiceAdvancedFilterState,
 } from '@/lib/invoice-advanced-filters'
-import { INVOICE_FILTER_MAX_IDS } from '@/lib/srs-invoices-api'
+import { fetchInvoiceList, INVOICE_FILTER_MAX_IDS } from '@/lib/srs-invoices-api'
 import { cn } from '@/lib/utils'
 import { useTranslation } from '@/lib/i18n/locale-context'
 
@@ -130,6 +130,28 @@ export function InvoiceAdvancedFilters({
               value={value.woNumbers}
               onChange={(woNumbers) => patch({ woNumbers })}
               disabled={disabled}
+              idPrefix="inv-wo-filter"
+              // Entra solo una WO que tiene alguna invoice de los dealers elegidos, de cualquier fecha, pagada o no, de
+              // $0 o borrada (las fechas no cuentan con `ignorePeriod`).
+              validate={
+                idDealer
+                  ? async (wo) => {
+                      const r = await fetchInvoiceList({
+                        fechaDesde: '2000-01-01',
+                        fechaHasta: '2100-12-31',
+                        ignorePeriod: true,
+                        idDealer,
+                        types: '',
+                        wo,
+                        includeZero: true,
+                        deleted: 'all',
+                        page: 1,
+                        pageSize: 1,
+                      })
+                      return r.results.length ? null : t('invoices.filterWoNotFound', { wo })
+                    }
+                  : undefined
+              }
             />
           </FilterField>
           <FilterField label={t('invoices.filterRoPoLabel')} htmlFor="inv-filter-ropo">

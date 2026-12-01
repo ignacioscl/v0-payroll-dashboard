@@ -74,7 +74,7 @@ export default function WoToBeBilledPage() {
   const {
     woDateRange,
     woDealers,
-    woHeaderReady,
+    woHeaderScreen,
     enterWoToBeBilled,
     leaveWoToBeBilled,
     requestWoDate,
@@ -92,6 +92,8 @@ export default function WoToBeBilledPage() {
     enterWoToBeBilled()
     return () => leaveWoToBeBilled()
   }, [filtersHydrated, enterWoToBeBilled, leaveWoToBeBilled])
+  // Esta pantalla ya restauró su dealer y su rango (no la anterior: `lib/filter-context.tsx`, `woHeaderScreen`).
+  const woHeaderReady = woHeaderScreen === 'woToBeBilled'
   const idDealer = woDealers.length === 1 ? Number(woDealers[0]) : null
   const oneDealer = idDealer != null && Number.isFinite(idDealer) && idDealer > 0 ? idDealer : null
 

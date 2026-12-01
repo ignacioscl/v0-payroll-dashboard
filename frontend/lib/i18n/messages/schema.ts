@@ -13,6 +13,7 @@ export interface Messages {
     billing: string
     invoices: string
     woToBeBilled: string
+    reconciliations: string
     rolesAdmin: string
     rolesList: string
     roleTemplates: string
@@ -33,6 +34,7 @@ export interface Messages {
     autosaveHint: string
     showInactive: string
     includeNoDealer: string
+    includeNoDealerOff: string
     type: string
     typeAll: string
     typeInternal: string
@@ -679,9 +681,11 @@ export interface Messages {
     filterLaneStatus: string
     filterWoLabel: string
     filterWoPlaceholder: string
-    filterWoMulti: string
-    filterWoMultiTitle: string
-    filterWoMultiHint: string
+    filterWoAdd: string
+    filterWoOneAtATime: string
+    filterWoDuplicate: string
+    filterWoNotFound: string
+    filterWoCheckFailed: string
     filterWoChip: string
     filterRoPoLabel: string
     filterRoPoPlaceholder: string
@@ -1737,7 +1741,219 @@ export interface Messages {
     col60: string
     col90: string
   }
+  /** Billing › Reconciliations (plans/plan-reconciliations-v0, §6). */
+  reconciliations: {
+    validation: {
+      checkNumberRequired: string
+      checkNumberDigits: string
+      checkNumberLong: string
+      amountRequired: string
+      amountRange: string
+      dateRequired: string
+      dateRange: string
+      notesLong: string
+      notesChars: string
+    }
+    title: string
+    subtitle: string
+    newButton: string
+    selectOneDealer: string
+    empty: string
+    loadError: string
+    recordsLabel: string
+    workspace: {
+      completeShort: string
+      checkTitle: string
+      newCheck: string
+      newCheckButton: string
+      startHint: string
+      tabChecks: string
+      save: string
+      more: string
+      deleteCheck: string
+    }
+    pendingNotice: {
+      one: string
+      many: string
+      balance: string
+      seeAll: string
+    }
+    columns: {
+      checkNumber: string
+      checkDate: string
+      dealer: string
+      amount: string
+      total: string
+      balance: string
+      status: string
+      notes: string
+      createdBy: string
+      actions: string
+    }
+    status: {
+      pending: string
+      reconciled: string
+      all: string
+    }
+    filters: {
+      checkNumber: string
+      amount: string
+      total: string
+      status: string
+      notes: string
+    }
+    summary: {
+      checks: string
+      checksHelp: string
+      amount: string
+      amountHelp: string
+      total: string
+      totalHelp: string
+      pending: string
+      pendingHelp: string
+      withBalance: string
+      withBalanceHelp: string
+    }
+    actions: {
+      open: string
+      edit: string
+      continue: string
+      view: string
+      delete: string
+    }
+    modal: {
+      newTitle: string
+      checkTitle: string
+      checkSection: string
+      dealer: string
+      checkNumber: string
+      checkDate: string
+      amount: string
+      notes: string
+      notesPlaceholder: string
+      tabOpen: string
+      tabInCheck: string
+      start: string
+      continueLater: string
+      complete: string
+      saveCheck: string
+      close: string
+      startFirst: string
+      searchPlaceholder: string
+      selectAllShown: string
+      selectAllLines: string
+      missingWos: string
+      missingWosOne: string
+      woNotOpen: string
+      saving: string
+      readOnly: string
+      loading: string
+    }
+    open: {
+      invoice: string
+      type: string
+      dateFrom: string
+      dateTo: string
+      total: string
+      alreadyPaid: string
+      open: string
+      wo: string
+      vin: string
+      department: string
+      service: string
+      amount: string
+      inThisCheck: string
+      paidInCheck: string
+      wholeOnlyHint: string
+      hasPaidLinesHint: string
+      linesOnlyHint: string
+      empty: string
+      recordsLabel: string
+      noLines: string
+      expand: string
+      collapse: string
+      selectInvoice: string
+      selectLine: string
+      types: {
+        wo: string
+        individual: string
+        ttk: string
+        generic: string
+      }
+    }
+    items: {
+      invoice: string
+      wo: string
+      dates: string
+      services: string
+      subtotal: string
+      discount: string
+      total: string
+      removeSelected: string
+      otherDealer: string
+      remove: string
+      totalAllRows: string
+      empty: string
+      recordsLabel: string
+      selectRow: string
+      selectAll: string
+    }
+    footer: {
+      amount: string
+      total: string
+      balance: string
+    }
+    confirm: {
+      completeTitle: string
+      completeText: string
+      goBack: string
+      completeAnyway: string
+      deleteTitle: string
+      deleteText: string
+      deleteTextOne: string
+      deleteTextNone: string
+      cancel: string
+      deleteConfirm: string
+      removeTitle: string
+      removeTitleOne: string
+      removeText: string
+      removeTextOne: string
+      remove: string
+      processing: string
+    }
+    errors: {
+      completeEmpty: string
+      paid_other_check: string
+      invoice_deleted: string
+      line_removed: string
+      paid_whole: string
+      has_paid_lines: string
+      other_dealer: string
+      whole_only: string
+      nothingSaved: string
+      checkExists: string
+      checkChanged: string
+      dealerInactive: string
+      tooMany: string
+      notFound: string
+      anotherInvoice: string
+      line: string
+    }
+    toasts: {
+      started: string
+      reconciled: string
+      saved: string
+      deleted: string
+    }
+  }
   reportRules: {
+    reconciliations: {
+      title: string
+      item1: string
+      item2: string
+      item3: string
+      item4: string
+    }
     woToBeBilled: {
       title: string
       item1: string

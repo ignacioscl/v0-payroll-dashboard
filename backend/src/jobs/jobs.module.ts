@@ -10,6 +10,8 @@ import { CarVinRecheckJob } from '../srs/cars/vin-recheck/car-vin-recheck.job'
 import { CarVinRecheckModule } from '../srs/cars/vin-recheck/car-vin-recheck.module'
 import { PayrollSnapshotJob } from '../srs/payroll/snapshot/payroll-snapshot.job'
 import { PayrollSnapshotModule } from '../srs/payroll/snapshot/payroll-snapshot.module'
+import { PaymentStatusRefreshJob } from '../srs/billing/payment-status/payment-status-refresh.job'
+import { PaymentStatusModule } from '../srs/billing/payment-status/payment-status.module'
 import { JobAlertService } from './job-alert.service'
 import { JobRegistryService } from './job-registry.service'
 import { JobRunnerService } from './job-runner.service'
@@ -36,6 +38,7 @@ import { WatchdogJob } from './watchdog.job'
     PayrollSnapshotModule,
     CarVinRecheckModule,
     SrsContratistaModule,
+    PaymentStatusModule,
   ],
   providers: [
     JobRegistryService,
@@ -47,7 +50,7 @@ import { WatchdogJob } from './watchdog.job'
     {
       provide: JOB_HANDLERS,
       useFactory: (...handlers: JobHandler<any>[]) => handlers,
-      inject: [NoopJob, WatchdogJob, PayrollSnapshotJob, CarVinRecheckJob],
+      inject: [NoopJob, WatchdogJob, PayrollSnapshotJob, CarVinRecheckJob, PaymentStatusRefreshJob],
     },
   ],
   controllers: [JobsController],

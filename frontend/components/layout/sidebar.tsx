@@ -51,6 +51,7 @@ import {
   canAccessIncomeByDealer,
   canAccessMonthlyClosing,
   canAccessOpenInvoices,
+  canAccessReconciliations,
   canAccessWoToBeBilled,
   canAccessProductionVsGoal,
   canAccessWindowTintClosing,
@@ -130,6 +131,7 @@ function SidebarInner({
     canAccessWindowTintClosing: canAccessWindowTintClosing(user, hasPermission),
     canAccessOpenInvoices: canAccessOpenInvoices(user, hasPermission),
     canAccessWoToBeBilled: canAccessWoToBeBilled(user, hasPermission),
+    canAccessReconciliations: canAccessReconciliations(user, hasPermission),
     companyModules: {
       companyHasExpenses: Boolean(user?.hasExpenses),
       companyHasClosingReports: companyHasClosingReports(user),

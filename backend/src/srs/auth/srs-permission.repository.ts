@@ -33,6 +33,13 @@ export const ROL_ACCION_WO_MODIFY_PO_RO_LOCKED = 138
 /** Legacy ROL_ACCION: Invoices > Print Invoice — also gates the export (D23). */
 export const ROL_ACCION_INVOICE_PRINT = 19
 
+/**
+ * Legacy ROL_ACCION: Reconciliation > Edit/Delete Reconciliation (`app.binvoice_modal_recon.js:236`). En PRO lo revisa
+ * el servidor (plans/plan-reconciliations-v0, P6 y D17): editar o reabrir un cheque ajeno o Reconciled, y borrar.
+ * Crear no pide permiso, como legacy. Mismo número en F/lib/auth/billing-permissions.ts.
+ */
+export const ROL_ACCION_RECONCILIATION_EDIT_DELETE = 31
+
 /** Legacy ROL_ACCION: District filter in billing (`show-rol-action-69`). */
 export const ROL_ACCION_BILLING_DISTRICT = 69
 

@@ -4,6 +4,7 @@ import { useCallback, useState } from 'react'
 import { Plus, Shield } from 'lucide-react'
 
 import { PageHeading } from '@/components/layout/page-heading'
+import { FILTER_FIELD_LABEL, FilterPanel, type FilterPanelChip } from '@/components/shared/filter-panel'
 import { AccessDenied } from '@/components/layout/access-denied'
 import { AccessLevelDialog } from '@/components/roles/access-level-dialog'
 import { AssignTemplateDialog } from '@/components/roles/assign-template-dialog'
@@ -118,6 +119,36 @@ export default function RolesPage() {
     setServicesOpen(true)
   }, [])
 
+  // Los filtros que se apartan de cómo entra la pantalla, como chips del panel «Filters».
+  const filterChips: FilterPanelChip[] = [
+    ...(typeFilter
+      ? [
+          {
+            key: 'type',
+            label: `${t('roles.type')}: ${typeFilter === '1' ? t('roles.typeInternal') : t('roles.typeExternal')}`,
+            onRemove: () => setTypeFilter(''),
+          },
+        ]
+      : []),
+    ...(templateFilter
+      ? [{ key: 'template', label: `${t('roles.basedOnFilter')}: ${templateFilter.nombre}`, onRemove: () => setTemplateFilter(null) }]
+      : []),
+    ...(parentFilter
+      ? [{ key: 'parent', label: `${t('roles.parentRole')}: ${parentFilter.nombre}`, onRemove: () => setParentFilter(null) }]
+      : []),
+    ...(showInactive ? [{ key: 'inactive', label: t('roles.showInactive'), onRemove: () => setShowInactive(false) }] : []),
+    ...(hasDealer && !includeNoDealer
+      ? [{ key: 'noDealer', label: t('roles.includeNoDealerOff'), onRemove: () => setIncludeNoDealer(true) }]
+      : []),
+  ]
+  const clearFilters = () => {
+    setTypeFilter('')
+    setTemplateFilter(null)
+    setParentFilter(null)
+    setShowInactive(false)
+    setIncludeNoDealer(true)
+  }
+
   if (!loading && !canView) {
     return <AccessDenied message={t('roles.noAccess')} />
   }
@@ -141,70 +172,81 @@ export default function RolesPage() {
         }
       />
 
-      <div className="flex flex-wrap items-end gap-4">
-        <div className="w-[180px] space-y-1.5">
-          <Label htmlFor="roles-type">{t('roles.type')}</Label>
-          <Select
-            value={typeFilter || 'all'}
-            onValueChange={(v) => setTypeFilter(v === 'all' ? '' : v)}
-          >
-            <SelectTrigger id="roles-type" className="h-9">
-              <SelectValue placeholder={t('roles.typeAll')} />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">{t('roles.typeAll')}</SelectItem>
-              <SelectItem value="1">{t('roles.typeInternal')}</SelectItem>
-              <SelectItem value="2">{t('roles.typeExternal')}</SelectItem>
-            </SelectContent>
-          </Select>
-        </div>
+      {/* Los filtros en el panel común «Filters», como Invoices y WO to be Billed: ningún campo suelto sobre el fondo
+          (regla `.cursor/rules/filtros-dentro-de-una-tarjeta.mdc`, 29/11/2026). */}
+      <FilterPanel storageKey="roles-filters-open" chips={filterChips} onClearAll={clearFilters}>
+        <div className="space-y-3">
+          <div className="grid grid-cols-1 items-start gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="min-w-0 space-y-1">
+              <Label htmlFor="roles-type" className={FILTER_FIELD_LABEL}>
+                {t('roles.type')}
+              </Label>
+              <Select
+                value={typeFilter || 'all'}
+                onValueChange={(v) => setTypeFilter(v === 'all' ? '' : v)}
+              >
+                <SelectTrigger id="roles-type" className="h-9 w-full">
+                  <SelectValue placeholder={t('roles.typeAll')} />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">{t('roles.typeAll')}</SelectItem>
+                  <SelectItem value="1">{t('roles.typeInternal')}</SelectItem>
+                  <SelectItem value="2">{t('roles.typeExternal')}</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
 
-        <div className="w-[280px] space-y-1.5">
-          <Label>{t('roles.basedOnFilter')}</Label>
-          <RoleTemplateFilterCombobox
-            value={templateFilter}
-            onChange={setTemplateFilter}
-            enabled={!loading && canView}
-            withPresenceOptions
-          />
-        </div>
+            <div className="min-w-0 space-y-1">
+              <Label className={FILTER_FIELD_LABEL}>{t('roles.basedOnFilter')}</Label>
+              <RoleTemplateFilterCombobox
+                value={templateFilter}
+                onChange={setTemplateFilter}
+                enabled={!loading && canView}
+                withPresenceOptions
+              />
+            </div>
 
-        <div className="w-[280px] space-y-1.5">
-          <Label>{t('roles.parentRole')}</Label>
-          <RoleParentCombobox
-            value={parentFilter}
-            onChange={setParentFilter}
-            enabled={!loading && canView}
-            placeholder={t('roles.parentRoleFilterAll')}
-            compact
-            withPresenceOptions
-          />
-        </div>
-
-        <div className="flex items-center gap-2 pb-1">
-          <Switch
-            id="roles-inactive"
-            checked={showInactive}
-            onCheckedChange={setShowInactive}
-          />
-          <Label htmlFor="roles-inactive" className="text-sm font-normal">
-            {t('roles.showInactive')}
-          </Label>
-        </div>
-
-        {hasDealer ? (
-          <div className="flex items-center gap-2 pb-1">
-            <Switch
-              id="roles-include-no-dealer"
-              checked={includeNoDealer}
-              onCheckedChange={setIncludeNoDealer}
-            />
-            <Label htmlFor="roles-include-no-dealer" className="text-sm font-normal">
-              {t('roles.includeNoDealer')}
-            </Label>
+            <div className="min-w-0 space-y-1">
+              <Label className={FILTER_FIELD_LABEL}>{t('roles.parentRole')}</Label>
+              <RoleParentCombobox
+                value={parentFilter}
+                onChange={setParentFilter}
+                enabled={!loading && canView}
+                placeholder={t('roles.parentRoleFilterAll')}
+                compact
+                withPresenceOptions
+              />
+            </div>
           </div>
-        ) : null}
-      </div>
+
+          {/* Los switches en su fila, debajo de los campos, como en Checks y WO to be Billed. */}
+          <div className="flex flex-wrap items-center gap-x-6 gap-y-3 border-t border-border/60 pt-3">
+            <div className="flex items-center gap-2">
+              <Switch
+                id="roles-inactive"
+                checked={showInactive}
+                onCheckedChange={setShowInactive}
+              />
+              <Label htmlFor="roles-inactive" className="text-sm font-normal">
+                {t('roles.showInactive')}
+              </Label>
+            </div>
+
+            {hasDealer ? (
+              <div className="flex items-center gap-2">
+                <Switch
+                  id="roles-include-no-dealer"
+                  checked={includeNoDealer}
+                  onCheckedChange={setIncludeNoDealer}
+                />
+                <Label htmlFor="roles-include-no-dealer" className="text-sm font-normal">
+                  {t('roles.includeNoDealer')}
+                </Label>
+              </div>
+            ) : null}
+          </div>
+        </div>
+      </FilterPanel>
 
       <RolesDataTable
         typeFilter={typeFilter}

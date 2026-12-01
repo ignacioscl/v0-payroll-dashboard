@@ -49,6 +49,8 @@ import {
   canRemoveWoFromInvoice,
 } from '@/lib/auth/billing-permissions'
 import { useSrsMe } from '@/lib/auth/use-srs-me'
+import { canAccessReconciliations } from '@/lib/auth/payroll-access'
+import { AppLink } from '@/components/shared/app-link'
 import { cn } from '@/lib/utils'
 import { useTranslation, type TranslateFn } from '@/lib/i18n/locale-context'
 import { getSrsErrorMessage } from '@/lib/srs/parse-srs-response'
@@ -702,6 +704,7 @@ export function InvoiceListTable({
   const canPrint = canPrintInvoice(hasPermission, user?.isSystemAdmin)
   const canEditPoRo =
     !isExternal && canEditInvoicePoRo(hasPermission, user?.isSystemAdmin)
+  const canOpenReconciliation = canAccessReconciliations(user, hasPermission)
   const enableSelection = true
 
   const [printRows, setPrintRows] = React.useState<InvoiceRow[] | null>(null)
@@ -1231,11 +1234,22 @@ export function InvoiceListTable({
         header: ({ column }) => (
           <DataTableColumnHeader column={column} title={t('invoices.colCheckNumber')} />
         ),
-        cell: ({ row }) => (
-          <span className="tabular-nums text-muted-foreground">
-            {row.original.checkNumber?.trim() || '—'}
-          </span>
-        ),
+        cell: ({ row }) => {
+          const check = row.original.checkNumber?.trim()
+          // El Check # lleva al cheque, solo para quien ve Reconciliations (plans/plan-reconciliations-v0, §2 fila 23).
+          if (check && canOpenReconciliation && row.original.idBilling) {
+            return (
+              <AppLink
+                href={`/billing/reconciliations?check=${row.original.idBilling}`}
+                className="tabular-nums text-primary underline-offset-2 hover:underline"
+                onClick={(e) => e.stopPropagation()}
+              >
+                {check}
+              </AppLink>
+            )
+          }
+          return <span className="tabular-nums text-muted-foreground">{check || '—'}</span>
+        },
         meta: {
           label: t('invoices.colCheckNumber'),
         } satisfies DataTableColumnMeta<InvoiceRow>,
@@ -1288,7 +1302,7 @@ export function InvoiceListTable({
         } satisfies DataTableColumnMeta<InvoiceRow>,
       },
     ],
-    [t, showDealerSubline, removedIds, idDealer, payedFilter, canEditPoRo, enableSelection, input, includePartial],
+    [t, showDealerSubline, removedIds, idDealer, payedFilter, canEditPoRo, canOpenReconciliation, enableSelection, input, includePartial],
   )
 
   const emptyState = !hydrated ? (
