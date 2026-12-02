@@ -8,6 +8,7 @@ import { toast } from 'sonner'
 
 import { WoNumberFilter } from '@/components/billing/wo-number-filter'
 import { DataTable, type DataTableColumnMeta } from '@/components/shared/data-table'
+import { LockableSwitchRow } from '@/components/shared/lockable-switch-row'
 import { SearchInput } from '@/components/shared/search-input'
 import { StateBlock } from '@/components/shared/state-block'
 import { Alert, AlertDescription } from '@/components/ui/alert'
@@ -91,9 +92,22 @@ export function ReconciliationOpenInvoices({
   const [wos, setWos] = React.useState<string[]>([])
   const [qInput, setQInput] = React.useState('')
   const q = useDebouncedValue(qInput, SEARCH_DEBOUNCE_MS)
+  // «Hide $0 invoices» (plan ocultar-invoices-en-cero): prendido al entrar. Con búsqueda o WO queda trabado y apagado,
+  // como en Invoices, así una WO de $0 que se busca nunca falta. El componente sigue montado al cambiar de dealer
+  // (`reconciliation-workspace.tsx`, sin `key`): **cada** cambio de dealer lo vuelve a prender, también al volver a uno
+  // donde se había apagado (code review G1). Se ajusta durante el render, como pide React para un estado que depende de
+  // una prop, sin `useEffect`.
+  const [hideZero, setHideZero] = React.useState(true)
+  const [hideZeroDealer, setHideZeroDealer] = React.useState(idDealer)
+  if (hideZeroDealer !== idDealer) {
+    setHideZeroDealer(idDealer)
+    setHideZero(true)
+  }
+  const searchLock = q.trim() !== '' || wos.length > 0
+  const includeZero = searchLock || !hideZero
   const params = React.useMemo(
-    () => ({ idDealer, idBilling, q, wos, dateFrom, dateTo }),
-    [idDealer, idBilling, q, wos, dateFrom, dateTo],
+    () => ({ idDealer, idBilling, q, wos, dateFrom, dateTo, includeZero }),
+    [idDealer, idBilling, q, wos, dateFrom, dateTo, includeZero],
   )
   const query = useOpenInvoices(params)
   const rows = React.useMemo(() => query.data?.pages.flatMap((p) => p.results) ?? [], [query.data])
@@ -113,9 +127,13 @@ export function ReconciliationOpenInvoices({
    * Lo que «Select all shown» toma de una fila (review de código R6): la invoice entera si se puede; si no, sus líneas
    * abiertas cuando va por líneas (búsqueda por WO o líneas ya cobradas). Una invoice que ya está entera en el cheque o
    * que va solo entera y no se puede tildar no aporta nada. El número del botón y el pedido usan esta misma regla.
+   * Con «Hide $0 invoices» en uso, una invoice de $0 que sigue en la lista porque ya está en el cheque no aporta nada:
+   * está solo para poder sacar lo cargado (review 1 G3 del plan ocultar-invoices-en-cero).
    */
   const shownPart = (r: OpenInvoiceRow): 'whole' | 'lines' | null =>
-    canTickWhole(r)
+    !includeZero && r.total === 0
+      ? null
+      : canTickWhole(r)
       ? 'whole'
       : !r.wholeOnly && r.inThisCheck !== 'whole' && (r.linesOnly || r.hasPaidLines)
         ? 'lines'
@@ -384,9 +402,10 @@ export function ReconciliationOpenInvoices({
         rowErrors={rowErrors}
         onChange={onChange}
         onAskRemove={setAskRemove}
+        blockAdd={!includeZero && row.original.total === 0}
       />
     ),
-    [lineParams, disabled, pending, rowErrors, onChange],
+    [lineParams, disabled, pending, rowErrors, onChange, includeZero],
   )
 
   // El buscador, el filtro de varias WO (el de Invoices) y «Select all shown» van en la barra de la tabla común, dentro de
@@ -411,7 +430,8 @@ export function ReconciliationOpenInvoices({
           // Entra solo una WO con líneas abiertas (o en el cheque cargado) para el dealer y las fechas de arriba: la
           // misma regla que el aviso de WO que faltan (`missingWos`), preguntada por esa WO sola.
           validate={async (wo) => {
-            const r = await fetchOpenInvoices({ idDealer, idBilling, q: '', wos: [wo], dateFrom, dateTo }, 1, 1)
+            // Con WO no se ocultan las de $0: `includeZero` da lo mismo y se manda para que el tipo no falte.
+            const r = await fetchOpenInvoices({ idDealer, idBilling, q: '', wos: [wo], dateFrom, dateTo, includeZero: true }, 1, 1)
             return r.missingWos.length ? t('reconciliations.modal.woNotOpen', { wo }) : null
           }}
         />
@@ -427,6 +447,17 @@ export function ReconciliationOpenInvoices({
         <CheckSquare className="size-3.5" />
         {t('reconciliations.modal.selectAllShown', { n: shownSelectable })}
       </Button>
+      {/* El switch de Invoices, el mismo componente y el mismo nombre. */}
+      <div className="flex h-8 items-center">
+        <LockableSwitchRow
+          id="recon-hide-zero"
+          checked={searchLock ? false : hideZero}
+          onCheckedChange={setHideZero}
+          locked={searchLock}
+          label={t('invoices.hideZeroInvoices')}
+          tooltip={searchLock ? t('reconciliations.open.hideZeroLockHint') : t('invoices.hideZeroInvoices')}
+        />
+      </div>
     </div>
   )
 
@@ -517,6 +548,7 @@ function OpenInvoiceLines({
   rowErrors,
   onChange,
   onAskRemove,
+  blockAdd = false,
 }: {
   invoice: OpenInvoiceRow
   params: {
@@ -531,6 +563,11 @@ function OpenInvoiceLines({
   onChange: (change: ItemsChange) => Promise<boolean>
   /** Una baja pide confirmación antes de salir (R8). */
   onAskRemove: (change: ItemsChange) => void
+  /**
+   * Invoice de $0 con «Hide $0 invoices» en uso: sigue en la lista solo porque ya está en el cheque. Se puede sacar lo
+   * cargado, pero no agregar líneas (review 2 G1 del plan ocultar-invoices-en-cero).
+   */
+  blockAdd?: boolean
 }) {
   const { t } = useTranslation()
   const query = useOpenInvoiceLines(invoice.idStatement, params)
@@ -550,13 +587,13 @@ function OpenInvoiceLines({
           add: rest.map((x) => ({ idStatementInvRel: x.idStatementInvRel })),
           keys: [key, invoiceKey(invoice.idStatement), ...rest.map((x) => lineKey(x.idStatementInvRel))],
         })
-      } else if (l.state === 'open')
+      } else if (l.state === 'open' && !blockAdd)
         void onChange({
           add: [{ idStatementInvRel: l.idStatementInvRel }],
           keys: [key],
         })
     },
-    [onChange, onAskRemove, invoice, lines],
+    [onChange, onAskRemove, invoice, lines, blockAdd],
   )
 
   const columns = React.useMemo<ColumnDef<OpenInvoiceLine>[]>(
@@ -574,7 +611,7 @@ function OpenInvoiceLines({
           return (
             <Checkbox
               checked={l.state !== 'open'}
-              disabled={disabled || l.state === 'other_check'}
+              disabled={disabled || l.state === 'other_check' || (blockAdd && l.state === 'open')}
               onCheckedChange={() => toggle(l)}
               aria-label={t('reconciliations.open.selectLine', {
                 w: l.woNumber ?? '',
@@ -680,12 +717,12 @@ function OpenInvoiceLines({
         } satisfies DataTableColumnMeta<OpenInvoiceLine>,
       },
     ],
-    [t, pending, rowErrors, disabled, toggle],
+    [t, pending, rowErrors, disabled, toggle, blockAdd],
   )
 
   return (
     <div className="flex min-w-0 flex-col gap-2 bg-muted/30 p-2">
-      {!disabled && openLines.length > 1 ? (
+      {!disabled && !blockAdd && openLines.length > 1 ? (
         <div>
           <Button
             type="button"

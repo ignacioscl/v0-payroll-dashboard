@@ -171,10 +171,11 @@ test('Reconciliations: «Open invoices» contra el reporte Open Invoices, con la
   const dealers = [664, 290, 301]
   const lines: string[] = []
   for (const dealer of dealers) {
-    // Reconciliations: todas las páginas, sin rango ni cheque.
+    // Reconciliations: todas las páginas, sin rango ni cheque. Con `includeZero=1` (el switch «Hide $0 invoices» apagado,
+    // plan ocultar-invoices-en-cero): el universo entero, como antes de ese switch.
     const recon = new Map<number, number>()
     for (let p = 1; ; p++) {
-      const res = await page.request.get(`${API}/open-invoices?idDealer=${dealer}&page=${p}&pageSize=${PAGE_SIZE}`)
+      const res = await page.request.get(`${API}/open-invoices?idDealer=${dealer}&page=${p}&pageSize=${PAGE_SIZE}&includeZero=1`)
       expect(res.status(), await res.text()).toBe(200)
       const body = (await res.json()) as { results: Array<{ idStatement: number; open: number }>; hasMore: boolean }
       for (const r of body.results) recon.set(r.idStatement, cents(r.open))

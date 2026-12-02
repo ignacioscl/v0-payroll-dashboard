@@ -1,6 +1,6 @@
 import { readFileSync } from 'fs'
 import { join } from 'path'
-import { ArgumentMetadata, ValidationPipe } from '@nestjs/common'
+import { ArgumentMetadata, BadRequestException, ValidationPipe } from '@nestjs/common'
 
 import { OpenInvoicesQueryDto, ReconciliationListQueryDto } from './dto/reconciliation.dto'
 
@@ -42,5 +42,17 @@ describe('Reconciliations — contrato del filtro contra el ValidationPipe real'
     const out = await run({ idDealer: '664', wos: 'AWX1, "AWX2"\n#AWX3', q: ' ST75 ' }, OpenInvoicesQueryDto)
     expect(out.wos).toEqual(['AWX1', 'AWX2', 'AWX3'])
     expect(out.q).toBe('ST75')
+  })
+
+  it('«Open invoices», includeZero (plan ocultar-invoices-en-cero): sin el parámetro pasa; 1 / 0; la clave repetida da 400', async () => {
+    // Sin el parámetro: es el pedido de la primera carga, no puede dar 400. El servicio lo toma como `false`.
+    const none = await run({ idDealer: '664' }, OpenInvoicesQueryDto)
+    expect(none.includeZero).toBeUndefined()
+    expect((await run({ idDealer: '664', includeZero: '1' }, OpenInvoicesQueryDto)).includeZero).toBe(true)
+    expect((await run({ idDealer: '664', includeZero: 'true' }, OpenInvoicesQueryDto)).includeZero).toBe(true)
+    expect((await run({ idDealer: '664', includeZero: '0' }, OpenInvoicesQueryDto)).includeZero).toBe(false)
+    // `includeZero=1&includeZero=1`: Express manda un arreglo; tiene que ser 400 (BadRequest), no un 500 del helper.
+    const err = await run({ idDealer: '664', includeZero: ['1', '1'] }, OpenInvoicesQueryDto).catch((e: unknown) => e)
+    expect(err).toBeInstanceOf(BadRequestException)
   })
 })

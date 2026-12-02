@@ -151,6 +151,136 @@ test('Reconciliations: un cheque de punta a punta, y cerrar el navegador a mitad
 })
 
 /**
+ * «Hide $0 invoices» en Open invoices (plans/plan-reconciliations-ocultar-invoices-en-cero, T3.2), con AutoNation BMW of
+ * Delray Beach (903), el del mail de Tammy: 2.458 de sus 2.587 invoices abiertas valen $0.00. Usa la copia del 30/11
+ * (`E2E_LOCAL_DB=srssui5_srs_20261130`, la del backend local). Cada proyecto, su invoice de $0 con dos líneas.
+ *
+ * Recorre: prendido al entrar, la de $0 no sale; apagado sale; buscando sale y el switch queda trabado. Con el cheque:
+ * buscando se carga una línea; sin búsqueda la invoice sigue en la lista porque ya está en el cheque, pero «Select all
+ * shown» no manda la otra línea y en su detalle la otra no se puede tildar ni está «Select all lines» (review 1 G3,
+ * review 2 G1); la cargada se saca. Deja la copia como estaba.
+ */
+test('Reconciliations: «Hide $0 invoices» oculta las de $0, salvo apagado, buscando o ya en el cheque', async ({ page }, testInfo) => {
+  test.setTimeout(300_000)
+  const BMW = 'AutoNation BMW of Delray Beach' // 903, empresa 79
+  const inv = testInfo.project.name === 'mobile'
+    ? { id: 593644, nro: 'BMW50839', day: '09/11/2026' }
+    : { id: 544971, nro: 'BMW34', day: '05/04/2026' }
+  expect(scalar(`SELECT GET_STATEMENT_PAYMENT_STATUS(${inv.id});`), `invoice ${inv.id} sin cobro antes de empezar`).toBe('0')
+  expect(scalar(`SELECT GET_TOTAL_BY_STATEMENT(id, discount, NULL, discount_type, NULL) FROM INVOICE_STATEMENT WHERE id=${inv.id};`)).toMatch(/^0(\.0+)?$/)
+  const lineIds = query(`SELECT id FROM INVOICE_STATEMENT_INV_REL WHERE id_statement=${inv.id} ORDER BY id;`, ['id']).map((r) => Number(r.id))
+  expect(lineIds).toHaveLength(2)
+  const checkNumber = `${testInfo.project.name === 'mobile' ? '72' : '73'}${Date.now() % 100_000_000}`
+  const beforeLog = Number(scalar('SELECT IFNULL(MAX(id),0) FROM LOG_CHANGE;'))
+  const beforePending = Number(scalar('SELECT IFNULL(MAX(id),0) FROM PAY_STATUS_PENDING;'))
+  const created = () =>
+    query(`SELECT id FROM BILLING WHERE check_number=${sqlText(checkNumber)} AND id_dealer_provider=79;`, ['id']).map((r) => Number(r.id))
+  const inCheck = (idBilling: number) =>
+    query(`SELECT id_statement_inv_rel AS l FROM BILLING_WO_REL WHERE id_billing=${idBilling} AND id_statement_inv_rel IN (${ids(lineIds)});`, ['l']).map((r) => Number(r.l))
+  const touched = new Set<number>([inv.id])
+  // La fila de la invoice, por su casilla (la WO de una individual puede tener el mismo número que la invoice).
+  const zeroRow = () =>
+    page.locator('main tbody tr').filter({ has: page.getByRole('checkbox', { name: `Select invoice ${inv.nro}`, exact: true }) })
+  const hideZero = page.locator('#recon-hide-zero')
+  try {
+    await login(page)
+    await page.goto('/billing/reconciliations')
+    await pickDealerAndRange(page, BMW, inv.day, inv.day)
+    await expect(page.getByText('Fill in the check and press Start to select invoices.')).toBeVisible({ timeout: 30_000 })
+
+    // Prendido al entrar: la de $0 no sale. Apagado, sale; prendido otra vez, se va.
+    await expect(hideZero).toBeChecked()
+    await expect(hideZero).toBeEnabled()
+    await hideZero.click()
+    await expect(zeroRow()).toBeVisible({ timeout: 30_000 })
+    await hideZero.click()
+    await expect(zeroRow()).toHaveCount(0, { timeout: 30_000 })
+
+    // Cada cambio de dealer lo vuelve a prender, también al volver al dealer donde se apagó (code review G1).
+    await hideZero.click()
+    await expect(zeroRow()).toBeVisible({ timeout: 30_000 })
+    await pickDealerAndRange(page, DEALER, inv.day, inv.day)
+    await expect(hideZero).toBeChecked({ timeout: 30_000 })
+    await pickDealerAndRange(page, BMW, inv.day, inv.day)
+    await expect(hideZero).toBeChecked({ timeout: 30_000 })
+    await expect(zeroRow()).toHaveCount(0, { timeout: 30_000 })
+
+    // Buscando su número sale, y el switch queda trabado y apagado.
+    const search = page.getByRole('searchbox', { name: 'Search by Invoice #, VIN / Stock #, PO / RO' })
+    await search.fill(inv.nro)
+    await expect(zeroRow()).toBeVisible({ timeout: 30_000 })
+    await expect(hideZero).toBeDisabled()
+    await expect(hideZero).not.toBeChecked()
+
+    // Start del cheque y, buscando, una línea de la invoice de $0.
+    await page.locator('#recon-check-number').fill(checkNumber)
+    await page.locator('#recon-check-date').fill('2026-11-20')
+    await page.locator('#recon-check-amount').fill('10')
+    await page.getByRole('button', { name: 'Start', exact: true }).click()
+    await expect(page.getByText(`Check ${checkNumber} started`)).toBeVisible({ timeout: 30_000 })
+    expect(created()).toHaveLength(1)
+    const idBilling = created()[0]
+    await zeroRow().getByRole('button', { name: 'Show lines' }).click()
+    const lineBoxes = page.getByRole('checkbox', { name: /^Select WO / })
+    await expect(lineBoxes).toHaveCount(2, { timeout: 30_000 })
+    await lineBoxes.first().click()
+    await expect.poll(() => inCheck(idBilling)).toHaveLength(1)
+    const loaded = inCheck(idBilling)[0]
+    const other = lineIds.find((l) => l !== loaded) as number
+
+    // Sin búsqueda: el switch vuelve a prendido y la invoice sigue en la lista, porque ya está en el cheque.
+    await search.fill('')
+    await expect(hideZero).toBeEnabled({ timeout: 30_000 })
+    await expect(hideZero).toBeChecked()
+    await expect(zeroRow()).toBeVisible({ timeout: 30_000 })
+
+    // «Select all shown» no manda la otra línea (las demás invoices del día, con importe, sí pueden entrar).
+    const selectAll = page.getByRole('button', { name: /^Select all shown \(\d+\)$/ })
+    if (await selectAll.isEnabled()) {
+      await selectAll.click()
+      await expect.poll(() => Number(scalar(`SELECT COUNT(*) FROM BILLING_WO_REL WHERE id_billing=${idBilling};`)), { timeout: 30_000 }).toBeGreaterThan(1)
+    }
+    expect(inCheck(idBilling)).toEqual([loaded])
+
+    // En su detalle: la otra línea no se puede tildar y no está «Select all lines»; la cargada se saca.
+    if (!(await lineBoxes.first().isVisible())) await zeroRow().getByRole('button', { name: 'Show lines' }).click()
+    await expect(lineBoxes).toHaveCount(2, { timeout: 30_000 })
+    const openBox = lineBoxes.and(page.locator('[data-state="unchecked"]'))
+    const loadedBox = lineBoxes.and(page.locator('[data-state="checked"]'))
+    await expect(openBox).toBeDisabled()
+    await expect(page.getByRole('button', { name: 'Select all lines' })).toHaveCount(0)
+    await loadedBox.click()
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Remove', exact: true }).click()
+    await expect.poll(() => inCheck(idBilling), { timeout: 30_000 }).toEqual([])
+    expect(inCheck(idBilling)).not.toContain(other)
+  } finally {
+    const checks = created()
+    if (checks.length) {
+      query(
+        `SELECT DISTINCT COALESCE(bw.id_statement, r.id_statement) AS s FROM BILLING_WO_REL bw
+           LEFT JOIN INVOICE_STATEMENT_INV_REL r ON r.id = bw.id_statement_inv_rel WHERE bw.id_billing IN (${ids(checks)});`,
+        ['s'],
+      ).forEach((r) => touched.add(Number(r.s)))
+      exec(
+        `DELETE FROM BILLING_WO_REL WHERE id_billing IN (${ids(checks)});
+         DELETE FROM LOG_CHANGE WHERE id>${beforeLog} AND id_billing IN (${ids(checks)});
+         DELETE FROM BILLING WHERE id IN (${ids(checks)});`,
+      )
+    }
+    const all = [...touched]
+    exec(
+      `DELETE FROM PAY_STATUS_PENDING WHERE id>${beforePending}
+          AND (id_statement IN (${ids(all)}) OR id_billing IN (${ids(checks.length ? checks : [0])})
+            OR id_statement_inv_rel IN (SELECT r.id FROM INVOICE_STATEMENT_INV_REL r WHERE r.id_statement IN (${ids(all)})));
+       REPLACE INTO INVOICE_STATEMENT_PAY_STATUS (id_statement, payment_status, fecha)
+         SELECT id, GET_STATEMENT_PAYMENT_STATUS(id), NOW() FROM INVOICE_STATEMENT WHERE id IN (${ids(all)});`,
+    )
+  }
+  expect(created()).toEqual([])
+  expect(scalar(`SELECT GET_STATEMENT_PAYMENT_STATUS(${inv.id});`)).toBe('0')
+})
+
+/**
  * El cheque de la barra es siempre del dealer de arriba (review del manual, R4): por el enlace de Invoices con otro dealer
  * arriba, arriba pasa a ser el dealer del cheque; si después se cambia el dealer, el cheque se suelta (queda Pending) y la
  * barra vuelve a «New check», sin seguir sumándole invoices de otro dealer.

@@ -16,6 +16,7 @@ import {
   openLineConditionsSql,
   payStatusJoinSql,
   STATEMENT_TYPE_GENERIC,
+  totalNotZeroSql,
   wholeOnlySql,
   wholePaidExistsSql,
   wholeTotalSql,
@@ -58,6 +59,11 @@ export type OpenInvoicesFilter = {
   q: string | null
   wos: string[]
   readersEnabled: boolean
+  /**
+   * Con `false` (switch «Hide $0 invoices» prendido) no entran las invoices con Total $0.00, salvo con búsqueda o WO, o
+   * si ya están en el cheque cargado. Obligatorio: cada lugar que arma el filtro decide.
+   */
+  includeZero: boolean
   /** El cheque abierto: lo que ya tiene sigue en la lista aunque esté cobrado (con su casilla tildada, como el mock). */
   idBilling?: number | null
   /** El rango de la barra (plan v7): el período de la invoice cae adentro, la misma regla que Invoices. */
@@ -364,10 +370,13 @@ export class ReconciliationRepository {
     const params: unknown[] = [f.idDealerProvider, f.idDealer]
     const lineMatch = this.lineMatchSql(f)
     const invoiceMatch = this.invoiceMatchSql(f)
-    const open = `${notFullyPaidSql(f.readersEnabled)}
+    let open = `${notFullyPaidSql(f.readersEnabled)}
       AND NOT ${wholePaidExistsSql('s.id', 's.id_dealer_provider')}
       AND NOT (${wholeOnlySql('s')} AND ${hasPaidLinesSql('s')})
       AND EXISTS (SELECT 1 FROM INVOICE_STATEMENT_INV_REL r ${OPEN_LINE_JOINS_SQL} WHERE ${openLineConditionsSql()})`
+    // «Hide $0 invoices»: dentro de `open`, así lo que ya está en el cheque cargado sigue entrando por
+    // `IN_CHECK_EXISTS_SQL`; al final, para que la función corra sobre menos filas. Con búsqueda o WO no se oculta.
+    if (!f.includeZero && !f.q && !f.wos.length) open += `\n      AND ${totalNotZeroSql('s')}`
     let sql = `s.id_dealer_provider = ? AND s.id_dealer = ? AND s.estado = 1`
     if (f.idBilling != null) {
       sql += ` AND ((${open}) OR ${IN_CHECK_EXISTS_SQL})`
@@ -412,7 +421,7 @@ export class ReconciliationRepository {
    * Una línea `r` (WO `i`, auto `c`) coincide con el filtro: su WO está entre las pedidas (`full_nro` o `wo_nro`, como
    * Invoices) y, con búsqueda, su WO #, VIN / Stock # (contiene) o PO / RO (igual).
    */
-  private lineMatchSql(f: OpenInvoicesFilter): Chunk {
+  private lineMatchSql(f: Pick<OpenInvoicesFilter, 'q' | 'wos'>): Chunk {
     const parts: string[] = []
     const params: unknown[] = []
     if (f.wos.length) {
@@ -562,7 +571,7 @@ export class ReconciliationRepository {
     )
     const wholeBilling = whole.length ? num(whole[0].id_billing) : null
     const wholeCheck = whole.length ? str(whole[0].check_number) : null
-    const match = this.lineMatchSql({ idDealerProvider, idDealer, q: lineFilter.q, wos: lineFilter.wos, readersEnabled: false })
+    const match = this.lineMatchSql({ q: lineFilter.q, wos: lineFilter.wos })
     const rows: Array<Record<string, unknown>> = await this.db.query(
       `SELECT r.id, i.full_nro AS wo_nro, c.vin, i.stock_number, d.nombre AS department,
               CASE WHEN s.statement_type = ${STATEMENT_TYPE_GENERIC} THEN COALESCE(NULLIF(r.description, ''), svc.nombre)

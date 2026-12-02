@@ -1867,6 +1867,7 @@ export interface Messages {
       wholeOnlyHint: string
       hasPaidLinesHint: string
       linesOnlyHint: string
+      hideZeroLockHint: string
       empty: string
       recordsLabel: string
       noLines: string
@@ -1953,6 +1954,7 @@ export interface Messages {
       item2: string
       item3: string
       item4: string
+      item5: string
     }
     woToBeBilled: {
       title: string

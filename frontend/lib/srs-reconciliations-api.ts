@@ -221,6 +221,11 @@ export type OpenInvoicesParams = {
   /** El rango de la barra de arriba (plan v7). */
   dateFrom: string | null
   dateTo: string | null
+  /**
+   * Incluir las invoices con Total $0.00: el switch «Hide $0 invoices» apagado, o trabado al buscar (plan
+   * ocultar-invoices-en-cero). Solo viaja en `true`; sin el parámetro el backend las oculta.
+   */
+  includeZero: boolean
 }
 
 export function fetchOpenInvoices(params: OpenInvoicesParams, page: number, pageSize: number): Promise<OpenInvoicesResponse> {
@@ -231,6 +236,7 @@ export function fetchOpenInvoices(params: OpenInvoicesParams, page: number, page
     dateTo: params.dateTo ?? undefined,
     q: params.q.trim(),
     wos: params.wos,
+    includeZero: params.includeZero ? 1 : undefined,
     page,
     pageSize,
   })

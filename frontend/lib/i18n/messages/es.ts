@@ -1924,6 +1924,8 @@ export const es: Messages = {
       wholeOnlyHint: "Se concilia entera: las TTK y las Generic con ponchadas no se pagan por línea.",
       hasPaidLinesHint: "Esta invoice tiene líneas pagadas: tildá las líneas.",
       linesOnlyHint: "Solo las líneas que coinciden con la búsqueda: tildá las líneas.",
+      // D3 de plans/plan-reconciliations-ocultar-invoices-en-cero (aprobado 02/12/2026).
+      hideZeroLockHint: 'Mientras buscás, se incluyen las de $0.',
       empty: "Este dealer no tiene invoices abiertas con estos filtros.",
       recordsLabel: "invoices",
       noLines: "No hay líneas para mostrar.",
@@ -2010,6 +2012,9 @@ export const es: Messages = {
       item2: "El Total es la suma de las invoices y líneas del cheque, cada una una sola vez; una línea cuenta precio × cantidad; la columna Descuento es informativa.",
       item3: "Los cheques borrados no se listan.",
       item4: "Las conciliaciones parciales del sistema anterior no se listan.",
+      // D4 de plans/plan-reconciliations-ocultar-invoices-en-cero (aprobado 02/12/2026).
+      item5:
+        'Open invoices: con «Ocultar facturas en $0» prendido no se muestran las invoices con Total $0.00, salvo mientras buscás o si ya están en el cheque cargado.',
     },
     woToBeBilled: {
       title: 'Qué cuenta esta lista',
