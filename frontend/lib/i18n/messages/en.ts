@@ -1916,6 +1916,8 @@ export const en: Messages = {
       wholeOnlyHint: "Reconciled whole: TTK invoices and Generic invoices with punches are not paid by line.",
       hasPaidLinesHint: "This invoice has paid lines: select the lines.",
       linesOnlyHint: "Only the lines that match the search: select the lines.",
+      // D3 de plans/plan-reconciliations-ocultar-invoices-en-cero (aprobado 02/12/2026).
+      hideZeroLockHint: 'While searching, $0 invoices are included.',
       empty: "This dealer has no open invoices with these filters.",
       recordsLabel: "invoices",
       noLines: "No lines to show.",
@@ -2002,6 +2004,9 @@ export const en: Messages = {
       item2: "Total is the sum of the invoices and lines in the check, each counted once; a line counts price × quantity; the Discount column is informative.",
       item3: "Deleted checks are not listed.",
       item4: "Partial reconciliations from the old system are not listed.",
+      // D4 de plans/plan-reconciliations-ocultar-invoices-en-cero (aprobado 02/12/2026).
+      item5:
+        'Open invoices: while «Hide $0 invoices» is on, invoices with a $0.00 Total are not shown, except while searching or when they are already in the loaded check.',
     },
     woToBeBilled: {
       title: 'What this list counts',

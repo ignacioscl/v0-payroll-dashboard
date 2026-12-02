@@ -12,7 +12,6 @@ import {
 } from '@/components/ui/collapsible'
 import { Label } from '@/components/ui/label'
 import { Separator } from '@/components/ui/separator'
-import { Switch } from '@/components/ui/switch'
 import {
   Select,
   SelectContent,
@@ -20,10 +19,10 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { InvoiceTypeFilter, type InvoiceTypeState } from '@/components/billing/invoice-type-filter'
 import { InvoiceAdvancedFilters } from '@/components/billing/invoice-advanced-filters'
 import { InvoiceDeletedFilter } from '@/components/billing/invoice-deleted-filter'
+import { LockableSwitchRow } from '@/components/shared/lockable-switch-row'
 import { LookupMultiSelect } from '@/components/shared/lookup-multi-select'
 import { SearchInput } from '@/components/shared/search-input'
 import { useInvoiceWorkerLookup } from '@/hooks/use-invoice-lookups'
@@ -85,51 +84,6 @@ const FILTER_FIELD_LABEL =
 
 function typesDifferFromDefault(types: InvoiceTypeState): boolean {
   return !types.wo || !types.ttk || !types.generic
-}
-
-function LockableSwitchRow({
-  id,
-  checked,
-  onCheckedChange,
-  disabled,
-  locked,
-  label,
-  tooltip,
-}: {
-  id: string
-  checked: boolean
-  onCheckedChange: (next: boolean) => void
-  disabled?: boolean
-  locked?: boolean
-  label: string
-  tooltip: string
-}) {
-  const frozen = Boolean(disabled || locked)
-  const row = (
-    <div className={cn('flex items-center gap-3', locked && 'opacity-70')}>
-      <Switch
-        id={id}
-        checked={checked}
-        onCheckedChange={onCheckedChange}
-        disabled={frozen}
-      />
-      <Label
-        htmlFor={id}
-        className={cn('inline-flex items-center gap-1.5 text-sm font-normal', frozen ? 'cursor-not-allowed' : 'cursor-pointer')}
-      >
-        {locked ? <Lock className="size-3.5 shrink-0" aria-hidden /> : null}
-        {label}
-      </Label>
-    </div>
-  )
-  return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <span className="inline-flex">{row}</span>
-      </TooltipTrigger>
-      <TooltipContent>{tooltip}</TooltipContent>
-    </Tooltip>
-  )
 }
 
 /**

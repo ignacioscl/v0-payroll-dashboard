@@ -41,6 +41,14 @@ export function wholeTotalSql(s: string): string {
 }
 
 /**
+ * La invoice `<s>` no vale $0.00 (switch «Hide $0 invoices» de Open invoices): el mismo total que muestra la columna
+ * Total de la fila (`wholeTotalSql`), con el descuento, como el filtro de legacy (`InvoiceStatementHelperDao.php:138-140`).
+ */
+export function totalNotZeroSql(s: string): string {
+  return `${wholeTotalSql(s)} <> 0`
+}
+
+/**
  * Lo aplicado de un cheque (D10 y D18): cada invoice entera y cada línea **una sola vez** (como `getAmountAddedSql`,
  * que resta las repetidas; desde la 037 la base no las deja entrar), la invoice entera con su total y la línea con
  * `LINE_AMOUNT_SQL`. `<billing>` es la expresión del id del cheque. Lo usan la lista, las tarjetas, el pie del modal y

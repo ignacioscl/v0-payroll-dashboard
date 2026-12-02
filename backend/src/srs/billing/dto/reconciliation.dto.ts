@@ -1,8 +1,9 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger'
 import { Transform } from 'class-transformer'
-import { ArrayMaxSize, IsArray, IsIn, IsInt, IsNumber, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator'
+import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsNumber, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator'
 
 import { IsCalendarDate } from '../../shared/dto/is-calendar-date'
+import { parseIncludeZero } from '../../shared/kpi/srs-kpi-dealer-filter'
 
 /**
  * Billing › Reconciliations, la lectura (plans/plan-reconciliations-v0, T4). **Una sola clase de filtro** para la lista y
@@ -176,6 +177,19 @@ export class OpenInvoicesQueryDto extends ReconciliationPageQueryDto {
   @IsString({ each: true })
   @MaxLength(RECON_SEARCH_MAX, { each: true })
   wos?: string[]
+
+  @ApiPropertyOptional({
+    description: 'Switch «Hide $0 invoices» apagado: 1 incluye las de Total $0.00. Sin el parámetro, se ocultan',
+    example: '1',
+  })
+  @IsOptional()
+  // Solo un valor suelto pasa por el helper: con la clave repetida llega un arreglo, que tiene que dar 400 en
+  // `@IsBoolean()` y no 500 dentro del helper.
+  @Transform(({ value }) =>
+    typeof value === 'string' || typeof value === 'boolean' ? parseIncludeZero(value) : value,
+  )
+  @IsBoolean()
+  includeZero?: boolean
 }
 
 /** Las líneas de una invoice abierta: el mismo filtro de WO y búsqueda, para mostrar solo las que coinciden. */

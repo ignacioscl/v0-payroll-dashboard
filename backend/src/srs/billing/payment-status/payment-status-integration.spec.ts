@@ -349,7 +349,8 @@ describeIf('Estado de pago — triggers, job y lectores contra la copia local', 
     expect(Number(diff.c)).toBe(0)
     for (const idDealer of PARITY_DEALERS) {
       const ids = async (readersEnabled: boolean) => {
-        const where = reads.openWhere({ idDealerProvider: PROV, idDealer, q: null, wos: [], readersEnabled })
+        // `includeZero: true`: el universo entero, sin el switch «Hide $0 invoices» (plan ocultar-invoices-en-cero).
+        const where = reads.openWhere({ idDealerProvider: PROV, idDealer, q: null, wos: [], readersEnabled, includeZero: true })
         const started = Date.now()
         const rows: Array<{ id: unknown }> = await other.query(
           `SELECT s.id FROM INVOICE_STATEMENT s ${payStatusJoinSql(readersEnabled)} WHERE ${where.sql} ORDER BY s.id`,

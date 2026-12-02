@@ -164,6 +164,7 @@ export class ReconciliationService {
       q: query.q ?? null,
       wos: query.wos ?? [],
       readersEnabled: payStatusReadersEnabled(),
+      includeZero: query.includeZero ?? false,
       idBilling,
       dateFrom: query.dateFrom ?? null,
       dateTo: query.dateTo ?? null,

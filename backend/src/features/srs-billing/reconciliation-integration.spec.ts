@@ -499,6 +499,46 @@ describeIf('Reconciliations — las escrituras contra la copia local', () => {
     expect(await ids('2026-01-01', '2026-01-31')).not.toContain(WO1)
   })
 
+  it('«Hide $0 invoices» (plan ocultar-invoices-en-cero): la de $0 no sale, salvo apagado, buscando, con WO o ya en el cheque', async () => {
+    // CPP50806: individual de 664, sin cobro, Total $0.00 y dos líneas (copia del 12/11).
+    const ZERO = 617056
+    const [zero]: Array<{ t: unknown }> = await other.query(
+      'SELECT GET_TOTAL_BY_STATEMENT(s.id, s.discount, NULL, s.discount_type, NULL) AS t FROM INVOICE_STATEMENT s WHERE s.id = ?',
+      [ZERO],
+    )
+    expect(Number(zero.t)).toBe(0)
+    const zeroLines: Array<{ id: unknown; wo: unknown }> = await other.query(
+      'SELECT r.id, i.full_nro AS wo FROM INVOICE_STATEMENT_INV_REL r JOIN INVOICE i ON i.id = r.id_invoice WHERE r.id_statement = ? ORDER BY r.id',
+      [ZERO],
+    )
+    expect(zeroLines.length).toBe(2)
+    // El universo de la lista (las dos condiciones de `openWhere`), acotado a las dos invoices para no paginar.
+    const shown = async (patch: Partial<Parameters<ReconciliationRepository['openWhere']>[0]>, runner: { query: DataSource['query'] } = other) => {
+      const where = reads.openWhere({ idDealerProvider: PROV, idDealer: DEALER, q: null, wos: [], readersEnabled: false, includeZero: false, ...patch })
+      const rows: Array<{ id: unknown }> = await runner.query(
+        `SELECT s.id FROM INVOICE_STATEMENT s WHERE ${where.sql} AND s.id IN (?, ?) ORDER BY s.id`,
+        [...where.params, WO1, ZERO],
+      )
+      return rows.map((r) => Number(r.id))
+    }
+    expect(await shown({})).toEqual([WO1])
+    expect(await shown({ includeZero: true })).toEqual([ZERO, WO1].sort((a, b) => a - b))
+    expect(await shown({ q: 'CPP50806' })).toEqual([ZERO])
+    expect(await shown({ wos: [String(zeroLines[0].wo)] })).toEqual([ZERO])
+    // El servicio: sin el parámetro oculta (el valor efectivo es `false`); buscando su número sale; con WO no falta.
+    const total = async (patch: Record<string, unknown>) => (await screen.openInvoices(AW, { idDealer: DEALER, ...patch } as any)).count
+    expect(await total({})).toBeLessThan(await total({ includeZero: true }))
+    expect((await screen.openInvoices(AW, { idDealer: DEALER, q: 'CPP50806' } as any)).results.map((r) => r.idStatement)).toContain(ZERO)
+    expect((await screen.openInvoices(AW, { idDealer: DEALER, wos: [String(zeroLines[0].wo)] } as any)).missingWos).toEqual([])
+    // Ya en el cheque cargado (una línea, review 1 G3): sigue saliendo con el switch prendido, para poder sacarla.
+    await inRollback(async () => {
+      const check = await start()
+      await facade.changeItems(AW, check.id, { add: [{ idStatementInvRel: Number(zeroLines[0].id) }] })
+      expect(await shown({ idBilling: check.id }, db)).toEqual([ZERO, WO1].sort((a, b) => a - b))
+      expect(await shown({}, db)).toEqual([WO1])
+    })
+  })
+
   // ------------------------------------------------------------------ transacciones reales
 
   it('dos cheques cobran la misma línea a la vez: uno pasa y el otro da 409, nunca las dos', async () => {
