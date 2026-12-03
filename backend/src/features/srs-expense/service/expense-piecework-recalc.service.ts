@@ -119,9 +119,10 @@ export class ExpensePieceworkRecalcService {
   ) {}
 
   /**
-   * La noche, para un pay period que el Payroll acaba de reescribir. `window` = la ventana que el Payroll de la noche
-   * mantiene al día (`ventana`..`corte` del job), también en una corrida a mano con rango. Devuelve cuántas filas
-   * cambiaron.
+   * La noche, para un pay period que el Payroll acaba de reescribir. `window` = los tramos que el Payroll de la corrida
+   * de esa empresa mantiene al día: la ventana de la noche (`ventana`..`corte` del job, también en una corrida a mano
+   * con rango) y los pay periods pedidos que corren esa noche (plans/plan-piecework-desde-fecha T6). Devuelve cuántas
+   * filas cambiaron.
    */
   @Transactional()
   async recalcPeriod(provider: PayrollProviderConfig, periodo: PayrollPeriod, window: LiveWindow): Promise<number> {

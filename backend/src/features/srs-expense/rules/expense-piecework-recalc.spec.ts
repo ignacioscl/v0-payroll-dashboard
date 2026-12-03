@@ -7,6 +7,8 @@ import {
   currentAmount,
   decideRow,
   encodeReasons,
+  isLive,
+  liveWindowOf,
 } from './expense-piecework-recalc'
 
 const inputs = (over: Partial<PieceworkInputs> = {}): PieceworkInputs => ({
@@ -101,7 +103,7 @@ describe('encodeReasons', () => {
 })
 
 describe('decideRow (R2 de los ciclos 1 y 2, D20)', () => {
-  const window = { from: '2026-06-20', to: '2026-11-20' }
+  const window = [{ from: '2026-06-20', to: '2026-11-20' }]
   const juneA = { desde: '2026-05-31', hasta: '2026-06-15' } // congelado
   const juneB = { desde: '2026-06-16', hasta: '2026-06-30' } // vivo
   const julyA = { desde: '2026-07-01', hasta: '2026-07-15' }
@@ -114,6 +116,48 @@ describe('decideRow (R2 de los ciclos 1 y 2, D20)', () => {
   it('destino fuera de los pay periods de la expense → release (D20)', () =>
     expect(decideRow(juneB, julyA, june, window)).toEqual({ kind: 'release' }))
   it('sin pay period de destino → release', () => expect(decideRow(juneB, null, june, window)).toEqual({ kind: 'release' }))
+})
+
+describe('ventana de la corrida como lista de tramos (plans/plan-piecework-desde-fecha T6; review GPT ciclo 2, G3)', () => {
+  const night = { from: '2026-07-01', to: '2026-11-30' }
+  const janA = { desde: '2025-12-31', hasta: '2026-01-15' }
+  const febA = { desde: '2026-02-01', hasta: '2026-02-15' }
+  const aprA = { desde: '2026-04-01', hasta: '2026-04-15' }
+  const aprB = { desde: '2026-04-16', hasta: '2026-04-30' }
+  const april = [aprA, aprB]
+  const req = (p: { desde: string; hasta: string }) => ({ from: p.desde, to: p.hasta })
+
+  it('sin pedidos, la ventana es la de la noche (igual que antes)', () => {
+    expect(liveWindowOf(night)).toEqual([night])
+    expect(isLive(aprA, liveWindowOf(night))).toBe(false)
+    expect(isLive({ desde: '2026-06-16', hasta: '2026-07-01' }, liveWindowOf(night))).toBe(true)
+  })
+
+  it('vivo si toca alguno de los tramos; los pay periods del medio siguen congelados', () => {
+    const w = liveWindowOf(night, [req(janA), req(aprA)])
+    expect(isLive(janA, w)).toBe(true)
+    expect(isLive(aprA, w)).toBe(true)
+    expect(isLive(febA, w)).toBe(false)
+    expect(isLive(aprB, w)).toBe(false)
+  })
+
+  it('tramos repetidos o vacíos no se suman, y quedan en orden', () => {
+    const w = liveWindowOf(night, [req(aprA), req(janA), req(aprA), { from: '2026-05-10', to: '2026-05-01' }])
+    expect(w).toEqual([req(janA), req(aprA), night])
+  })
+
+  it('(i) WO movida entre dos quincenas viejas del mismo mes, las dos pedidas la misma noche → update, no $0', () => {
+    const both = liveWindowOf(night, [req(aprA), req(aprB)])
+    expect(decideRow(aprA, aprB, april, both)).toEqual({ kind: 'update' })
+    expect(decideRow(aprB, aprA, april, both)).toEqual({ kind: 'update' })
+  })
+
+  it('(i) con una ventana por pedido el origen daba $0: lo que la lista evita', () => {
+    expect(decideRow(aprA, aprB, april, liveWindowOf(night, [req(aprA)]))).toEqual({ kind: 'zero_in_origin' })
+  })
+
+  it('solo el destino pedido: el origen sigue congelado → keep', () =>
+    expect(decideRow(aprA, aprB, april, liveWindowOf(night, [req(aprB)]))).toEqual({ kind: 'keep' }))
 })
 
 describe('amountsByExpenseRow', () => {
