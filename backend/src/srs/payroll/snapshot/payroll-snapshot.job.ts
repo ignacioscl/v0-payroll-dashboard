@@ -1,6 +1,9 @@
 import { BadRequestException, Injectable } from '@nestjs/common'
 
 import { PayrollPeriodStateService } from '../../../features/payroll-period-state/service/payroll-period-state.service'
+import { PayrollSnapshotRecalcRequest } from '../../../features/payroll-snapshot-recalc-request/entity/payroll-snapshot-recalc-request.entity'
+import { PayrollSnapshotRecalcRequestService } from '../../../features/payroll-snapshot-recalc-request/service/payroll-snapshot-recalc-request.service'
+import { LiveWindow, liveWindowOf } from '../../../features/srs-expense/rules/expense-piecework-recalc'
 import { ExpensePieceworkRecalcService } from '../../../features/srs-expense/service/expense-piecework-recalc.service'
 import { emptyJobResult, JobContext, JobForm, JobHandler, JobResult } from '../../../jobs/job.interface'
 import { proratedDayId } from './payment-type-ids'
@@ -54,6 +57,36 @@ interface DryRunTotals {
   [key: string]: { monto: number; montoTax: number; horas: number; filas: number }
 }
 
+interface ProviderStats {
+  periods: number
+  recalculated: number
+  rows: number
+  failed: number
+  /** Pay periods pedidos por legacy que corren esta noche (T6). */
+  requested?: number
+}
+
+/** Cómo terminó cada período de una empresa en esta corrida (`periodo.desde` → resultado). */
+type PeriodOutcome = Map<string, 'ok' | 'failed'>
+
+/** Lo que necesita el cálculo de un rango de períodos de una empresa. */
+interface RangeRun {
+  /** Recalcula sin mirar la huella: el de la corrida (`ctx.force`) o true para los pedidos de recálculo (T6). */
+  force: boolean
+  corte: string
+  recentLimit: string
+  prorated: number
+  /** La ventana viva de la corrida de esa empresa (para las expenses Piecework). */
+  window: LiveWindow
+  ctx: JobContext
+  result: JobResult
+  stats: ProviderStats
+  dryTotals: DryRunTotals
+  outcome: PeriodOutcome
+  /** Motivo fijo para el log (los pedidos); sin él, el de `recalcReason`. */
+  motivo?: string
+}
+
 const round4 = (n: number): number => Math.round((n + Number.EPSILON) * 1e4) / 1e4
 
 /**
@@ -65,6 +98,14 @@ const round4 = (n: number): number => Math.round((n + Number.EPSILON) * 1e4) / 1
  *    cambió la huella o si cambió `CALC_VERSION`;
  *  - escribe con DELETE + INSERT en una transacción por período; si un período falla, sigue.
  * `dryRun` calcula sin escribir y devuelve totales por (período, dealer, tipo, concepto).
+ *
+ * Pedidos de recálculo (plans/plan-piecework-desde-fecha T6, D2): en la corrida sin rango y sin `dryRun`, después de
+ * lo suyo, rehace con force cada pay period pedido por legacy (`PAYROLL_SNAPSHOT_RECALC_REQUEST`), recortado a
+ * `PAYROLL_SNAPSHOT_FROM` y al corte; uno repetido, o que la noche ya rehízo, corre una vez. Los pedidos de una empresa
+ * son un grupo: se marcan hechos todos juntos y solo si todos sus períodos quedaron `ok`; si uno falla, ninguno se marca
+ * y el grupo entero vuelve a correr la noche siguiente. Si no se pueden leer los pay periods del grupo o marcarlo hecho,
+ * el grupo queda pendiente y cuenta como una unidad fallida (`itemsFailed`): la corrida termina `failed` y avisa. Sin
+ * pedidos, la corrida es la de siempre.
  */
 @Injectable()
 export class PayrollSnapshotJob implements JobHandler<PayrollSnapshotPayload> {
@@ -85,6 +126,7 @@ export class PayrollSnapshotJob implements JobHandler<PayrollSnapshotPayload> {
     private readonly writer: PayrollSnapshotWriter,
     private readonly states: PayrollPeriodStateService,
     private readonly pieceworkRecalc: ExpensePieceworkRecalcService,
+    private readonly recalcRequests: PayrollSnapshotRecalcRequestService,
   ) {}
 
   async run(payload: PayrollSnapshotPayload, ctx: JobContext): Promise<JobResult> {
@@ -106,12 +148,14 @@ export class PayrollSnapshotJob implements JobHandler<PayrollSnapshotPayload> {
     const explicitRange = !!(payload?.desde || payload?.hasta)
     const rangeFrom = explicitRange ? maxDate(payload.desde ?? from, from) : maxDate(ventana, from)
     const rangeTo = minDate(payload?.hasta ?? corte, corte)
-    const liveWindow = { from: maxDate(ventana, from), to: corte }
+    // La ventana de la noche: también en una corrida a mano con rango (plan v9, R2).
+    const nightWindow = { from: maxDate(ventana, from), to: corte }
 
     const result = emptyJobResult()
     const skippedProviders: number[] = []
-    const perProvider: Record<string, { periods: number; recalculated: number; rows: number; failed: number }> = {}
+    const perProvider: Record<string, ProviderStats> = {}
     const dryTotals: DryRunTotals = {}
+    const requestsSummary = { pending: 0, done: 0, leftPending: 0 }
 
     await ctx.log('info', 'parámetros', { from, corte, ventana, rangeFrom, rangeTo, calcVersion: CALC_VERSION })
     if (rangeFrom > rangeTo) {
@@ -129,112 +173,93 @@ export class PayrollSnapshotJob implements JobHandler<PayrollSnapshotPayload> {
       providers = await this.source.listProviders(from)
     }
 
+    // T6: los pedidos se leen una vez, antes de la primera empresa. Solo la corrida sin rango los hace (la de la noche,
+    // o «Run job» sin fechas); una a mano con rango o en dryRun no los toca.
+    const requestsByProvider = new Map<number, PayrollSnapshotRecalcRequest[]>()
+    if (!explicitRange && !ctx.dryRun) {
+      for (const r of await this.recalcRequests.pending(idContratista)) {
+        const id = Number(r.idContratista)
+        requestsByProvider.set(id, [...(requestsByProvider.get(id) ?? []), r])
+        requestsSummary.pending++
+      }
+      // Una empresa con pedidos que no entró en la lista (no debería pasar: legacy pide por WO de la empresa).
+      for (const id of requestsByProvider.keys()) {
+        if (providers.some((p) => p.idContratista === id)) continue
+        const one = await this.source.getProvider(id)
+        if (one) providers.push(one)
+      }
+    }
+
     for (const provider of providers) {
+      const group = requestsByProvider.get(provider.idContratista) ?? []
       // payment_method NULL: TTK_DATE_GROUP_REPORT da error 1321. Se saltea (decisión E).
       if (provider.paymentMethod === null) {
         skippedProviders.push(provider.idContratista)
-        await ctx.log('warn', `empresa ${provider.idContratista} salteada: sin payment_method`)
+        await ctx.log(
+          'warn',
+          `empresa ${provider.idContratista} salteada: sin payment_method`,
+          group.length ? { pedidosPendientes: group.map((r) => r.id) } : undefined,
+        )
+        requestsSummary.leftPending += group.length
         continue
       }
 
-      const periods = await this.source.getPeriods(provider, rangeFrom, rangeTo)
-      const stats = { periods: periods.length, recalculated: 0, rows: 0, failed: 0 }
-      perProvider[provider.idContratista] = stats
-      if (!periods.length) continue
-
-      const needsFingerprint = !ctx.force && !ctx.dryRun
-      const fpSource: ProviderFingerprintSource | null = needsFingerprint
-        ? await this.fingerprints.load(provider.idContratista, periods[0].desde, corte)
-        : null
-      const states = needsFingerprint ? await this.states.mapByProvider(provider.idContratista) : new Map()
-
-      for (const periodo of periods) {
-        result.itemsTotal++
-        const fp = fpSource ? periodFingerprint(fpSource, periodo, corte, CALC_VERSION) : ''
-        const state = states.get(periodo.desde)
-        const recalc =
-          ctx.force ||
-          ctx.dryRun ||
-          periodo.hasta >= recentLimit ||
-          !state ||
-          state.status !== 'ok' ||
-          state.fingerprint !== fp ||
-          state.calcVersion !== CALC_VERSION
-        if (!recalc) {
-          result.itemsSkipped++
-          continue
-        }
-
-        const t0 = Date.now()
+      // T6: los pay periods pedidos y la ventana viva de toda la corrida de la empresa (la de la noche ∪ los pedidos),
+      // armada antes de recalcular el primer período: así una WO movida entre dos pay periods pedidos da `update` en
+      // las expenses Piecework, no $0 (review GPT ciclo 2, G3).
+      let requested: PayrollPeriod[] = []
+      let requestsReady = true
+      if (group.length) {
         try {
-          const fechaCalculo = utcDateTime()
-          const rows = await this.computePeriod(provider, periodo, corte, fechaCalculo, prorated)
-          if (ctx.dryRun) {
-            accumulate(dryTotals, rows)
-            stats.recalculated++
-            stats.rows += rows.length
-            result.itemsChanged++
-            continue
-          }
-          // La huella se toma de los datos de antes del cálculo: si algo cambia mientras tanto, la
-          // corrida siguiente lo vuelve a calcular.
-          const fpFinal = fp || periodFingerprint(
-            await this.fingerprints.load(provider.idContratista, periodo.desde, corte),
-            periodo,
-            corte,
-            CALC_VERSION,
-          )
-          // T5b: las expenses Piecework de este período se recalculan en la misma transacción. La ventana para decidir
-          // si un período está vivo es la de la noche, también en una corrida a mano con rango (plan v9, R2).
-          const written = await this.writer.rewritePeriod(provider.idContratista, periodo.desde, rows, () =>
-            this.pieceworkRecalc.recalcPeriod(provider, periodo, liveWindow),
-          )
-          await this.states.save({
-            idContratista: provider.idContratista,
-            periodoDesde: periodo.desde,
-            periodoHasta: periodo.hasta,
-            paymentMethod: provider.paymentMethod,
-            fingerprint: fpFinal,
-            calcVersion: CALC_VERSION,
-            lastCalculatedAt: fechaCalculo,
-            idLastJobRun: ctx.runId,
-            rowsWritten: written,
-            status: 'ok',
-            error: null,
-          })
-          stats.recalculated++
-          stats.rows += written
-          result.itemsChanged++
-          await ctx.log('info', `empresa ${provider.idContratista} ${periodo.desde}..${periodo.hasta}: ${written} filas`, {
-            ms: Date.now() - t0,
-            motivo: recalcReason(ctx.force, periodo.hasta >= recentLimit, state, fp, CALC_VERSION),
-          })
+          requested = await this.requestedPeriods(provider, group, from, corte)
         } catch (e) {
-          const message = (e as Error)?.message ?? String(e)
-          stats.failed++
+          requestsReady = false
+          // El grupo cuenta como una unidad fallida: la corrida queda `failed` y avisa (onFailed); los pedidos, pendientes.
           result.itemsFailed++
-          await ctx.log('error', `empresa ${provider.idContratista} ${periodo.desde}..${periodo.hasta}: ${message}`, {
-            stack: (e as Error)?.stack,
+          await ctx.log('error', `empresa ${provider.idContratista}: no se pudieron leer los pay periods pedidos: ${(e as Error)?.message ?? e}`, {
+            pedidos: group.map((r) => r.id),
           })
-          if (!ctx.dryRun) {
-            await this.states
-              .save({
-                idContratista: provider.idContratista,
-                periodoDesde: periodo.desde,
-                periodoHasta: periodo.hasta,
-                paymentMethod: provider.paymentMethod,
-                fingerprint: fp,
-                calcVersion: CALC_VERSION,
-                lastCalculatedAt: utcDateTime(),
-                idLastJobRun: ctx.runId,
-                rowsWritten: 0,
-                status: 'failed',
-                error: message.slice(0, 60_000),
-              })
-              .catch(() => undefined)
-          }
         }
       }
+      const window = liveWindowOf(
+        nightWindow,
+        requested.map((p) => ({ from: p.desde, to: minDate(p.hasta, corte) })),
+      )
+
+      const periods = await this.source.getPeriods(provider, rangeFrom, rangeTo)
+      const stats: ProviderStats = { periods: periods.length, recalculated: 0, rows: 0, failed: 0 }
+      if (group.length) stats.requested = requested.length
+      perProvider[provider.idContratista] = stats
+      if (group.length && requestsReady) {
+        await ctx.log('info', `empresa ${provider.idContratista}: ${group.length} pedidos de recálculo, ${requested.length} pay periods`, {
+          pedidos: group.map((r) => r.id),
+          periodos: requested.map((p) => `${p.desde}..${p.hasta}`),
+          ventana: window,
+        })
+      }
+
+      const run: RangeRun = {
+        force: ctx.force,
+        corte,
+        recentLimit,
+        prorated,
+        window,
+        ctx,
+        result,
+        stats,
+        dryTotals,
+        outcome: new Map(),
+      }
+      await this.recalcPeriods(provider, periods, run)
+
+      if (!group.length) continue
+      if (!requestsReady) {
+        requestsSummary.leftPending += group.length
+        continue
+      }
+      const done = await this.runRequests(provider, group, requested, run)
+      if (done) requestsSummary.done += group.length
+      else requestsSummary.leftPending += group.length
     }
 
     result.summary = {
@@ -245,9 +270,181 @@ export class PayrollSnapshotJob implements JobHandler<PayrollSnapshotPayload> {
       calcVersion: CALC_VERSION,
       providers: perProvider,
       skippedProviders,
+      ...(requestsSummary.pending ? { recalcRequests: requestsSummary } : {}),
       ...(ctx.dryRun ? { totals: roundTotals(dryTotals) } : {}),
     }
     return result
+  }
+
+  /**
+   * Los pay periods de los pedidos de una empresa, recortados a `PAYROLL_SNAPSHOT_FROM` y al corte, sin repetir. Un
+   * pedido entero antes del snapshot, o que empieza después del corte, no da ninguno (el corte lo alcanza después con
+   * la ventana de todas las noches, PLAN §4.6).
+   */
+  private async requestedPeriods(
+    provider: PayrollProviderConfig,
+    group: readonly PayrollSnapshotRecalcRequest[],
+    from: string,
+    corte: string,
+  ): Promise<PayrollPeriod[]> {
+    const byDesde = new Map<string, PayrollPeriod>()
+    const ranges = new Set<string>()
+    for (const r of group) {
+      const desde = maxDate(String(r.desde), from)
+      const hasta = minDate(String(r.hasta), corte)
+      if (desde > hasta || ranges.has(`${desde}|${hasta}`)) continue
+      ranges.add(`${desde}|${hasta}`)
+      for (const p of await this.source.getPeriods(provider, desde, hasta)) byDesde.set(p.desde, p)
+    }
+    return [...byDesde.values()].sort((a, b) => a.desde.localeCompare(b.desde))
+  }
+
+  /**
+   * Corre con force los pay periods pedidos que esta corrida no rehízo todavía y, si todos quedaron `ok` (los de la
+   * noche también cuentan), marca hechos todos los pedidos de la empresa (review GPT ciclo 3, M3). Devuelve si se
+   * marcaron.
+   */
+  private async runRequests(
+    provider: PayrollProviderConfig,
+    group: readonly PayrollSnapshotRecalcRequest[],
+    requested: readonly PayrollPeriod[],
+    run: RangeRun,
+  ): Promise<boolean> {
+    const { ctx } = run
+    // Lo que la noche ya rehízo (bien o mal) no se vuelve a correr: un error de datos no se reintenta (worker-jobs).
+    const todo = requested.filter((p) => !run.outcome.has(p.desde))
+    await this.recalcPeriods(provider, todo, { ...run, force: true, motivo: 'pedido de recálculo' })
+
+    const ids = group.map((r) => r.id as number)
+    const failed = requested.filter((p) => run.outcome.get(p.desde) !== 'ok')
+    if (failed.length) {
+      await ctx.log('warn', `empresa ${provider.idContratista}: pedidos de recálculo pendientes (falló algún pay period)`, {
+        pedidos: ids,
+        fallaron: failed.map((p) => `${p.desde}..${p.hasta}`),
+      })
+      return false
+    }
+    try {
+      const marked = await this.recalcRequests.markDone(ids, utcDateTime(), ctx.runId)
+      await ctx.log('info', `empresa ${provider.idContratista}: ${marked} pedidos de recálculo hechos`, { pedidos: ids })
+      return true
+    } catch (e) {
+      // Quedan pendientes y corren de nuevo la noche siguiente: rehacer un período es idempotente. Cuenta como una
+      // unidad fallida, así la corrida queda `failed` y avisa: un permiso de UPDATE que falta no pasa callado cada noche.
+      run.result.itemsFailed++
+      await ctx.log('error', `empresa ${provider.idContratista}: no se pudieron marcar los pedidos: ${(e as Error)?.message ?? e}`, {
+        pedidos: ids,
+      })
+      return false
+    }
+  }
+
+  /**
+   * El cálculo de un rango de períodos de una empresa, con su `force` (T6: el de la corrida para la noche, true para los
+   * pedidos). Escribe con DELETE + INSERT en una transacción por período y anota en `run.outcome` cómo terminó cada uno;
+   * si un período falla, sigue.
+   */
+  private async recalcPeriods(provider: PayrollProviderConfig, periods: readonly PayrollPeriod[], run: RangeRun): Promise<void> {
+    if (!periods.length) return
+    const { ctx, result, stats, corte } = run
+
+    const needsFingerprint = !run.force && !ctx.dryRun
+    const fpSource: ProviderFingerprintSource | null = needsFingerprint
+      ? await this.fingerprints.load(provider.idContratista, periods[0].desde, corte)
+      : null
+    const states = needsFingerprint ? await this.states.mapByProvider(provider.idContratista) : new Map()
+
+    for (const periodo of periods) {
+      result.itemsTotal++
+      const fp = fpSource ? periodFingerprint(fpSource, periodo, corte, CALC_VERSION) : ''
+      const state = states.get(periodo.desde)
+      const recalc =
+        run.force ||
+        ctx.dryRun ||
+        periodo.hasta >= run.recentLimit ||
+        !state ||
+        state.status !== 'ok' ||
+        state.fingerprint !== fp ||
+        state.calcVersion !== CALC_VERSION
+      if (!recalc) {
+        result.itemsSkipped++
+        continue
+      }
+
+      const t0 = Date.now()
+      try {
+        const fechaCalculo = utcDateTime()
+        const rows = await this.computePeriod(provider, periodo, corte, fechaCalculo, run.prorated)
+        if (ctx.dryRun) {
+          accumulate(run.dryTotals, rows)
+          stats.recalculated++
+          stats.rows += rows.length
+          result.itemsChanged++
+          run.outcome.set(periodo.desde, 'ok')
+          continue
+        }
+        // La huella se toma de los datos de antes del cálculo: si algo cambia mientras tanto, la
+        // corrida siguiente lo vuelve a calcular. Con force se lee solo el período (la huella mira sus días hasta el
+        // corte y lo de toda la empresa): un pay period viejo pedido no lee hasta hoy.
+        const fpFinal = fp || periodFingerprint(
+          await this.fingerprints.load(provider.idContratista, periodo.desde, minDate(periodo.hasta, corte)),
+          periodo,
+          corte,
+          CALC_VERSION,
+        )
+        // T5b: las expenses Piecework de este período se recalculan en la misma transacción, con la ventana de toda la
+        // corrida de la empresa: la de la noche (plan v9, R2) más los pay periods pedidos (T6).
+        const written = await this.writer.rewritePeriod(provider.idContratista, periodo.desde, rows, () =>
+          this.pieceworkRecalc.recalcPeriod(provider, periodo, run.window),
+        )
+        await this.states.save({
+          idContratista: provider.idContratista,
+          periodoDesde: periodo.desde,
+          periodoHasta: periodo.hasta,
+          paymentMethod: provider.paymentMethod,
+          fingerprint: fpFinal,
+          calcVersion: CALC_VERSION,
+          lastCalculatedAt: fechaCalculo,
+          idLastJobRun: ctx.runId,
+          rowsWritten: written,
+          status: 'ok',
+          error: null,
+        })
+        stats.recalculated++
+        stats.rows += written
+        result.itemsChanged++
+        run.outcome.set(periodo.desde, 'ok')
+        await ctx.log('info', `empresa ${provider.idContratista} ${periodo.desde}..${periodo.hasta}: ${written} filas`, {
+          ms: Date.now() - t0,
+          motivo: run.motivo ?? recalcReason(run.force, periodo.hasta >= run.recentLimit, state, fp, CALC_VERSION),
+        })
+      } catch (e) {
+        const message = (e as Error)?.message ?? String(e)
+        stats.failed++
+        result.itemsFailed++
+        run.outcome.set(periodo.desde, 'failed')
+        await ctx.log('error', `empresa ${provider.idContratista} ${periodo.desde}..${periodo.hasta}: ${message}`, {
+          stack: (e as Error)?.stack,
+        })
+        if (!ctx.dryRun) {
+          await this.states
+            .save({
+              idContratista: provider.idContratista,
+              periodoDesde: periodo.desde,
+              periodoHasta: periodo.hasta,
+              paymentMethod: provider.paymentMethod,
+              fingerprint: fp,
+              calcVersion: CALC_VERSION,
+              lastCalculatedAt: utcDateTime(),
+              idLastJobRun: ctx.runId,
+              rowsWritten: 0,
+              status: 'failed',
+              error: message.slice(0, 60_000),
+            })
+            .catch(() => undefined)
+        }
+      }
+    }
   }
 
   /** Lee las filas fuente del período hasta el corte y las pasa por el calculator. */

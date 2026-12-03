@@ -133,14 +133,35 @@ export function encodeReasons(reasons: readonly PieceworkReason[]): string {
     .slice(0, 500)
 }
 
-/** Un pay period está vivo si cae en la ventana que el Payroll de la noche mantiene al día (R2, ciclo 2). */
-export interface LiveWindow {
+/** Un tramo de días (YYYY-MM-DD, los dos incluidos) que el Payroll de esta corrida mantiene al día. */
+export interface LiveInterval {
   from: string
   to: string
 }
 
+/**
+ * Lo que el Payroll de la corrida de una empresa mantiene al día, como lista de tramos (R2, ciclo 2): la ventana de la
+ * noche y cada pay period pedido para recalcular esa noche (plans/plan-piecework-desde-fecha T6, review GPT ciclo 2, G3).
+ * Nunca el rango del mínimo al máximo: los pay periods del medio siguen congelados.
+ */
+export type LiveWindow = readonly LiveInterval[]
+
+/** Un pay period está vivo si toca alguno de los tramos de la corrida. */
 export function isLive(period: PayrollPeriod, window: LiveWindow): boolean {
-  return period.hasta >= window.from && period.desde <= window.to
+  return window.some((w) => period.hasta >= w.from && period.desde <= w.to)
+}
+
+/**
+ * La ventana de la corrida de una empresa: la de la noche más los pay periods pedidos (T6). Sin tramos repetidos y en
+ * orden, para que el log diga lo mismo cada vez.
+ */
+export function liveWindowOf(night: LiveInterval, requested: readonly LiveInterval[] = []): LiveWindow {
+  const out = new Map<string, LiveInterval>()
+  for (const w of [night, ...requested]) {
+    if (w.from > w.to) continue
+    out.set(`${w.from}|${w.to}`, { from: w.from, to: w.to })
+  }
+  return [...out.values()].sort((a, b) => (a.from === b.from ? a.to.localeCompare(b.to) : a.from.localeCompare(b.from)))
 }
 
 /** El pay period de la lista que contiene el día, o null. */

@@ -112,6 +112,8 @@ export class PayrollSourceRepository {
    * Períodos de la empresa que tocan algún día de [desde, hasta], con los límites de
    * `TTK_DATE_GROUP_REPORT`. NO llamar con una empresa sin `payment_method`: la función
    * termina con error 1321 (ningún IF hace RETURN). Por eso el chequeo previo.
+   * Pareja PHP: `TTKEmployeeDao::loadPieceworkPayPeriods` (legacy, combo y validación de Apply piecework to Work
+   * Orders, plans/plan-piecework-desde-fecha §4.1). Si una cambia, cambia la otra.
    */
   async getPeriods(provider: PayrollProviderConfig, desde: string, hasta: string): Promise<PayrollPeriod[]> {
     if (provider.paymentMethod === null) return []
@@ -139,6 +141,9 @@ export class PayrollSourceRepository {
    * Salary / Commission (y, por el `<>`, sin las que no tienen tipo). Las ponchadas de un
    * empleado borrado (`usuarios.estado = 0`) entran: lo trabajado cuenta en su período aunque
    * el empleado se borre después (plan-payroll-empleados-borrados).
+   * Pareja PHP (las columnas piecework y flatRate, por empleado): `TTKEmployeeDao::pieceworkPayrollByDealerDay`,
+   * camino (b), con `source` = 'piecework' o 'flatRate' (plans/plan-piecework-desde-fecha T2). Si una cambia, cambia
+   * la otra.
    */
   async getPunchRows(idContratista: number, desde: string, hasta: string): Promise<PunchSourceRow[]> {
     const rows = await this.srs.query(
@@ -203,6 +208,8 @@ export class PayrollSourceRepository {
    * Piecework de los días de WO en los que el empleado no ponchó en ese dealer: el UNION de
    * `getFrom` (DAO:334-353) con `filter_wo_done = 0` (WO por fecha de alta). Una fila por
    * (empleado con tipo de pago Piecework en su ficha, dealer del departamento de la WO, día).
+   * Pareja PHP (por empleado): `TTKEmployeeDao::pieceworkPayrollByDealerDay`, camino (a)
+   * (plans/plan-piecework-desde-fecha T2). Si una cambia, cambia la otra.
    */
   async getPieceworkDayRows(idContratista: number, desde: string, hasta: string): Promise<PieceworkDaySourceRow[]> {
     const rows = await this.srs.query(
