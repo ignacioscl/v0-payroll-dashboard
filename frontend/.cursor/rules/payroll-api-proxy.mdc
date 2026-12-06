@@ -31,13 +31,16 @@ Crear `app/api/{recurso}/route.ts` solo cuando:
   log del servidor y al navegador el texto de D1; nunca el HTML ni el mensaje crudo del upstream.
 - Restricción de seguridad: no exponer un path PHP amplio al browser.
 
-BFF existentes (los 12 `route.ts` de `app/api`, al 14/11/2026):
+BFF existentes (los 13 `route.ts` de `app/api`, al 05/12/2026):
 
 - `/api/auth/session`, `/api/auth/clear-session`, `/api/auth/logout` — sesión local; no llaman SRS.
 - `/api/auth/login` (login.php), `/api/auth/me` (me.php), `/api/sso/to-php` (adopt.php).
 - `/api/dealers` — normaliza contratistas/dealers.
 - `/api/srs/[...path]` — proxy genérico al PHP; `/api/srs-kpis/[...path]` — proxy al Nest; `/api/face/[...path]` — Face.
 - `/api/expense-attachments/[idDealer]/[idExpense]` y `…/[filename]` — adjuntos de Expenses (Nest + Node).
+- `/api/health` — chequeo del monitor de SRS (`plans/plan-srs-monitoreo` en srs.com): sin sesión, pide
+  `X-SRS-Monitor-Token` contra `SRS_MONITOR_TOKEN` y llama al `/api/health` de Nest con `PRO_HEALTH_TIMEOUT_MS`, que
+  cubre también el cuerpo. Prueba: `lib/pro-health.test.ts`.
 
 Futuros candidatos BFF: `/api/reports/*`, `/api/exports/*`.
 
