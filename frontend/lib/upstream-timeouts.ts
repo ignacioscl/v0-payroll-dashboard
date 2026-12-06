@@ -19,3 +19,10 @@ export const BACKEND_TIMEOUT_MS = 300_000
 export const NODE_TICKETS_TIMEOUT_MS = 60_000
 /** Fotos de ponchadas (Face). */
 export const FACE_TIMEOUT_MS = 60_000
+/**
+ * `/api/health` (monitor de SRS, plans/plan-srs-monitoreo) → `/api/health` de Nest. A diferencia de los demás, este
+ * tiempo cubre también la lectura del cuerpo: el health de Nest responde un JSON chico (su ping a la base corta a 3 s).
+ */
+export const PRO_HEALTH_TIMEOUT_MS = 5_000
+/** Tope del cuerpo que se lee del health de Nest. */
+export const PRO_HEALTH_MAX_BYTES = 64 * 1024
