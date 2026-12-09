@@ -43,8 +43,17 @@ export interface JobForm {
 export interface JobHandler<P = Record<string, unknown>> {
   readonly name: string
   readonly form?: JobForm
+  /**
+   * Interruptor propio del job (plans/plan-schedule-billing-v0, D8). Si devuelve `false`, el runner deja un `JOB_RUN`
+   * `skipped` con `error = 'disabled'` antes de tomar el candado y no llama a `run`, por cualquier camino (cron, API,
+   * CLI). Sin el método, el job está siempre prendido.
+   */
+  isEnabled?(): boolean
   run(payload: P, ctx: JobContext): Promise<JobResult>
 }
+
+/** El `error` de la corrida que el runner frena porque el job está apagado (D8). */
+export const JOB_DISABLED_ERROR = 'disabled'
 
 /** Token del array de jobs registrados (lo arma `JobsModule`). */
 export const JOB_HANDLERS = Symbol('JOB_HANDLERS')

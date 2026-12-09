@@ -40,5 +40,7 @@ import { WoInvoiceFacadeService } from './service/wo-invoice-facade.service'
     InvoiceStatementSelSerRelService,
     WoInvoiceFacadeService,
   ],
+  // El job `schedule-billing` usa el núcleo (D1) y lee lo generado (D5) (plans/plan-schedule-billing-v0).
+  exports: [WoInvoiceFacadeService, InvoiceStatementService, InvoiceStatementInvRelService],
 })
 export class SrsInvoiceStatementModule {}

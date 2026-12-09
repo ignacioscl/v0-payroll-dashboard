@@ -8,7 +8,7 @@ import { Public } from '../../commons/decorator/public.decorator'
 
 import { EmailHealthIndicator } from '../../commons/email/email-health.indicator'
 import { JobsHealthIndicator } from '../../jobs/jobs-health.indicator'
-import { CRITICAL_DAILY_JOBS } from '../../jobs/watchdog.job'
+import { criticalDailyJobs } from '../../jobs/watchdog.job'
 import { SRS_CONNECTION } from '../../srs/srs.datasource'
 
 /** El healthcheck del compose corta a los 10 s: la base tiene que contestar `SELECT 1` en 3 (D9). */
@@ -48,7 +48,7 @@ export class HealthController {
   @HealthCheck()
   checkJobs() {
     return this.health.check([
-      ...CRITICAL_DAILY_JOBS.map((name) => () => this.jobs.isHealthy(name)),
+      ...criticalDailyJobs().map((name) => () => this.jobs.isHealthy(name)),
       () => this.email.isHealthy(),
     ])
   }

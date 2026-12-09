@@ -70,4 +70,11 @@ export class InvoiceStatement extends SrsEntityBase {
 
   @Column({ name: 'fecha_hasta', type: 'date', nullable: true })
   fechaHasta!: string | null
+
+  /**
+   * 1 activa, 0 eliminada. Solo lectura (plan-schedule-billing-v0, D5): el INSERT deja el DEFAULT 1 de la base, como
+   * el de legacy, y nada de Nest la cambia.
+   */
+  @Column({ name: 'estado', type: 'tinyint', insert: false, update: false })
+  estado!: number
 }

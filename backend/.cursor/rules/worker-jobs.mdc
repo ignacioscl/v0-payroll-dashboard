@@ -1,6 +1,6 @@
 ---
 description: Jobs y worker de Nest — dónde va cada cosa, idempotencia, lock, log de corridas, qué base usa cada tabla, cómo se agrega un job y cómo se monitorea
-globs: v0-payroll-dashboard/backend/src/jobs/**/*.ts,v0-payroll-dashboard/backend/src/features/job-*/**/*.ts,v0-payroll-dashboard/backend/src/features/payroll-period-state/**/*.ts,v0-payroll-dashboard/backend/src/srs/**/*.job.ts
+globs: v0-payroll-dashboard/backend/src/jobs/**/*.ts,v0-payroll-dashboard/backend/src/features/job-*/**/*.ts,v0-payroll-dashboard/backend/src/features/payroll-period-state/**/*.ts,v0-payroll-dashboard/backend/src/features/schedule-billing-*/**/*.ts,v0-payroll-dashboard/backend/src/srs/**/*.job.ts
 alwaysApply: false
 ---
 
@@ -15,7 +15,7 @@ endpoint `POST /api/jobs/:name/run` y el CLI llaman al runner directo, protegido
 
 | Qué | Dónde | Conexión |
 |---|---|---|
-| Cada tabla de `srssui5_srs_jobs` (`JOB_RUN`, `JOB_RUN_LOG`, `PAYROLL_PERIOD_STATE`) | `src/features/<kebab>/` con entity `*.jobsentity.ts` `extends EntityBase` | `JOBS_CONNECTION` (`src/jobs/jobs.datasource.ts`); repos con `@InjectRepository(E, JOBS_CONNECTION)` |
+| Cada tabla de `srssui5_srs_jobs` (`JOB_RUN`, `JOB_RUN_LOG`, `PAYROLL_PERIOD_STATE`, `SCHEDULE_BILLING_RUN`, `SCHEDULE_BILLING_NIGHT`) | `src/features/<kebab>/` con entity `*.jobsentity.ts` `extends EntityBase` | `JOBS_CONNECTION` (`src/jobs/jobs.datasource.ts`); repos con `@InjectRepository(E, JOBS_CONNECTION)` |
 | Tablas de resultado que leen PHP o v0 (`PAYROLL_SNAPSHOT_DAY`) | `src/features/<kebab>/` con entity `*.entity.ts` `extends EntityBase` | default (`srssui5_srs`) |
 | Runner, registry, crons, health indicator, CLI, job `noop` | `src/jobs/` (no es un recurso, como `src/commons/email`) | — |
 | El job de un dominio (`*.job.ts`, calculator, repositorio fuente, writer) | la carpeta del dominio (`src/srs/payroll/snapshot/`) | fuente: `SRS_CONNECTION` (SQL crudo, reporte complejo); escritura: default vía QueryBuilder |
@@ -70,4 +70,13 @@ Las entities de jobs se llaman `*.jobsentity.ts` porque el glob de la conexión 
 - Estado en memoria entre corridas; `setInterval` suelto fuera del runner; `synchronize`/migraciones de TypeORM;
   `SET time_zone` en la conexión; escribir tablas fuente de legacy desde un job; ids de `GENERIC_DATA` escritos
   en SQL (van bindeados desde `payment-type-ids.ts`).
+  - **Única excepción, con nombre: `schedule-billing`** (`src/srs/billing/schedule/schedule-billing.job.ts`,
+    plans/plan-schedule-billing-v0, P1). Escribe `INVOICE_STATEMENT`, `INVOICE_STATEMENT_INV_REL`,
+    `INVOICE_STATEMENT_SEL_SER_REL` y `LOG_CHANGE` **solo** con el núcleo de WO to be Billed
+    (`WoInvoiceFacadeService.generateBatchCore`), en una transacción por regla, con el mismo código y las mismas
+    transacciones que la pantalla. Los triggers de esas tablas escriben `PAY_STATUS_PENDING`, igual que con la
+    pantalla. Ninguna otra tabla de legacy, y ningún otro job. Lo controla `schedule-billing-integration.spec.ts`
+    (cuenta de filas de las tablas de legacy antes y después).
+  - Un job con interruptor propio implementa `isEnabled()`: apagado, el runner deja `skipped` / `disabled` antes del
+    candado (cron, endpoint y CLI) y el watchdog no lo cuenta (`criticalDailyJobs()`).
 - Cron PHP o `node-cron` en `srs-node-apis` para algo que puede ser un job Nest.

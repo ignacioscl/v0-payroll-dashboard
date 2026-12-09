@@ -35,4 +35,15 @@ export class InvoiceStatementInvRelService extends GlobalBaseService<InvoiceStat
       await this.repository.insert(batch)
     }
   }
+
+  /** Cuántas WO distintas tienen esas invoices (para el registro del job `schedule-billing`). */
+  async countWorkOrders(idsStatement: number[]): Promise<number> {
+    if (!idsStatement.length) return 0
+    const row = await this.repository
+      .createQueryBuilder('r')
+      .select('COUNT(DISTINCT r.idInvoice)', 'n')
+      .where('r.idStatement IN (:...ids)', { ids: idsStatement })
+      .getRawOne<{ n: number | string }>()
+    return Number(row?.n ?? 0)
+  }
 }

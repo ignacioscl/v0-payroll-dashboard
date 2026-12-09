@@ -45,6 +45,26 @@ describe('JobRunnerService', () => {
     expect(qr.release).toHaveBeenCalled()
   })
 
+  it.each(['cron', 'api', 'cli'] as const)(
+    'job apagado (isEnabled = false) por %s → skipped «disabled» sin candado ni handler (D8 de schedule-billing)',
+    async (trigger) => {
+      const handler = { name: 'x', isEnabled: () => false, run: jest.fn() }
+      const { runner, runs, qr } = setup(1, handler)
+      const out = await runner.run('x', {}, trigger)
+      expect(out).toMatchObject({ status: 'skipped', error: 'disabled' })
+      expect(handler.run).not.toHaveBeenCalled()
+      expect(qr.connect).not.toHaveBeenCalled()
+      expect(runs.start).toHaveBeenCalledWith(expect.objectContaining({ status: 'skipped', error: 'disabled', trigger }))
+    },
+  )
+
+  it('job con isEnabled = true corre como siempre', async () => {
+    const handler = { name: 'x', isEnabled: () => true, run: jest.fn().mockResolvedValue(emptyJobResult()) }
+    const { runner } = setup(1, handler)
+    expect((await runner.run('x', {}, 'cron')).status).toBe('ok')
+    expect(handler.run).toHaveBeenCalledTimes(1)
+  })
+
   it('error de conexión → un solo reintento', async () => {
     const err = Object.assign(new Error('read ECONNRESET'), { code: 'ECONNRESET' })
     const handler = { name: 'x', run: jest.fn().mockRejectedValueOnce(err).mockResolvedValueOnce(emptyJobResult()) }

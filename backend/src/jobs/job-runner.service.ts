@@ -8,7 +8,7 @@ import { JobRunService } from '../features/job-run/service/job-run.service'
 import { JobRunLogService } from '../features/job-run-log/service/job-run-log.service'
 import { JobAlertService } from './job-alert.service'
 import { JobRegistryService } from './job-registry.service'
-import { JobContext, JobHandler, JobResult, JobRunStatus, JobTrigger } from './job.interface'
+import { JOB_DISABLED_ERROR, JobContext, JobHandler, JobResult, JobRunStatus, JobTrigger } from './job.interface'
 import { JOBS_CONNECTION } from './jobs.datasource'
 
 export interface JobRunOptions {
@@ -65,6 +65,12 @@ export class JobRunnerService implements OnModuleInit {
     if (n > 0) this.logger.warn(`jobs: ${n} corrida(s) de ${host} quedaron 'running' y pasan a 'failed' (interrumpida por reinicio)`)
   }
 
+  /** ¿Nadie tiene tomado el candado del job? (en cualquier host: el candado vive en la base de jobs). */
+  async isJobLockFree(name: string): Promise<boolean> {
+    const free = await this.jobsDs.query('SELECT IS_FREE_LOCK(?) AS f', [`srs_jobs:${name}`])
+    return Number(free[0]?.f) === 1
+  }
+
   async run(
     name: string,
     payload: Record<string, unknown>,
@@ -78,6 +84,21 @@ export class JobRunnerService implements OnModuleInit {
     const pid = process.pid
     const lockName = `srs_jobs:${name}`
     const runPayload = { payload, dryRun, force }
+
+    // Job apagado por su interruptor (D8 de plan-schedule-billing-v0): antes del candado y sin llamar al handler.
+    if (handler.isEnabled && !handler.isEnabled()) {
+      const skipped = await this.runs.start({
+        jobName: name,
+        trigger,
+        status: 'skipped',
+        payload: runPayload,
+        host,
+        pid,
+        error: JOB_DISABLED_ERROR,
+      })
+      this.logger.warn(`[run ${skipped.id}] ${name}: job apagado, corrida salteada`)
+      return { runId: skipped.id!, status: 'skipped', error: JOB_DISABLED_ERROR }
+    }
 
     // Conexión dedicada: el lock vive mientras viva esta conexión.
     const qr = this.jobsDs.createQueryRunner()

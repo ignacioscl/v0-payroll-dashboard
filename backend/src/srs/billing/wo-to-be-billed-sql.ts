@@ -35,6 +35,19 @@ export type WoToBeBilledFilter = {
   po: string | null
   /** Solo al generar y en la cuenta previa: se suman al filtro, no lo reemplazan (`InvoiceDao.php:24-26`). */
   woIds: number[]
+  /**
+   * Solo el job `schedule-billing` (plan-schedule-billing-v0, D12): tope `fecha_alta < ?` ('AAAA-MM-DD 23:55:00' de la
+   * noche de la corrida). La pantalla no lo usa. No aplica a «solo Completed», que compara una columna `DATE`.
+   */
+  fechaAltaBefore?: string | null
+  /**
+   * Solo el job `schedule-billing`, en «by Services» sin servicio fijo y sin «Include Zero Value»: como legacy, que arma
+   * una invoice por servicio y le pide a cada uno su propio total positivo (`cron.billing.php:104-107` →
+   * `InvoiceDao.php:141`, `GET_TOTAL_BY_INVOICE_IN(i.id, <servicio>) > 0`), una línea entra solo si el total de su
+   * servicio en la WO es positivo. Así no sale una línea de $12 × 0 porque otro servicio de la WO tiene importe.
+   * La pantalla no lo usa.
+   */
+  perServicePositive?: boolean
 }
 
 export type SqlPart = { sql: string; params: unknown[] }
@@ -74,6 +87,9 @@ export function billableLineSql(f: WoToBeBilledFilter): SqlPart {
   }
   if (f.invoiceType === INVOICE_TYPE_BY_SERVICES && !f.services.length) {
     sql += " AND i.id_department = _is.id_department AND _is.nombre <> ''"
+    if (f.perServicePositive && !f.includeZero) {
+      sql += ' AND GET_TOTAL_BY_INVOICE_IN(i.id, isr.id_service_invoice) > 0'
+    }
   }
   return { sql, params }
 }
@@ -114,6 +130,7 @@ export function buildWoToBeBilledWhere(f: WoToBeBilledFilter): SqlPart {
       // de las 00:00 del día siguiente (R1 de CODE-review.md); acá no.
       add(' AND i.fecha_alta < DATE_ADD(?, INTERVAL 1 DAY)', f.dateTo)
     }
+    if (f.fechaAltaBefore) add(' AND i.fecha_alta < ?', f.fechaAltaBefore)
   }
 
   if (f.includeZero) {

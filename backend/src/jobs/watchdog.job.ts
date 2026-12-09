@@ -2,7 +2,11 @@ import { Injectable } from '@nestjs/common'
 
 import { JobRun } from '../features/job-run/entity/job-run.jobsentity'
 import { JobRunService, utcNow } from '../features/job-run/service/job-run.service'
+import { isScheduleBillingEnabled } from '../srs/billing/schedule/schedule-billing-env'
 import { jobsCronDisabledReason } from './jobs-env'
+
+/** El nombre del job `schedule-billing` (sin importar el job, para no traer su módulo al watchdog). */
+const SCHEDULE_BILLING_JOB_NAME = 'schedule-billing'
 import { JobAlertService } from './job-alert.service'
 import { emptyJobResult, JobContext, JobHandler, JobResult } from './job.interface'
 
@@ -30,6 +34,14 @@ function ageLabel(ms: number): string {
  * (`jobRunMaxAgeMs`: 26 h los diarios, 15 min `payment-status-refresh`, que corre cada minuto).
  */
 export const CRITICAL_DAILY_JOBS = ['payroll-snapshot', 'car-vin-recheck', 'payment-status-refresh'] as const
+
+/**
+ * Los jobs que vigilan el watchdog, `/api/health/jobs` y la franja del monitor: los fijos, más `schedule-billing` solo
+ * si su interruptor está prendido (plans/plan-schedule-billing-v0, D8: apagado no cuenta).
+ */
+export function criticalDailyJobs(): string[] {
+  return [...CRITICAL_DAILY_JOBS, ...(isScheduleBillingEnabled() ? [SCHEDULE_BILLING_JOB_NAME] : [])]
+}
 
 /** Motivo por el que la corrida diaria de un job no está al día, o null si está bien. */
 export async function dailyRunProblem(runs: JobRunService, jobName: string): Promise<string | null> {
@@ -79,7 +91,7 @@ export class WatchdogJob implements JobHandler<Record<string, unknown>> {
   async run(_payload: Record<string, unknown>, ctx: JobContext): Promise<JobResult> {
     const result = emptyJobResult()
     const problems: Record<string, string> = {}
-    for (const jobName of CRITICAL_DAILY_JOBS) {
+    for (const jobName of criticalDailyJobs()) {
       result.itemsTotal++
       const problem = await dailyRunProblem(this.runs, jobName)
       if (!problem) continue
