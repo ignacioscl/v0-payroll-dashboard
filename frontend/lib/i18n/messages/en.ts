@@ -2184,6 +2184,8 @@ export const en: Messages = {
     jobsFieldFrom: 'From',
     jobsFieldTo: 'To',
     jobsDatesHint: 'Leave the dates empty to process every pay period.',
+    jobsFieldNight: 'Night',
+    jobsNightHint: 'A past night: it runs what that night left pending.',
     jobsForce: 'Force recalculation',
     jobsForceHint: 'Recalculate even if nothing changed.',
     jobsRunButton: 'Run',

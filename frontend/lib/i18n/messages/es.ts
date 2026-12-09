@@ -2190,6 +2190,8 @@ export const es: Messages = {
     jobsFieldFrom: 'Desde',
     jobsFieldTo: 'Hasta',
     jobsDatesHint: 'Sin fechas, procesa todos los períodos de pago.',
+    jobsFieldNight: 'Noche',
+    jobsNightHint: 'Una noche pasada: corre lo que esa noche dejó pendiente.',
     jobsForce: 'Forzar recálculo',
     jobsForceHint: 'Recalcula aunque no haya cambiado nada.',
     jobsRunButton: 'Correr',

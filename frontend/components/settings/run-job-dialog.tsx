@@ -31,10 +31,18 @@ type RunJobDialogProps = {
   onRun: (name: string, body: { payload: Record<string, unknown>; force: boolean }) => void
 }
 
+function startOfYesterday(): Date {
+  const d = new Date()
+  d.setHours(0, 0, 0, 0)
+  d.setDate(d.getDate() - 1)
+  return d
+}
+
 function fieldLabel(field: JobFormField, t: TranslateFn): string {
   if (field.type === 'company') return t('systemConfig.jobsFieldCompany')
   if (field.type === 'dateFrom') return t('systemConfig.jobsFieldFrom')
   if (field.type === 'dateTo') return t('systemConfig.jobsFieldTo')
+  if (field.type === 'night') return t('systemConfig.jobsFieldNight')
   if (field.type === 'boolean' && field.key === 'force') return t('systemConfig.jobsForce')
   return field.label
 }
@@ -76,14 +84,21 @@ export function RunJobDialog({ open, onOpenChange, jobs, onRun }: RunJobDialogPr
   }, [companies.data, companyTerm, t])
 
   const fromField = job?.fields.find((f) => f.type === 'dateFrom')
+  const nightFields = job?.fields.filter((f) => f.type === 'night') ?? []
+  /** La noche es obligatoria: sin ella no se puede correr. */
+  const missingNight = nightFields.some((f) => !dates[f.key])
+  /** Solo noches pasadas (el job lo vuelve a controlar con la fecha de Nueva York). */
+  const yesterday = startOfYesterday()
 
   const submit = () => {
-    if (!job) return
+    if (!job || missingNight) return
     const payload: Record<string, unknown> = {}
     let force = false
     for (const f of job.fields) {
       if (f.type === 'company' && company && company.id > 0) payload[f.key] = company.id
-      if ((f.type === 'dateFrom' || f.type === 'dateTo') && dates[f.key]) payload[f.key] = formatDateParam(dates[f.key])
+      if ((f.type === 'dateFrom' || f.type === 'dateTo' || f.type === 'night') && dates[f.key]) {
+        payload[f.key] = formatDateParam(dates[f.key])
+      }
       if (f.type === 'boolean') {
         if (f.key === 'force') force = Boolean(flags[f.key])
         else payload[f.key] = Boolean(flags[f.key])
@@ -156,6 +171,20 @@ export function RunJobDialog({ open, onOpenChange, jobs, onRun }: RunJobDialogPr
             </div>
           ) : null}
 
+          {nightFields.map((f) => (
+            <div key={f.key} className="space-y-1.5">
+              <Label>{fieldLabel(f, t)}</Label>
+              <DatePicker
+                value={dates[f.key]}
+                onChange={(d) => setDates((prev) => ({ ...prev, [f.key]: d }))}
+                placeholder={t('systemConfig.jobsSelectDate')}
+                className="w-full"
+                toDate={yesterday}
+              />
+              <p className="text-xs text-muted-foreground">{t('systemConfig.jobsNightHint')}</p>
+            </div>
+          ))}
+
           {job?.fields
             .filter((f) => f.type === 'boolean')
             .map((f) => (
@@ -180,7 +209,7 @@ export function RunJobDialog({ open, onOpenChange, jobs, onRun }: RunJobDialogPr
             <X />
             {t('common.cancel')}
           </Button>
-          <Button onClick={submit} disabled={!job}>
+          <Button onClick={submit} disabled={!job || missingNight}>
             <Play />
             {t('systemConfig.jobsRunButton')}
           </Button>

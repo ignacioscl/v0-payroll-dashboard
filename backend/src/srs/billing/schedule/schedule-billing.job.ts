@@ -134,7 +134,7 @@ export class ScheduleBillingJob implements JobHandler<ScheduleBillingPayload> {
   /** D13: en Settings › System solo la fecha de la noche a recuperar. El resto, por CLI. */
   readonly form: JobForm = {
     label: 'Schedule Billing (recover a past night)',
-    fields: [{ key: 'date', type: 'dateFrom', label: 'Night' }],
+    fields: [{ key: 'date', type: 'night', label: 'Night' }],
   }
   private readonly logger = new Logger('ScheduleBilling')
 
@@ -160,7 +160,8 @@ export class ScheduleBillingJob implements JobHandler<ScheduleBillingPayload> {
     const mode = p.mode ?? 'run'
     if (mode !== 'run' && mode !== 'resend') throw new BadRequestException('payload.mode tiene que ser run o resend')
     const date = p.date
-    if (!isYmd(date)) throw new BadRequestException('payload.date tiene que ser YYYY-MM-DD')
+    // Llega a la pantalla (Settings › System): en inglés y claro.
+    if (!isYmd(date)) throw new BadRequestException('Pick the night to run (payload.date, YYYY-MM-DD)')
     const scheduleIds = this.parseIds(p.scheduleIds)
     const dryRun = ctx.dryRun || p.dryRun === true
 

@@ -21,12 +21,13 @@ export interface JobResult {
 
 /**
  * Campo del diálogo «Run job» del monitor (System Config › Jobs). `company` y las fechas van al
- * payload con su `key`; `boolean` con key `force` es la opción `force` de la corrida. Un job que
- * necesite otro tipo de campo lo agrega en su propio plan.
+ * payload con su `key`; `boolean` con key `force` es la opción `force` de la corrida. `night` es una
+ * noche pasada, obligatoria (la de un job nocturno que se recupera a mano; plan-schedule-billing-v0, D13).
+ * Un job que necesite otro tipo de campo lo agrega en su propio plan. Pareja: `frontend/lib/jobs-api.ts`.
  */
 export interface JobFormField {
   key: string
-  type: 'company' | 'dateFrom' | 'dateTo' | 'boolean'
+  type: 'company' | 'dateFrom' | 'dateTo' | 'boolean' | 'night'
   label: string
 }
 

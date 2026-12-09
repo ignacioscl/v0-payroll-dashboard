@@ -8,7 +8,8 @@ export type JobRunStatus = 'running' | 'ok' | 'failed' | 'skipped'
 
 export interface JobFormField {
   key: string
-  type: 'company' | 'dateFrom' | 'dateTo' | 'boolean'
+  /** `night`: una noche pasada, obligatoria. Pareja: `backend/src/jobs/job.interface.ts`. */
+  type: 'company' | 'dateFrom' | 'dateTo' | 'boolean' | 'night'
   label: string
 }
 
