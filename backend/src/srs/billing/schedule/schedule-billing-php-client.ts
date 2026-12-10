@@ -62,11 +62,11 @@ export const postScheduleBillingMail: PostScheduleBillingMail = (opts) => {
     // sigue mandando pedazos lo estiraría sin límite con el candado del job tomado.
     const timeoutMs = opts.timeoutMs ?? SCHEDULE_BILLING_MAIL_TIMEOUT_MS
     let settled = false
-    let timer: NodeJS.Timeout | undefined
+    const clock: { timer?: NodeJS.Timeout } = {}
     const done = (fn: () => void) => {
       if (settled) return
       settled = true
-      if (timer) clearTimeout(timer)
+      if (clock.timer) clearTimeout(clock.timer)
       fn()
     }
     const req = lib.request(url, { method: 'POST', headers }, (res) => {
@@ -91,7 +91,7 @@ export const postScheduleBillingMail: PostScheduleBillingMail = (opts) => {
       })
       res.on('error', (e) => done(() => reject(e)))
     })
-    timer = setTimeout(() => {
+    clock.timer = setTimeout(() => {
       done(() => reject(new Error('el PHP tardó demasiado en responder')))
       req.destroy()
     }, timeoutMs)
