@@ -74,11 +74,35 @@ export class UsuarioSrsRepository extends BaseRepository<UsuarioSrs, UsuarioSrsQ
       [idCompania],
     )
     // La foto (o las iniciales) del combo de empleados común: thumbnail de v0 y, si no, el logo del legacy.
-    return rows.map((r) => ({
-      id: Number(r.id),
-      name: String(r.name ?? ''),
-      thumbnailUuid: r.thumbnailUuid ? String(r.thumbnailUuid) : null,
-      logoImg: r.logoImg ? String(r.logoImg) : null,
-    }))
+    return rows.map(toEmployeeCard)
+  }
+
+  /**
+   * Nombre (recortado) y foto de estos usuarios, solo los de la empresa (Window Tint Closing › By service, los tinteros
+   * de cada servicio: plans/plan-wtc-by-service-tinteros T2). Sin mirar `estado` ni `is_vendor`: un tintero borrado
+   * cuenta en el cierre y sale con su nombre.
+   */
+  async employeeCardsByIds(
+    idCompania: number,
+    ids: readonly number[],
+  ): Promise<{ id: number; name: string; thumbnailUuid: string | null; logoImg: string | null }[]> {
+    const uniq = [...new Set(ids.map(Number).filter((n) => Number.isInteger(n) && n > 0))]
+    if (!uniq.length) return []
+    const rows: { id: unknown; name: unknown; thumbnailUuid: unknown; logoImg: unknown }[] = await this.query(
+      `SELECT u.id_usuario AS id, TRIM(u.nombre) AS name, u.thumbnail_uuid AS thumbnailUuid, u.logo_img AS logoImg
+         FROM usuarios u
+        WHERE u.id_contratista_owner = ? AND u.id_usuario IN (${uniq.map(() => '?').join(',')})`,
+      [idCompania, ...uniq],
+    )
+    return rows.map(toEmployeeCard)
+  }
+}
+
+function toEmployeeCard(r: { id: unknown; name: unknown; thumbnailUuid: unknown; logoImg: unknown }) {
+  return {
+    id: Number(r.id),
+    name: String(r.name ?? ''),
+    thumbnailUuid: r.thumbnailUuid ? String(r.thumbnailUuid) : null,
+    logoImg: r.logoImg ? String(r.logoImg) : null,
   }
 }

@@ -32,3 +32,27 @@ describe('UsuarioSrsRepository.activeVendors', () => {
     ])
   })
 })
+
+/**
+ * Los tinteros de By service (plans/plan-wtc-by-service-tinteros T2): acotado a la empresa, sin filtrar borrados. La
+ * consulta real (otra empresa no, un tintero borrado sí) está en window-tint-closing-tinteros-integration.spec.ts.
+ */
+describe('UsuarioSrsRepository.employeeCardsByIds', () => {
+  it('filtra por la empresa y los ids, con el nombre recortado y sin mirar estado ni is_vendor', async () => {
+    const { repo, query } = repoWithSpy()
+    await repo.employeeCardsByIds(79, [10392, 5439, 10392])
+    const [sql, params] = query.mock.calls[0]
+    expect(sql).toContain('u.id_contratista_owner = ?')
+    expect(sql).toContain('u.id_usuario IN (?,?)')
+    expect(sql).toContain('TRIM(u.nombre)')
+    expect(sql).not.toContain('estado')
+    expect(sql).not.toContain('is_vendor')
+    expect(params).toEqual([79, 10392, 5439])
+  })
+
+  it('sin ids no consulta', async () => {
+    const { repo, query } = repoWithSpy()
+    await expect(repo.employeeCardsByIds(79, [])).resolves.toEqual([])
+    expect(query).not.toHaveBeenCalled()
+  })
+})

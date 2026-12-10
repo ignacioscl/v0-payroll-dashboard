@@ -122,6 +122,13 @@ export interface BilledLinesOpts {
    */
   assignedTo?: readonly number[]
   /**
+   * With groupBy 'closingLine' and assignedTo (the same list): the WO lines also return the first of these
+   * employees on the WO's list (woFirstAssigneeSql, AS idTinter), at the end of the SELECT, in the same
+   * statement as the line. Window Tint Closing › By service splits each service by tinter with it
+   * (plans/plan-wtc-by-service-tinteros T2); without it the SQL and the params are unchanged.
+   */
+  withTinter?: readonly number[]
+  /**
    * With withPeriodSplit: also return invoicedProduction / collectedProduction (all lines) and
    * invoicedInRangeProduction / collectedInRangeProduction (whole invoices), valued like
    * productionValue, in the same pass as the billed columns.
@@ -256,6 +263,15 @@ function assertClosingLineOpts(opts: BilledLinesOpts): void {
   if (opts.assignedTo && (opts.groupBy !== 'closingLine' || opts.assignedTo.length === 0)) {
     throw new Error('assignedTo needs groupBy closingLine and at least one employee')
   }
+  if (
+    opts.withTinter &&
+    (opts.groupBy !== 'closingLine' ||
+      !opts.assignedTo ||
+      opts.withTinter.length !== opts.assignedTo.length ||
+      opts.withTinter.some((id, i) => id !== opts.assignedTo?.[i]))
+  ) {
+    throw new Error('withTinter needs groupBy closingLine and the same employees as assignedTo')
+  }
   if (opts.groupBy !== 'closingLine') return
   if (!opts.productionValue || !opts.range || opts.debtOnly || opts.idsOnly || opts.statementIdIn) {
     throw new Error('closingLine needs productionValue and a range, without debtOnly / idsOnly / statementIdIn')
@@ -314,6 +330,23 @@ export function woAssignedToSql(invoiceAlias: string, employeeIds?: readonly num
     sql: ` AND (SELECT 1 FROM INVOICE_EMPLOYEE_REL ier
               WHERE ier.id_invoice = ${invoiceAlias}.id AND ier.id_usuario IN (${employeeIds.map(() => '?').join(',')})
               LIMIT 1) IS NOT NULL`,
+    params: [...employeeIds],
+  }
+}
+
+/**
+ * The tinter of a WO line (plans/plan-wtc-by-service-tinteros §5.1, the single rule): the first of `employeeIds`
+ * on the WO's list (INVOICE_EMPLOYEE_REL, lowest id), AS idTinter. Employees of the WO that are not in the list do
+ * not count. Same mould as woAssignedToSql: a scalar subquery per WO, on fk_invoice_empl_rel_invoice. It goes in the
+ * SELECT of the same statement whose WHERE uses woAssignedToSql, so a line that is in always brings its tinter.
+ * Empty list → nothing.
+ */
+export function woFirstAssigneeSql(invoiceAlias: string, employeeIds?: readonly number[]): { sql: string; params: number[] } {
+  if (!employeeIds || employeeIds.length === 0) return { sql: '', params: [] }
+  return {
+    sql: `, (SELECT ier.id_usuario FROM INVOICE_EMPLOYEE_REL ier
+        WHERE ier.id_invoice = ${invoiceAlias}.id AND ier.id_usuario IN (${employeeIds.map(() => '?').join(',')})
+        ORDER BY ier.id LIMIT 1) AS idTinter`,
     params: [...employeeIds],
   }
 }
@@ -475,6 +508,7 @@ export function woBilledLinesSql(opts: BilledLinesOpts): BilledLinesSql {
   const filterDateDone = opts.filterDateDone ?? false
   const periodCol = woPeriodColumn(filterDateDone)
   const assigned = woAssignedToSql('i', opts.assignedTo)
+  const tinter = closingLine ? woFirstAssigneeSql('i', opts.withTinter) : { sql: '', params: [] }
   const params: unknown[] = []
 
   if (!idsOnly && groupBy === 'week') {
@@ -483,6 +517,8 @@ export function woBilledLinesSql(opts: BilledLinesOpts): BilledLinesSql {
     }
     params.push(opts.range.fechaDesde)
   }
+  // The tinter goes in the SELECT, before the derived table: its params first.
+  params.push(...tinter.params)
 
   // With a range, keep the window functions to the in-range invoices: partitions are per invoice,
   // so each one enters whole or not at all and rn / paid stay the same.
@@ -522,7 +558,7 @@ export function woBilledLinesSql(opts: BilledLinesOpts): BilledLinesSql {
     // One row per WO service, like the WO part of the Closing (GeneralReportDao::getSqlClosingWo).
     selectSql = `SELECT c.id AS dealerId, 'wo' AS kind, i.full_nro AS nro,
       ${periodCol} AS dateFrom, ${periodCol} AS dateTo, d.nombre AS department,
-      isv.nombre AS service, IFNULL(isr.qty, 1) AS qty, ${productionAmt} AS amount${opts.withCar ? ', i.id_car AS idCar' : ''}`
+      isv.nombre AS service, IFNULL(isr.qty, 1) AS qty, ${productionAmt} AS amount${opts.withCar ? ', i.id_car AS idCar' : ''}${tinter.sql}`
   } else if (rowMode && opts.rowMoney) {
     selectSql = rowMoneySelectSql(
       `${production} * ${statementTaxFactorSql('s')}`,

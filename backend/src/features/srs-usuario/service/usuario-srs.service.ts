@@ -46,6 +46,14 @@ export class UsuarioSrsService extends GlobalBaseService<UsuarioSrs, UsuarioSrsQ
     return this.repository.activeVendors(idCompania)
   }
 
+  /** Nombre y foto de estos usuarios de la empresa, borrados incluidos: los tinteros de By service (Window Tint Closing). */
+  employeeCardsByIds(
+    idCompania: number,
+    ids: readonly number[],
+  ): Promise<{ id: number; name: string; thumbnailUuid: string | null; logoImg: string | null }[]> {
+    return this.repository.employeeCardsByIds(idCompania, ids)
+  }
+
   /** Usuarios activos con el rol: si hay alguno, el rol no se puede eliminar. */
   countActiveAssignedToRole(idRol: number): Promise<number> {
     return this.repository.countActiveAssignedToRole(idRol)

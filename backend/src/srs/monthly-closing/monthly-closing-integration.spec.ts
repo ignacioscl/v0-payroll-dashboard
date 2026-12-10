@@ -212,7 +212,8 @@ describeIf('Monthly Closing — integración contra la copia local (solo lectura
       await service.export(admin, q('2026-09'), res)
       expect(headers['Content-Disposition']).toContain('Monthly Closing 09-2026_')
       const wb = await loadBook(buffer())
-      expect(wb.worksheets.map((w) => w.name)).toEqual(['Report Info', 'Summary', 'Income', 'Payroll', 'Expenses'])
+      // By service después de Summary (D6 de plans/plan-wtc-by-service-tinteros).
+      expect(wb.worksheets.map((w) => w.name)).toEqual(['Report Info', 'Summary', 'By service', 'Income', 'Payroll', 'Expenses'])
       const totals = ['Total', 'Without dealer']
       expect(sheetColumnCents(wb, 'Summary', 'Income', totals)).toBe(toCents(mc.total.income))
       expect(sheetColumnCents(wb, 'Income', 'Total')).toBe(toCents(mc.total.income))

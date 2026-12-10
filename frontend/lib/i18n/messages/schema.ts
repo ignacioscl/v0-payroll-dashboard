@@ -1718,6 +1718,12 @@ export interface Messages {
     colVendor: string
     colCategory: string
     colNotes: string
+    employeeFilter: string
+    byServiceHint: string
+    withoutTinter: string
+    onlyEmployee: string
+    showTinters: string
+    hideTinters: string
   }
   openInvoices: {
     title: string
@@ -2008,6 +2014,7 @@ export interface Messages {
       item1: string
       item2: string
       item3: string
+      item4: string
     }
     tintClosing: {
       title: string

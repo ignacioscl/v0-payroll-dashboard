@@ -691,14 +691,30 @@ export interface ClosingIncomeLine {
 }
 
 /** By service of the dealer (Window Tint Closing): the same rows as the «By service» sheet of the Excel. */
+/** What one tinter did in a service (Window Tint Closing › By service, plans/plan-wtc-by-service-tinteros). */
+export interface ClosingServiceTinter {
+  /** null = Without tinter (Generic lines with «tint»). */
+  idUsuario: number | null
+  /** Empty for Without tinter. */
+  name: string
+  thumbnailUuid: string | null
+  logoImg: string | null
+  vehicles: number
+  amount: number
+}
+
 export interface ClosingServiceRow {
+  /** WO services, a Generic line description, TTK invoices or Generic punches: part of the row key. */
+  kind: 'service' | 'generic' | 'ttk' | 'genericPunch'
   department: string
   service: string
-  /** Sum of the Qty of the service. */
-  vehicles: number
+  /** Sum of the Qty of the service; null = no vehicles (TTK invoices, Generic punches, Monthly Closing Generic lines). */
+  vehicles: number | null
   amount: number
   /** «tint» in the service name. */
   tint: boolean
+  /** Window Tint Closing only: the tinters of the service, most amount first, Without tinter last. Empty in Monthly Closing. */
+  tinters: ClosingServiceTinter[]
 }
 
 export interface ClosingPayrollLine {

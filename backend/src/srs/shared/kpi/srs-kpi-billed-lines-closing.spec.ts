@@ -1,4 +1,4 @@
-import { billedBaseOpts, woAssignedToSql, woBilledLinesSql } from './srs-kpi-billed-lines'
+import { billedBaseOpts, woAssignedToSql, woBilledLinesSql, woFirstAssigneeSql } from './srs-kpi-billed-lines'
 
 /**
  * groupBy 'closingLine' con y sin `withCar` (plans/plan-income-by-dealer-por-servicio T1): sin la opción el SQL del
@@ -66,5 +66,40 @@ describe("woBilledLinesSql groupBy 'closingLine' y assignedTo", () => {
   it('assignedTo vacío o sin closingLine tira error', () => {
     expect(() => woBilledLinesSql({ ...opts, assignedTo: [] })).toThrow()
     expect(() => woBilledLinesSql({ ...wo, groupBy: 'dealer', productionValue: true, assignedTo: [1] })).toThrow()
+  })
+})
+
+/**
+ * withTinter (plans/plan-wtc-by-service-tinteros T2): el tintero de cada línea de WO sale en la misma sentencia
+ * (regla única de §5.1: el primer tintero de la lista de la WO, el de id más chico).
+ */
+describe("woBilledLinesSql groupBy 'closingLine' y withTinter", () => {
+  const { wo } = billedBaseOpts(BASE)
+  const opts = { ...wo, groupBy: 'closingLine' as const, productionValue: true, assignedTo: [11, 22] }
+
+  it('agrega el primer tintero de la lista de la WO al final del SELECT, con sus ids primero en params', () => {
+    const base = woBilledLinesSql(opts)
+    const q = woBilledLinesSql({ ...opts, withTinter: [11, 22] })
+    const select = q.sql.slice(0, q.sql.indexOf('\nFROM '))
+    expect(select).toContain('(SELECT ier.id_usuario FROM INVOICE_EMPLOYEE_REL ier')
+    expect(select).toContain('ier.id_invoice = i.id AND ier.id_usuario IN (?,?)')
+    expect(select).toContain('ORDER BY ier.id LIMIT 1) AS idTinter')
+    expect(select.trim().endsWith('AS idTinter')).toBe(true)
+    expect(q.params).toEqual([11, 22, ...base.params])
+    expect(countPlaceholders(q.sql)).toBe(q.params.length)
+  })
+
+  it('sin withTinter el SQL y los parámetros son los de hoy', () => {
+    const q = woBilledLinesSql(opts)
+    expect(q.sql).not.toContain('idTinter')
+    expect(woFirstAssigneeSql('i', undefined)).toEqual({ sql: '', params: [] })
+    expect(woFirstAssigneeSql('i', [])).toEqual({ sql: '', params: [] })
+  })
+
+  it('withTinter sin assignedTo, con otra lista o sin closingLine tira error', () => {
+    expect(() => woBilledLinesSql({ ...wo, groupBy: 'closingLine', productionValue: true, withTinter: [11] })).toThrow()
+    expect(() => woBilledLinesSql({ ...opts, withTinter: [11] })).toThrow()
+    expect(() => woBilledLinesSql({ ...opts, withTinter: [22, 11] })).toThrow()
+    expect(() => woBilledLinesSql({ ...wo, groupBy: 'dealer', productionValue: true, withTinter: [1] })).toThrow()
   })
 })

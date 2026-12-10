@@ -131,6 +131,11 @@ export class ClosingLineDto {
   @ApiProperty({ example: 75, description: 'Discount included, no tax; not rounded' }) amount!: number
   @ApiPropertyOptional({ example: 812345, description: 'Car of the WO (wo / woUnbilled), only with withCar' })
   idCar?: number
+  @ApiPropertyOptional({
+    example: 5439,
+    description: 'First tinter on the WO list (wo / woUnbilled), only with withTinter; null = none',
+  })
+  idTinter?: number | null
 }
 
 /** Income by Dealer by service (plans/plan-income-by-dealer-por-servicio T2). */

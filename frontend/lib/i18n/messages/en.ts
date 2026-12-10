@@ -1766,6 +1766,14 @@ export const en: Messages = {
     colVendor: 'Vendor',
     colCategory: 'Category',
     colNotes: 'Notes',
+    // Window Tint Closing › By service, the tinters of each service (plans/plan-wtc-by-service-tinteros §5.3, D3).
+    employeeFilter: 'All tinters',
+    byServiceHint:
+      'Click a service to see what each tinter did. Each service counts for the tinter assigned to its work order.',
+    withoutTinter: 'Without tinter',
+    onlyEmployee: 'Only {employee}',
+    showTinters: 'Show tinters of {service}',
+    hideTinters: 'Hide tinters of {service}',
   },
   // Reports › Open Invoices (plans/plan-reporte-javier §4.3): texts approved by Ignacio (27/10 and P5, 28/10).
   openInvoices: {
@@ -2087,6 +2095,10 @@ export const en: Messages = {
       item2:
         'Payroll: the pay periods that end in the month. The piecework of the work orders that are in a Piecework expense does not count here: it counts in Expenses. Salaries without dealer go in the «Without dealer» row and are included in the Total.',
       item3: 'Expenses: every expense dated in the month, approved or not; deleted expenses do not count.',
+      // PAIR of backend/src/srs/monthly-closing/monthly-closing-by-service-rule.ts (Report Info «By service» of the
+      // Excel; D7b of plans/plan-wtc-by-service-tinteros); monthly-closing-by-service-rule.spec.ts compares them.
+      item4:
+        "By service (in each dealer's detail): one row per service of the work orders, with its vehicles (the sum of their Qty, services at $0 included), and one row per line description of the Generic invoices, without vehicles. TTK invoices and the punches in Generic invoices go in one row each, without vehicles. The total is the dealer's Income.",
     },
     // PAIR of backend/src/srs/monthly-closing/tint-closing-column-notes.ts: the same text is the note on each
     // column header of the Excel (D5 of plans/plan-reporte-tint); its spec compares them.

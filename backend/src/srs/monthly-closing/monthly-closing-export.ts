@@ -7,14 +7,16 @@ import {
   type TableExportColumn,
   type TableExportSheet,
 } from '../shared/export/table-export-xlsx'
+import type { ClosingLineKind } from '../shared/kpi/srs-kpi-billed-lines'
 import type { ClosingPeriodDto, ClosingRowDto, ClosingScope, MonthlyClosingDto } from './dto/monthly-closing.dto'
-import { type ByServiceRow, fromCents, groupByService } from './monthly-closing-math'
+import { type ClosingByServiceRow, fromCents, groupClosingByService } from './monthly-closing-math'
+import { MONTHLY_CLOSING_BY_SERVICE_RULE } from './monthly-closing-by-service-rule'
 import { TINT_CLOSING_COLUMN_NOTES } from './tint-closing-column-notes'
 
 /**
  * Excel del Monthly Closing y del Window Tint Closing (T5 de plans/plan-monthly-closing/PLAN.md, §5.3 de
- * plans/plan-reporte-tint/PLAN.md): Report Info, Summary, By service (solo tint), Income, Payroll y Expenses.
- * Textos de MC §5.4.6 y tint §5.4.
+ * plans/plan-reporte-tint/PLAN.md): Report Info, Summary, By service, Income, Payroll y Expenses. Textos de MC
+ * §5.4.6 y tint §5.4. By service en Monthly Closing: D6 de plans/plan-wtc-by-service-tinteros.
  */
 
 const MONTHS = [
@@ -72,6 +74,8 @@ export interface ClosingWorkbookInput {
   summary: Omit<MonthlyClosingDto, 'scope' | 'month'>
   income: readonly {
     dealerId: number
+    /** Separa en By service las facturas TTK y las ponchadas de las Generic (D4). */
+    kind: ClosingLineKind
     nro: string
     dateFrom: string
     dateTo: string
@@ -131,7 +135,8 @@ export function buildClosingReportInfo(input: ClosingWorkbookInput): ReportInfoR
           { field: 'Tinters', value: 'Role name contains «tint»' },
           { field: 'Expense category', value: 'Window Tint Film' },
         ]
-      : []),
+      : // PAIR of the cartel's reportRules.monthlyClosing.item4 (D7b).
+        [{ field: 'By service', value: MONTHLY_CLOSING_BY_SERVICE_RULE }]),
   ]
 }
 
@@ -210,8 +215,45 @@ export function buildClosingWorkbook(input: ClosingWorkbookInput): ExcelJS.Workb
   type Income = ClosingWorkbookInput['income'][number]
   type Payroll = ClosingWorkbookInput['payroll'][number]
   type Expense = ClosingWorkbookInput['expenses'][number]
-  type ByService = ByServiceRow
+  type ByService = ClosingByServiceRow
 
+  const tint = input.scope === 'tint'
+  const byServiceRows = byDealerName(groupClosingByService(input.income, input.scope), (r) => r.dealerId)
+  // Window Tint Closing (D2, el Excel no cambia): con dos dealers del mismo nombre, el desempate de antes, por
+  // Department y Service. Monthly Closing: el orden de la solapa de cada dealer (groupClosingByService).
+  if (tint) {
+    byServiceRows.sort(
+      (a, b) =>
+        dealer(a.dealerId).localeCompare(dealer(b.dealerId)) ||
+        a.department.localeCompare(b.department) ||
+        a.service.localeCompare(b.service),
+    )
+  }
+  // By service en los dos cierres. Las notas de columna son solo del tint. Vehicles null = celda vacía.
+  const byService: TableExportSheet<ByService> = {
+    name: 'By service',
+    stamp,
+    columns: [
+      { header: 'Dealer', width: 40, kind: 'text', value: (r) => dealer(r.dealerId) },
+      { header: 'Department', width: 24, kind: 'text', value: (r) => r.department },
+      { header: 'Service', width: 40, kind: 'text', value: (r) => r.service },
+      {
+        header: 'Vehicles',
+        width: 12,
+        kind: 'int',
+        value: (r) => r.vehicles,
+        note: tint ? TINT_CLOSING_COLUMN_NOTES.vehicles : undefined,
+      },
+      {
+        header: 'Amount',
+        width: 16,
+        kind: 'money',
+        value: (r) => fromCents(r.cents),
+        note: tint ? TINT_CLOSING_COLUMN_NOTES.income : undefined,
+      },
+    ],
+    rows: byServiceRows,
+  }
   const sheets: TableExportSheet<unknown>[] = [
     {
       name: 'Summary',
@@ -219,27 +261,8 @@ export function buildClosingWorkbook(input: ClosingWorkbookInput): ExcelJS.Workb
       columns: closingSummaryColumns(input.scope, input.isRemoved),
       rows: summaryRows,
     } as TableExportSheet<ClosingRowDto> as TableExportSheet<unknown>,
+    byService as TableExportSheet<unknown>,
   ]
-  if (input.scope === 'tint') {
-    const byService: TableExportSheet<ByService> = {
-      name: 'By service',
-      stamp,
-      columns: [
-        { header: 'Dealer', width: 40, kind: 'text', value: (r) => dealer(r.dealerId) },
-        { header: 'Department', width: 24, kind: 'text', value: (r) => r.department },
-        { header: 'Service', width: 40, kind: 'text', value: (r) => r.service },
-        { header: 'Vehicles', width: 12, kind: 'int', value: (r) => r.vehicles, note: TINT_CLOSING_COLUMN_NOTES.vehicles },
-        { header: 'Amount', width: 16, kind: 'money', value: (r) => fromCents(r.cents), note: TINT_CLOSING_COLUMN_NOTES.income },
-      ],
-      rows: byDealerName(groupByService(input.income), (r) => r.dealerId).sort(
-        (a, b) =>
-          dealer(a.dealerId).localeCompare(dealer(b.dealerId)) ||
-          a.department.localeCompare(b.department) ||
-          a.service.localeCompare(b.service),
-      ),
-    }
-    sheets.push(byService as TableExportSheet<unknown>)
-  }
   const income: TableExportSheet<Income> = {
     name: 'Income',
     stamp,

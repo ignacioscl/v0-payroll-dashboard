@@ -61,9 +61,9 @@ function EmployeeInitials({
 
 /**
  * v0 `thumbnail_uuid` first, then legacy `logo_img`. Initials when neither is set
- * (or the image fails to load).
+ * (or the image fails to load). Also used by the tinters of Window Tint Closing › By service.
  */
-function EmployeePhoto({
+export function EmployeePhoto({
   employee,
   size = 'md',
 }: {
