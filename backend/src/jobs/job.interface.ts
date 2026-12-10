@@ -21,12 +21,13 @@ export interface JobResult {
 
 /**
  * Campo del diálogo «Run job» del monitor (System Config › Jobs). `company` y las fechas van al
- * payload con su `key`; `boolean` con key `force` es la opción `force` de la corrida. Un job que
- * necesite otro tipo de campo lo agrega en su propio plan.
+ * payload con su `key`; `boolean` con key `force` es la opción `force` de la corrida. `night` es una
+ * noche pasada, obligatoria (la de un job nocturno que se recupera a mano; plan-schedule-billing-v0, D13).
+ * Un job que necesite otro tipo de campo lo agrega en su propio plan. Pareja: `frontend/lib/jobs-api.ts`.
  */
 export interface JobFormField {
   key: string
-  type: 'company' | 'dateFrom' | 'dateTo' | 'boolean'
+  type: 'company' | 'dateFrom' | 'dateTo' | 'boolean' | 'night'
   label: string
 }
 
@@ -43,8 +44,17 @@ export interface JobForm {
 export interface JobHandler<P = Record<string, unknown>> {
   readonly name: string
   readonly form?: JobForm
+  /**
+   * Interruptor propio del job (plans/plan-schedule-billing-v0, D8). Si devuelve `false`, el runner deja un `JOB_RUN`
+   * `skipped` con `error = 'disabled'` antes de tomar el candado y no llama a `run`, por cualquier camino (cron, API,
+   * CLI). Sin el método, el job está siempre prendido.
+   */
+  isEnabled?(): boolean
   run(payload: P, ctx: JobContext): Promise<JobResult>
 }
+
+/** El `error` de la corrida que el runner frena porque el job está apagado (D8). */
+export const JOB_DISABLED_ERROR = 'disabled'
 
 /** Token del array de jobs registrados (lo arma `JobsModule`). */
 export const JOB_HANDLERS = Symbol('JOB_HANDLERS')

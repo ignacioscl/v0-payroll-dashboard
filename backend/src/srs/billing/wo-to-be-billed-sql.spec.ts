@@ -113,6 +113,14 @@ describe('buildWoToBeBilledWhere', () => {
     expect(billableLineSql({ ...base, invoiceType: 3 }).sql).not.toContain('_is.id_department')
   })
 
+  it('el schedule (by Services sin servicio, sin ceros) pide total positivo por servicio; la pantalla no', () => {
+    const perService = 'GET_TOTAL_BY_INVOICE_IN(i.id, isr.id_service_invoice) > 0'
+    expect(billableLineSql({ ...base, invoiceType: 2, includeZero: false, perServicePositive: true }).sql).toContain(perService)
+    expect(billableLineSql({ ...base, invoiceType: 2, includeZero: false }).sql).not.toContain(perService)
+    expect(billableLineSql({ ...base, invoiceType: 2, includeZero: true, perServicePositive: true }).sql).not.toContain(perService)
+    expect(billableLineSql({ ...base, invoiceType: 2, services: [10], perServicePositive: true }).sql).not.toContain(perService)
+  })
+
   it('«Selected Services» sin servicios: vacía sin consultar', () => {
     expect(isEmptyByDefinition({ ...base, invoiceType: 4 })).toBe(true)
     expect(isEmptyByDefinition({ ...base, invoiceType: 4, services: [1] })).toBe(false)

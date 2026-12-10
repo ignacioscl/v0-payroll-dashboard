@@ -22,7 +22,7 @@ import { JobNameParamDto } from './dto/job-name-param.dto'
 import { JobRunnerService, JobRunOutcome } from './job-runner.service'
 import { ContratistaService } from '../features/srs-contratista/service/contratista.service'
 import { isJobsProd } from './jobs-env'
-import { CRITICAL_DAILY_JOBS, dailyRunStatus } from './watchdog.job'
+import { criticalDailyJobs, dailyRunStatus } from './watchdog.job'
 
 function assertAdminGeneral(ctx: SrsContext | undefined): void {
   if (!ctx || ctx.idRol !== SRS_ROL_ADMIN_GENERAL) throw new ForbiddenException('Forbidden')
@@ -68,7 +68,7 @@ export class JobsController {
   async health(@Req() request: any) {
     assertAdminGeneral(request.srsContext)
     const out = []
-    for (const name of CRITICAL_DAILY_JOBS) {
+    for (const name of criticalDailyJobs()) {
       const s = await dailyRunStatus(this.runs, name)
       out.push({ jobName: name, state: s.state, reason: s.reason, lastRun: s.lastRun })
     }

@@ -67,6 +67,36 @@ export class JobAlertService {
     if (sent) await this.runs.markAlertSent(watchdogRun)
   }
 
+  /**
+   * Una noche de `schedule-billing` que a las 06:00 del día siguiente nunca entró a correr (plans/plan-schedule-billing-v0,
+   * D18): se recupera a mano con esa fecha. No hay corrida a la que colgar el log: queda en el log del proceso.
+   */
+  async onNightMissed(jobName: string, runDate: string): Promise<void> {
+    if (!areJobAlertsEnabled()) {
+      this.logger.warn(`${jobName}: noche ${runDate} perdida (alerta suprimida en desarrollo)`)
+      return
+    }
+    const to = process.env.JOBS_ALERT_EMAIL?.trim()
+    if (!to) {
+      this.logger.warn(`${jobName}: noche ${runDate} perdida; alerta no enviada: falta JOBS_ALERT_EMAIL`)
+      return
+    }
+    const result = await this.email.send({
+      purpose: 'job-alert',
+      audience: 'internal',
+      to,
+      subject: `[SRS jobs] ${jobName}: night ${runDate} did not run`,
+      text: [
+        `Job: ${jobName}`,
+        `Night: ${runDate} (New York)`,
+        'It never started before 06:00. Run it by hand from Settings › System with that date.',
+        '',
+        `Runs: ${this.runsLink(jobName)}`,
+      ].join('\n'),
+    })
+    this.logger.warn(`${jobName}: noche ${runDate} perdida; alerta ${result.status}${result.error ? ` (${result.error})` : ''}`)
+  }
+
   private async send(subject: string, text: string, runId: number): Promise<boolean> {
     const to = process.env.JOBS_ALERT_EMAIL?.trim()
     if (!to) {

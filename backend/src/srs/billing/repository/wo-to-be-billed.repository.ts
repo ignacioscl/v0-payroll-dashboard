@@ -3,6 +3,7 @@ import { InjectDataSource } from '@nestjs/typeorm'
 import { DataSource } from 'typeorm'
 
 import { sqlMarks } from '../../shared/mysql-result'
+import { dealerRelExistsSql } from '../billing-dealer-scope'
 import { WoToBeBilledRowDto } from '../dto/wo-to-be-billed.dto'
 import {
   billableLineSql,
@@ -53,6 +54,11 @@ function parseServicesJson(raw: unknown): Array<Record<string, unknown>> {
 @Injectable()
 export class WoToBeBilledRepository {
   constructor(@InjectDataSource() private readonly db: DataSource) {}
+
+  /** ¿El dealer sigue en la empresa (`DEALER_REL` activo)? Lectura sin candado, para la entrega del Schedule Billing (D7). */
+  async dealerRelActive(idDealer: number, idDealerProvider: number): Promise<boolean> {
+    return dealerRelExistsSql(this.db, idDealer, idDealerProvider)
+  }
 
   async list(f: WoToBeBilledFilter, page: number, pageSize: number): Promise<{ rows: WoToBeBilledRowDto[]; hasMore: boolean }> {
     if (isEmptyByDefinition(f)) return { rows: [], hasMore: false }

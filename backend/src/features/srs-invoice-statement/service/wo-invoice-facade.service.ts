@@ -41,6 +41,27 @@ export const MSG_SERVER_BUSY = 'The system is busy right now. Please try again i
 export const msgWoWithoutServices = (idInvoice: number) => `Work order ${idInvoice} with out services`
 export const msgLogBatch = (workOrders: number) => `Invoice created from WO to be Billed (${workOrders} work orders)`
 export const msgLogIndividual = (fullNro: string) => `Individual invoice created from WO #${fullNro}`
+/** D14 de plan-schedule-billing-v0: el Log de una invoice del schedule, a nombre del autor de la regla. */
+export const msgLogSchedule = (idSchedule: number) => `Created by schedule #${idSchedule}`
+
+/** Lo que recibe el núcleo (D1): el filtro ya armado, el autor y, si viene del schedule, el id de la regla. */
+export type WoBatchCoreInput = {
+  resolved: ResolvedWoFilter
+  idAuthor: number
+  idSchedule: number | null
+  dryRun?: boolean
+}
+
+/**
+ * Lo que devuelve el núcleo. La pantalla convierte cada caso que no generó en su error de siempre; el job lo registra
+ * como estado de la regla (D4, D7): `no-dealer-rel` = `skipped`, `blocked` = `blocked`, `nothing` = `nothing`.
+ */
+export type WoBatchCoreResult =
+  | { kind: 'generated'; invoices: CreatedWoInvoiceDto[]; workOrders: number }
+  | { kind: 'planned'; invoices: number; workOrders: number }
+  | { kind: 'nothing' }
+  | { kind: 'no-dealer-rel' }
+  | { kind: 'blocked' }
 
 /** 1205 (espera de candado vencida) y 1213 (interbloqueo): 409 `RETRY`, que el front muestra como «servidor ocupado». */
 function busyFromMysql(err: unknown): GenericInvoiceConflictError | null {
@@ -77,19 +98,39 @@ export class WoInvoiceFacadeService {
     return this.withRetry(() => this.generateTx(ctx, resolved))
   }
 
-  @Transactional()
+  /** La pantalla: el núcleo con el usuario logueado como autor y sin regla; cada resultado que no generó es un error. */
   async generateTx(ctx: SrsContext, resolved: ResolvedWoFilter): Promise<GenerateWoInvoicesResponseDto> {
+    const out = await this.generateBatchCore({ resolved, idAuthor: ctx.idUsuario, idSchedule: null })
+    switch (out.kind) {
+      case 'generated':
+        return { invoices: out.invoices, workOrders: out.workOrders }
+      case 'no-dealer-rel':
+        throw new ForbiddenException('Forbidden')
+      case 'blocked':
+        throw new BadRequestException(MSG_BILLING_BLOCKED)
+      default:
+        throw new BadRequestException(MSG_NOTHING_TO_INVOICE)
+    }
+  }
+
+  /**
+   * El núcleo de la generación por tanda (plans/plan-schedule-billing-v0, D1): lo usan la pantalla (`generateTx`) y el
+   * job `schedule-billing`. **La transacción está acá**, así el job corre en transacción sin pasar por la pantalla. No
+   * mira permisos ni alcance: eso lo hace quien llama. Autor (Lock Date, cabecera y Log) e id de la regla vienen en el
+   * input. Con `dryRun` toma el candado, revisa el Lock Date y arma el plan, pero no escribe nada.
+   */
+  @Transactional()
+  async generateBatchCore(input: WoBatchCoreInput): Promise<WoBatchCoreResult> {
+    const { resolved, idAuthor } = input
     const f = resolved.filter
     // `resolveFilter` con `forGenerate` ya exige el rango; acá se vuelve a mirar para no facturar sin fechas.
     if (f.dateFrom == null || f.dateTo == null) throw new BadRequestException(MSG_SELECT_DATE_RANGE)
     const range = { dateFrom: f.dateFrom, dateTo: f.dateTo }
     // 5. El candado, primera sentencia.
-    if (!(await lockDealerForBilling(this.db, f.idDealer, f.idDealerProvider))) {
-      throw new ForbiddenException('Forbidden')
-    }
+    if (!(await lockDealerForBilling(this.db, f.idDealer, f.idDealerProvider))) return { kind: 'no-dealer-rel' }
     // 5 bis. Lock Date con el candado tomado: 0 corta; 1 y 2 pasan (`api.billing.php:74`).
-    if ((await checkDateFreezeSql(this.db, ctx.idUsuario, f.idDealer, f.idDealerProvider, range.dateFrom)) === 0) {
-      throw new BadRequestException(MSG_BILLING_BLOCKED)
+    if ((await checkDateFreezeSql(this.db, idAuthor, f.idDealer, f.idDealerProvider, range.dateFrom)) === 0) {
+      return { kind: 'blocked' }
     }
     // 6 y 7. Las líneas pendientes, por la misma conexión, y el plan.
     const lines = await this.woToBeBilled.pendingLines(f)
@@ -97,22 +138,23 @@ export class WoInvoiceFacadeService {
       { invoiceType: resolved.invoiceType as WoInvoiceType, departments: f.departments, services: f.services },
       lines,
     )
-    if (!plan.invoices.length) throw new BadRequestException(MSG_NOTHING_TO_INVOICE)
+    if (!plan.invoices.length) return { kind: 'nothing' }
+    if (input.dryRun) return { kind: 'planned', invoices: plan.invoices.length, workOrders: plan.workOrders }
 
     // 8. Cada invoice: número, cabecera, servicios elegidos, líneas y log.
     const invoices: CreatedWoInvoiceDto[] = []
     for (const planned of plan.invoices) {
-      invoices.push(await this.insertBatchInvoice(ctx, resolved, planned, range))
+      invoices.push(await this.insertBatchInvoice(input, planned, range))
     }
-    return { invoices, workOrders: plan.workOrders }
+    return { kind: 'generated', invoices, workOrders: plan.workOrders }
   }
 
   private async insertBatchInvoice(
-    ctx: SrsContext,
-    resolved: ResolvedWoFilter,
+    input: WoBatchCoreInput,
     planned: PlannedInvoice,
     range: { dateFrom: string; dateTo: string },
   ): Promise<CreatedWoInvoiceDto> {
+    const { resolved, idAuthor, idSchedule } = input
     const f = resolved.filter
     const isSelected = planned.statementType === INVOICE_TYPE_SELECTED_SERVICES
     const number = await nextInvoiceNumber(this.db, f.idDealer, f.idDealerProvider)
@@ -121,7 +163,7 @@ export class WoInvoiceFacadeService {
       idDealerProvider: f.idDealerProvider,
       idDepartment: planned.idDepartment,
       idInvoiceService: planned.idInvoiceService,
-      idAuthor: ctx.idUsuario,
+      idAuthor,
       invoicePrefix: number.prefix,
       invoiceNro: number.invoiceNro,
       fullNro: number.fullNro,
@@ -130,11 +172,13 @@ export class WoInvoiceFacadeService {
       fechaHasta: range.dateTo,
       invoiceServiceSelRel: isSelected ? resolved.serviceNames.join(', ') : null,
       po: null,
+      ...(idSchedule != null ? { idInvoiceStatementSchedule: idSchedule } : {}),
     })
     if (isSelected) await this.selSerRels.insertSelected(id, f.services)
     await this.invRels.insertWoLines(id, planned.lines)
     const workOrders = new Set(planned.lines.map((l) => l.idInvoice)).size
-    await this.logs.logInvoiceStatement(id, ctx.idUsuario, msgLogBatch(workOrders))
+    const message = idSchedule != null ? msgLogSchedule(idSchedule) : msgLogBatch(workOrders)
+    await this.logs.logInvoiceStatement(id, idAuthor, message)
     return { id, fullNro: number.fullNro, dateFrom: range.dateFrom, dateTo: range.dateTo }
   }
 

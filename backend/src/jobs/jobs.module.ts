@@ -12,6 +12,10 @@ import { PayrollSnapshotJob } from '../srs/payroll/snapshot/payroll-snapshot.job
 import { PayrollSnapshotModule } from '../srs/payroll/snapshot/payroll-snapshot.module'
 import { PaymentStatusRefreshJob } from '../srs/billing/payment-status/payment-status-refresh.job'
 import { PaymentStatusModule } from '../srs/billing/payment-status/payment-status.module'
+import { ScheduleBillingNightModule } from '../features/schedule-billing-night/schedule-billing-night.module'
+import { ScheduleBillingNightScheduler } from '../srs/billing/schedule/schedule-billing-night.scheduler'
+import { ScheduleBillingJob } from '../srs/billing/schedule/schedule-billing.job'
+import { ScheduleBillingModule } from '../srs/billing/schedule/schedule-billing.module'
 import { JobAlertService } from './job-alert.service'
 import { JobRegistryService } from './job-registry.service'
 import { JobRunnerService } from './job-runner.service'
@@ -39,18 +43,21 @@ import { WatchdogJob } from './watchdog.job'
     CarVinRecheckModule,
     SrsContratistaModule,
     PaymentStatusModule,
+    ScheduleBillingModule,
+    ScheduleBillingNightModule,
   ],
   providers: [
     JobRegistryService,
     JobRunnerService,
     JobAlertService,
     JobsCron,
+    ScheduleBillingNightScheduler,
     NoopJob,
     WatchdogJob,
     {
       provide: JOB_HANDLERS,
       useFactory: (...handlers: JobHandler<any>[]) => handlers,
-      inject: [NoopJob, WatchdogJob, PayrollSnapshotJob, CarVinRecheckJob, PaymentStatusRefreshJob],
+      inject: [NoopJob, WatchdogJob, PayrollSnapshotJob, CarVinRecheckJob, PaymentStatusRefreshJob, ScheduleBillingJob],
     },
   ],
   controllers: [JobsController],

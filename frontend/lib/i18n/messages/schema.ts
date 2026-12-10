@@ -2084,6 +2084,8 @@ export interface Messages {
     jobsFieldFrom: string
     jobsFieldTo: string
     jobsDatesHint: string
+    jobsFieldNight: string
+    jobsNightHint: string
     jobsForce: string
     jobsForceHint: string
     jobsRunButton: string
