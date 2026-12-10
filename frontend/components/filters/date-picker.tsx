@@ -53,30 +53,27 @@ export function DatePicker({
 
   const [mounted, setMounted] = useState(false)
   const [open, setOpen] = useState(false)
-  const [draft, setDraft] = useState<Date | undefined>(value)
 
   useEffect(() => {
     setMounted(true)
   }, [])
 
-  const handleOpenChange = (nextOpen: boolean) => {
-    if (nextOpen) setDraft(value)
-    setOpen(nextOpen)
-  }
-
-  const handleApply = () => {
-    onChange?.(draft)
+  /**
+   * Un clic en el día elige y cierra, sin «Apply» (Ignacio, 09/12/2026). Volver a hacer clic en el día ya elegido
+   * cierra y deja la fecha como estaba (el calendario lo manda como `undefined`): para vaciar está «Clear».
+   */
+  const handleSelect = (date: Date | undefined) => {
+    if (date) onChange?.(date)
     setOpen(false)
   }
 
   const handleClear = () => {
     onChange?.(undefined)
-    setDraft(undefined)
     setOpen(false)
   }
 
   return (
-    <Popover open={open} onOpenChange={handleOpenChange}>
+    <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <Button
           type="button"
@@ -99,9 +96,9 @@ export function DatePicker({
         <div className="flex flex-col">
           <CalendarComponent
             mode="single"
-            selected={draft}
-            onSelect={setDraft}
-            defaultMonth={draft ?? value}
+            selected={value}
+            onSelect={handleSelect}
+            defaultMonth={value}
             locale={dayPickerLocale}
             disabled={
               fromDate || toDate || disabledDays
@@ -113,11 +110,10 @@ export function DatePicker({
                 : undefined
             }
           />
-          <div className="flex items-center justify-between border-t border-border px-3 py-2 gap-2">
-            {hideClear ? (
-              <span />
-            ) : (
+          {!hideClear && (
+            <div className="flex items-center border-t border-border px-3 py-2">
               <Button
+                type="button"
                 variant="ghost"
                 size="sm"
                 className="text-muted-foreground"
@@ -125,11 +121,8 @@ export function DatePicker({
               >
                 {t('common.clear')}
               </Button>
-            )}
-            <Button size="sm" onClick={handleApply} disabled={!draft}>
-              {t('common.apply')}
-            </Button>
-          </div>
+            </div>
+          )}
         </div>
       </PopoverContent>
     </Popover>
