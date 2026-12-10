@@ -288,7 +288,7 @@ export const es: Messages = {
     roleEstadoError: 'No se pudo actualizar el estado del rol',
   },
   woToBeBilled: {
-    title: 'WO sin invoice',
+    title: 'WO a facturar',
     selectOneDealer: 'Elegí un dealer para ver sus WO',
     empty: 'No hay WO para facturar',
     loadError: 'No se pudieron cargar las WO.',

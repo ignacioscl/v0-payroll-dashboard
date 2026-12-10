@@ -288,7 +288,7 @@ export const en: Messages = {
     roleEstadoError: 'Could not update the role status',
   },
   woToBeBilled: {
-    title: 'Work Orders Without Invoice',
+    title: 'Work Orders to be Billed',
     selectOneDealer: 'Select one dealer to see its work orders',
     empty: 'No work orders to be billed',
     loadError: 'The work orders could not be loaded.',
