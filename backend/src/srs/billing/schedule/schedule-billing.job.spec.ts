@@ -184,7 +184,7 @@ describe('ScheduleBillingJob', () => {
       ['futuro', addDays(TODAY, 1), 'Only past nights'],
       ['antes de SCHEDULE_BILLING_SINCE', addDays(SINCE, -1), 'billed by legacy'],
     ])('se rechaza una fecha de %s', async (_label, date, msg) => {
-      const t = build([rule(1)], (i) => ({ kind: 'nothing' }))
+      const t = build([rule(1)], () => ({ kind: 'nothing' }))
       await expect(t.job.run({ date }, ctx('api'))).rejects.toThrow(msg)
       expect(t.facade.generateBatchCore).not.toHaveBeenCalled()
     })
