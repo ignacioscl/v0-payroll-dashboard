@@ -8,6 +8,7 @@
  * en la fila → Without dealer abre solo Payroll → Export baja el Excel con el nombre del reporte y el mes. En celular:
  * ninguna columna fija, el nombre del dealer entero (sin «…») y la página sin scroll de costado.
  */
+import ExcelJS from 'exceljs'
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import {
   E2E_MISSING_USER,
@@ -202,5 +203,178 @@ test.describe.serial('Monthly Closing — full path', () => {
     const download = page.waitForEvent('download')
     await main.getByRole('button', { name: 'Export' }).click()
     expect((await download).suggestedFilename()).toMatch(/^Window Tint Closing 10-2026.*\.xlsx$/)
+  })
+
+  /**
+   * plans/plan-wtc-by-service-tinteros (T5), noviembre 2026 en la copia del 04/12, Southern 441 Toyota: abre un servicio
+   * → sus tinteros suman la fila → el combo muestra la lista sin escribir → elige un tintero → ningún desglose, el Total
+   * es el suyo y dice «Only …» → la X vuelve el Total y el servicio abierto se ve abierto otra vez.
+   */
+  test('Window Tint Closing › By service: each service opens in its tinters, the combo and the X', async ({ page, isMobile }) => {
+    await openReport(page, 'Window Tint Closing')
+    await pickDealersAndMonth(page, 'November 2026')
+    await waitForClosingData(page)
+
+    const main = page.locator('main')
+    const row = main.locator('tbody tr').filter({ hasText: 'Southern 441 Toyota' })
+    const [, , income] = (await row.locator('td').allInnerTexts()).map((c) => c.trim())
+    await row.click()
+    const dialog = page.getByRole('dialog')
+    await openTab(dialog, 'By service')
+    const panel = dialog.locator('[role="tabpanel"][data-state="active"]')
+    expect(await tabTotal(dialog)).toBe(income)
+    await expect(panel.getByText(/^Click a service to see what each tinter did\./)).toBeVisible()
+
+    const open2w = panel.getByRole('button', { name: 'Show tinters of Window Tint - 2W' })
+    await open2w.click()
+    await expect(panel.getByRole('button', { name: 'Hide tinters of Window Tint - 2W' })).toHaveAttribute('aria-expanded', 'true')
+    const tinterRows = panel.getByTestId('closing-service-tinter')
+    await expect(tinterRows).toHaveCount(4)
+    const rowAmount = (await panel.locator('tbody tr').filter({ hasText: 'Window Tint - 2W' }).first().locator('td').last().innerText()).trim()
+    const tinterAmounts = (await tinterRows.locator('td:last-child').allInnerTexts()).map((s) => Math.round(Number(s.replace(/[$,]/g, '')) * 100))
+    expect(`$${(tinterAmounts.reduce((a, c) => a + c, 0) / 100).toLocaleString('en-US', { minimumFractionDigits: 2 })}`).toBe(rowAmount)
+    await expect(tinterRows.first()).toContainText('PL Cleaning Service LLC (Luana de Souza)')
+
+    if (isMobile) {
+      // Nada fijo de costado, ningún nombre cortado con «…» y la página sin scroll de costado.
+      const pinned = await page.evaluate(
+        () =>
+          [...document.querySelectorAll('[role="dialog"] td, [role="dialog"] th')].filter((el) => {
+            const s = getComputedStyle(el)
+            return s.position === 'sticky' && (s.left !== 'auto' || s.right !== 'auto')
+          }).length,
+      )
+      expect(pinned, 'no pinned column on a phone').toBe(0)
+      const cut = await page.evaluate(
+        () =>
+          [...document.querySelectorAll('[data-testid="closing-service-tinter"] td:first-child span span')].filter(
+            (s) => (s as HTMLElement).scrollWidth > (s as HTMLElement).clientWidth,
+          ).length,
+      )
+      expect(cut, 'tinter names are not cut with «…» on a phone').toBe(0)
+      await noHorizontalScroll(page)
+    }
+
+    // Vehicles y Amount de cada tintero, debajo de sus encabezados: al principio y con la tabla deslizada hasta la
+    // derecha (en celular la tabla se desliza de costado; review de código, MEDIO 3).
+    const misaligned = async () =>
+      page.evaluate(() => {
+        const panel = document.querySelector('[role="dialog"] [role="tabpanel"][data-state="active"]')!
+        const heads = [...panel.querySelectorAll('thead th')]
+        const [vh, ah] = heads.slice(-2).map((th) => th.getBoundingClientRect())
+        const bad: string[] = []
+        for (const tr of panel.querySelectorAll('[data-testid="closing-service-tinter"]')) {
+          const [, v, a] = [...tr.querySelectorAll('td')].map((td) => td.getBoundingClientRect())
+          if (Math.abs(v.left - vh.left) > 2 || Math.abs(v.right - vh.right) > 2) bad.push(`vehicles ${v.left}-${v.right} vs ${vh.left}-${vh.right}`)
+          if (Math.abs(a.left - ah.left) > 2 || Math.abs(a.right - ah.right) > 2) bad.push(`amount ${a.left}-${a.right} vs ${ah.left}-${ah.right}`)
+        }
+        return bad
+      })
+    expect(await misaligned()).toEqual([])
+    await page.evaluate(() => {
+      const scroller = document.querySelector('[role="dialog"] [role="tabpanel"][data-state="active"] table')!.parentElement!
+      scroller.scrollLeft = scroller.scrollWidth
+    })
+    await expect.poll(misaligned).toEqual([])
+
+    // El combo: la lista entera sin escribir.
+    await panel.getByRole('combobox').filter({ hasText: 'All tinters' }).click()
+    const tyler = page.getByRole('option', { name: /Tyler Jorgensen/ })
+    await expect(tyler).toBeVisible()
+    expect(await page.getByRole('option').count()).toBeGreaterThanOrEqual(4)
+    await tyler.click()
+
+    await expect(tinterRows).toHaveCount(0)
+    await expect(panel.getByRole('button', { name: /Show tinters of|Hide tinters of/ })).toHaveCount(0)
+    await expect(panel.getByText('Only Tyler Jorgensen')).toBeVisible()
+    expect(await tabTotal(dialog)).toBe('$869.00')
+    await expect(panel.getByText(/^Click a service to see what each tinter did\./)).toHaveCount(0)
+
+    await panel.getByRole('button', { name: 'Clear selected employee' }).click()
+    expect(await tabTotal(dialog)).toBe(income)
+    await expect(panel.getByRole('button', { name: 'Hide tinters of Window Tint - 2W' })).toHaveAttribute('aria-expanded', 'true')
+    await expect(tinterRows).toHaveCount(4)
+  })
+
+  /**
+   * Una columna oculta con el tableId viejo no se aplica, y ningún encabezado de las cuatro solapas del modal ofrece
+   * «Hide column».
+   */
+  test('Window Tint Closing › By service: no column can be hidden, an old hidden Service comes back', async ({ page }) => {
+    await page.addInitScript(() => {
+      window.localStorage.setItem('datatable.v1.monthly-closing-detail-by-service.cols', '{"service":false}')
+      window.localStorage.setItem('datatable.v1.monthly-closing-detail-income.cols', '{"service":false}')
+    })
+    await openReport(page, 'Window Tint Closing')
+    await pickDealersAndMonth(page, 'November 2026')
+    await waitForClosingData(page)
+    await page.locator('main tbody tr').filter({ hasText: 'Southern 441 Toyota' }).click()
+    const dialog = page.getByRole('dialog')
+    await openTab(dialog, 'By service')
+    const panel = dialog.locator('[role="tabpanel"][data-state="active"]')
+    await expect(panel.getByRole('columnheader')).toHaveText([/Department/, /Service/, /Vehicles/, /Amount/])
+    await expect(panel.getByRole('button', { name: 'Show tinters of Window Tint - 2W' })).toBeVisible()
+    for (const tab of ['By service', 'Income', 'Payroll', 'Expenses']) {
+      await openTab(dialog, tab)
+      if (tab === 'Income') await expect(panel.getByRole('columnheader', { name: /Service/ })).toBeVisible()
+      const headers = panel.getByRole('columnheader')
+      for (let i = 0; i < (await headers.count()); i++) {
+        const button = headers.nth(i).getByRole('button').first()
+        if (!(await button.isVisible().catch(() => false))) continue
+        await button.click()
+        await expect(page.getByRole('menuitem', { name: 'Hide column' }), `${tab}, column ${i + 1}`).toHaveCount(0)
+        await page.keyboard.press('Escape')
+      }
+    }
+  })
+
+  /**
+   * Cambio de alcance del 10/12 (plans/plan-wtc-by-service-tinteros §5.5): Monthly Closing › un dealer › By service,
+   * Total = la fila; TTK en una fila sin vehículos; sin combo ni flecha; el cartel con la línea nueva; el Excel con la
+   * hoja; un dealer sin Income, By service vacío con Total $0.00.
+   */
+  test('Monthly Closing › By service: rows of the dealer, TTK without vehicles, empty with Total $0.00', async ({ page, isMobile }) => {
+    await openReport(page, 'Monthly Closing')
+    await pickDealersAndMonth(page, 'November 2026')
+    await waitForClosingData(page)
+    const main = page.locator('main')
+
+    await main.getByRole('button', { name: 'What each number counts' }).click()
+    await expect(page.locator('[data-radix-popper-content-wrapper] li')).toHaveCount(4)
+    await expect(page.getByText(/^By service \(in each dealer's detail\): one row per service of the work orders/)).toBeVisible()
+    await page.keyboard.press('Escape')
+
+    const row = main.locator('tbody tr').filter({ hasText: 'AutoNation Mercedes-Benz of Pompano' })
+    const [, income] = (await row.locator('td').allInnerTexts()).map((c) => c.trim())
+    await row.click()
+    const dialog = page.getByRole('dialog')
+    await expect(dialog.getByRole('tab')).toHaveText(['Income', 'By service', 'Payroll', 'Expenses'])
+    await openTab(dialog, 'By service')
+    const panel = dialog.locator('[role="tabpanel"][data-state="active"]')
+    expect(await tabTotal(dialog)).toBe(income)
+    const ttk = panel.locator('tbody tr').filter({ hasText: 'TTK invoices' })
+    await expect(ttk.locator('td').nth(2)).toHaveText('—')
+    // El único combo es «Rows» de la tabla: ninguno de tinteros.
+    await expect(panel.getByRole('combobox').filter({ hasText: 'All tinters' })).toHaveCount(0)
+    await expect(panel.getByRole('button', { name: /Show tinters of/ })).toHaveCount(0)
+    await expect(panel.getByText(/^Click a service to see what each tinter did\./)).toHaveCount(0)
+    if (isMobile) await noHorizontalScroll(page)
+    await dialog.getByRole('button', { name: 'Close' }).last().click()
+    await expect(dialog).toBeHidden()
+
+    // Auto Wax Office: entra por sus Expenses; By service vacío y Total $0.00.
+    await main.locator('tbody tr').filter({ hasText: 'Auto Wax Office' }).click()
+    await openTab(dialog, 'By service')
+    await expect(panel.getByText('No services in this month.')).toBeVisible()
+    expect(await tabTotal(dialog)).toBe('$0.00')
+    await dialog.getByRole('button', { name: 'Close' }).last().click()
+
+    const download = page.waitForEvent('download')
+    await main.getByRole('button', { name: 'Export' }).click()
+    const file = await download
+    expect(file.suggestedFilename()).toMatch(/^Monthly Closing 11-2026.*\.xlsx$/)
+    const wb = new ExcelJS.Workbook()
+    await wb.xlsx.readFile(await file.path())
+    expect(wb.worksheets.map((w) => w.name)).toEqual(['Report Info', 'Summary', 'By service', 'Income', 'Payroll', 'Expenses'])
   })
 })

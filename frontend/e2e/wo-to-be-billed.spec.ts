@@ -156,7 +156,7 @@ async function openFromMenu(page: Page) {
   }).toPass({ timeout: 60_000 })
   await link.click()
   await page.waitForURL((url) => url.pathname === ROUTE)
-  await expect(page.getByRole('heading', { name: 'Work Orders Without Invoice' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Work Orders to be Billed' })).toBeVisible()
   expect(documents, 'the menu click requested a new document').toBe(0)
 }
 

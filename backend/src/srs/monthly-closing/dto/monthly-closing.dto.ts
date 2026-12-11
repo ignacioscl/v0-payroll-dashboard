@@ -82,13 +82,35 @@ export class ClosingIncomeLineDto {
   tint!: boolean | null
 }
 
-/** By service del modal: las filas del dealer de la solapa «By service» del Excel (groupByService). */
+/** Lo que hizo un tintero en un servicio (Window Tint Closing › By service, plans/plan-wtc-by-service-tinteros). */
+export class ClosingServiceTinterDto {
+  @ApiPropertyOptional({ example: 5439, nullable: true, description: 'null = Without tinter (Generic lines with «tint»)' })
+  idUsuario!: number | null
+  @ApiProperty({ example: 'Tyler Jorgensen', description: 'Empty for Without tinter' }) name!: string
+  @ApiPropertyOptional({ nullable: true }) thumbnailUuid!: string | null
+  @ApiPropertyOptional({ nullable: true }) logoImg!: string | null
+  @ApiProperty({ description: 'Sum of the Qty' }) vehicles!: number
+  @ApiProperty() amount!: number
+}
+
+/** By service del modal: las filas del dealer de la solapa «By service» del Excel (groupClosingByService). */
 export class ClosingServiceRowDto {
+  @ApiProperty({
+    enum: ['service', 'generic', 'ttk', 'genericPunch'],
+    description: 'WO services, a Generic line description, TTK invoices or Generic punches (part of the row key)',
+  })
+  kind!: 'service' | 'generic' | 'ttk' | 'genericPunch'
   @ApiProperty() department!: string
   @ApiProperty() service!: string
-  @ApiProperty({ description: 'Sum of the Qty of the service' }) vehicles!: number
+  @ApiPropertyOptional({
+    nullable: true,
+    description: 'Sum of the Qty of the service; null = no vehicles (TTK invoices, Generic punches, Monthly Closing Generic lines)',
+  })
+  vehicles!: number | null
   @ApiProperty() amount!: number
   @ApiProperty({ description: '«tint» in the service name' }) tint!: boolean
+  @ApiProperty({ type: [ClosingServiceTinterDto], description: 'Window Tint Closing only; empty in Monthly Closing' })
+  tinters!: ClosingServiceTinterDto[]
 }
 
 export class ClosingPayrollLineDto {
@@ -111,7 +133,7 @@ export class MonthlyClosingDealerDto {
   @ApiProperty() dealerId!: number
   @ApiProperty() dealer!: string
   @ApiProperty({ type: [ClosingIncomeLineDto] }) income!: ClosingIncomeLineDto[]
-  @ApiPropertyOptional({ type: [ClosingServiceRowDto], description: 'Window Tint Closing only; null in Monthly Closing' })
+  @ApiPropertyOptional({ type: [ClosingServiceRowDto], description: 'null only for Without dealer in Monthly Closing' })
   byService!: ClosingServiceRowDto[] | null
   @ApiProperty({ type: [ClosingPayrollLineDto] }) payroll!: ClosingPayrollLineDto[]
   @ApiProperty({ type: [ClosingExpenseLineDto] }) expenses!: ClosingExpenseLineDto[]

@@ -288,7 +288,7 @@ export const es: Messages = {
     roleEstadoError: 'No se pudo actualizar el estado del rol',
   },
   woToBeBilled: {
-    title: 'WO sin invoice',
+    title: 'WO a facturar',
     selectOneDealer: 'Elegí un dealer para ver sus WO',
     empty: 'No hay WO para facturar',
     loadError: 'No se pudieron cargar las WO.',
@@ -1774,6 +1774,15 @@ export const es: Messages = {
     colVendor: 'Vendor',
     colCategory: 'Category',
     colNotes: 'Notes',
+    // Window Tint Closing › By service, los tinteros de cada servicio (plans/plan-wtc-by-service-tinteros §5.3, D3).
+    employeeFilter: 'Todos los tinteros',
+    byServiceHint:
+      'Hacé click en un servicio para ver cuánto hizo cada tintero. Cada servicio cuenta para el tintero asignado a su WO.',
+    // En inglés también en ES, como «Without dealer».
+    withoutTinter: 'Without tinter',
+    onlyEmployee: 'Solo {employee}',
+    showTinters: 'Ver los tinteros de {service}',
+    hideTinters: 'Ocultar los tinteros de {service}',
   },
   // Reports › Open Invoices (plans/plan-reporte-javier §4.3): texts approved by Ignacio (27/10 and P5, 28/10).
   openInvoices: {
@@ -2095,6 +2104,8 @@ export const es: Messages = {
       item2:
         'Payroll: los períodos de pago que terminan en el mes. El piecework de las WO que están en una expense Piecework no cuenta acá: cuenta en Expenses. Los sueldos sin dealer van en la fila «Without dealer» y están incluidos en el Total.',
       item3: 'Expenses: todos los gastos con fecha en el mes, aprobados o no; los borrados no cuentan.',
+      item4:
+        'By service (en el detalle de cada dealer): una fila por servicio de las WO, con sus vehículos (la suma de su Qty, incluidos los servicios de $0), y una fila por descripción de las líneas de las invoices Generic, sin vehículos. Las invoices TTK y las ponchadas de las invoices Generic van en una fila cada una, sin vehículos. El total es el Income del dealer.',
     },
     tintClosing: {
       title: 'Qué cuenta cada columna',

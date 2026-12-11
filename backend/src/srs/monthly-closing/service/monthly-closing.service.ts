@@ -45,12 +45,13 @@ import {
   TINT_SERVICE_FRAGMENT,
   canonicalPayrollCents,
   fromCents,
-  groupByService,
+  groupClosingByService,
   isTintClosingLine,
   isTintService,
   largestRemainderCents,
   payrollKey,
   profitPct,
+  sortTinters,
   toCents,
 } from '../monthly-closing-math'
 import { buildClosingWorkbook, closingExportPrefix } from '../monthly-closing-export'
@@ -85,6 +86,8 @@ export interface IncomeLine extends ClosingLineDto {
   cents: number
   /** Window Tint Closing: «tint» en el nombre del servicio (siempre true: solo entran esos); null en el Monthly Closing. */
   tint: boolean | null
+  /** Solo con incomeLines(cc, { withTinter: true }) en el tint: el tintero de la línea; null = Without tinter. */
+  tinterId?: number | null
 }
 
 /**
@@ -196,12 +199,29 @@ export class MonthlyClosingService {
       }
     }
     await this.assertDealerInScope(cc.filter, idDealer)
-    const [income, payroll, expenses, names] = await Promise.all([
-      this.incomeLines(cc),
+    const tint = cc.scope === 'tint'
+    const [allIncome, allPayroll, allExpenses, names] = await Promise.all([
+      this.incomeLines(cc, { withTinter: tint }),
       this.payrollLines(cc, idDealer),
       this.expenseLines(cc),
       this.payroll.dealerNames(ctx.idDealerProvider, [idDealer]),
     ])
+    // Solo las líneas del dealer abierto (plans/plan-wtc-by-service-tinteros T2.5): con «Include removed dealers» el
+    // filtro de un dealer trae también las de los dealers borrados (srs-kpi-dealer-filter), en Income, Payroll y
+    // Expenses. Así el detalle suma lo mismo que su fila, que el resumen arma por dealer.
+    const income = allIncome.filter((l) => l.dealerId === idDealer)
+    const payroll = allPayroll.filter((p) => p.idDealer === idDealer)
+    const expenses = allExpenses.filter((e) => e.dealerId === idDealer)
+    const byService = groupClosingByService(income, cc.scope)
+    const tinterIds = [...new Set(byService.flatMap((r) => r.tinters.map((t) => t.idUsuario)))].filter(
+      (id): id is number => id !== null,
+    )
+    const cards = new Map(
+      (tint && tinterIds.length ? await this.usuarios.employeeCardsByIds(ctx.idDealerProvider, tinterIds) : []).map(
+        (c) => [c.id, c],
+      ),
+    )
+    const nameOf = (id: number) => cards.get(id)?.name ?? ''
     return {
       dealerId: idDealer,
       dealer: names.get(idDealer) ?? '',
@@ -215,16 +235,26 @@ export class MonthlyClosingService {
         total: fromCents(l.cents),
         tint: l.tint,
       })),
-      byService:
-        cc.scope === 'tint'
-          ? groupByService(income).map((r) => ({
-              department: r.department,
-              service: r.service,
-              vehicles: r.vehicles,
-              amount: fromCents(r.cents),
-              tint: r.tint,
-            }))
-          : null,
+      // Los dos cierres (Monthly Closing desde el cambio de alcance del 10/12); los tinteros, solo en el tint.
+      byService: byService.map((r) => ({
+        kind: r.kind,
+        department: r.department,
+        service: r.service,
+        vehicles: r.vehicles,
+        amount: fromCents(r.cents),
+        tint: r.tint,
+        tinters: sortTinters(r.tinters, nameOf).map((t) => {
+          const card = t.idUsuario === null ? undefined : cards.get(t.idUsuario)
+          return {
+            idUsuario: t.idUsuario,
+            name: card?.name ?? '',
+            thumbnailUuid: card?.thumbnailUuid ?? null,
+            logoImg: card?.logoImg ?? null,
+            vehicles: t.vehicles,
+            amount: fromCents(t.cents),
+          }
+        }),
+      })),
       payroll: payroll.map(toPayrollDto),
       expenses: expenses.map((e) => ({
         date: e.date,
@@ -548,15 +578,23 @@ export class MonthlyClosingService {
    * Líneas del Closing del filtro. En el alcance tint: de las WO asignadas a un tintero, solo los servicios con
    * «tint», y lo demás que deja isTintClosingLine (tema 6).
    */
-  async incomeLines(cc: ClosingContext): Promise<IncomeLine[]> {
+  async incomeLines(cc: ClosingContext, opts: { withTinter?: boolean } = {}): Promise<IncomeLine[]> {
     const tint = cc.scope === 'tint'
-    const lines = await this.billing.incomeLinesForRange(cc.filter, tint ? { assignedTo: cc.employeeIds ?? [] } : {})
+    // withTinter (solo tint, solo el detalle): el tintero de cada línea de WO, en la misma consulta (T2 de
+    // plans/plan-wtc-by-service-tinteros). El resumen y el export no lo piden: su SQL no cambia.
+    const withTinter = tint && opts.withTinter === true
+    const lines = await this.billing.incomeLinesForRange(
+      cc.filter,
+      tint ? { assignedTo: cc.employeeIds ?? [], ...(withTinter ? { withTinter: true } : {}) } : {},
+    )
     return lines
       .filter((l) => !tint || isTintClosingLine(l))
       .map((l) => ({
         ...l,
         cents: toCents(l.amount),
         tint: tint ? isTintService(l.service) : null,
+        // Las Generic con «tint» no tienen WO ni tintero: «Without tinter» (null).
+        ...(withTinter ? { tinterId: l.kind === 'wo' || l.kind === 'woUnbilled' ? (l.idTinter ?? null) : null } : {}),
       }))
       .sort(
         (a, b) =>

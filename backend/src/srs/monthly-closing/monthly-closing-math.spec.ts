@@ -6,9 +6,13 @@ import { periodsEndingIn } from '../payroll/snapshot/payroll-month-periods'
 import { MonthlyClosingQueryDto } from './dto/monthly-closing.dto'
 import { currentNyMonth, isValidClosingMonth, monthBounds } from './dto/monthly-closing-month'
 import {
+  BY_SERVICE_GENERIC_PUNCH_ROW,
+  BY_SERVICE_TTK_ROW,
   canonicalPayrollCents,
   TINT_GENERIC_FREE_COUNTS,
   groupByService,
+  groupClosingByService,
+  sortTinters,
   isTintClosingLine,
   isTintService,
   largestRemainderCents,
@@ -171,10 +175,114 @@ describe('Window Tint Closing — qué línea entra, servicio de tint y By servi
       { dealerId: 1, department: 'New', service: 'Window Tint - 2 Doors', qty: 1, cents: 9000 },
     ]
     expect(groupByService(lines)).toEqual([
-      { dealerId: 1, department: 'New', service: 'Tint', vehicles: 3, cents: 24000, tint: true },
-      { dealerId: 1, department: 'New', service: 'Window Tint - 2 Doors', vehicles: 1, cents: 9000, tint: true },
-      { dealerId: 1, department: 'Used', service: 'Tint', vehicles: 1, cents: 7000, tint: true },
+      { dealerId: 1, department: 'New', service: 'Tint', vehicles: 3, cents: 24000, tint: true, tinters: [] },
+      { dealerId: 1, department: 'New', service: 'Window Tint - 2 Doors', vehicles: 1, cents: 9000, tint: true, tinters: [] },
+      { dealerId: 1, department: 'Used', service: 'Tint', vehicles: 1, cents: 7000, tint: true, tinters: [] },
     ])
+  })
+})
+
+/** plans/plan-wtc-by-service-tinteros: los tinteros de cada servicio (tint) y By service de Monthly Closing (D4, D5b). */
+describe('By service — tinteros y Monthly Closing', () => {
+  const tintLines = [
+    { dealerId: 1, kind: 'wo' as const, department: 'Used', service: 'Window Tint - 2W', qty: 1, cents: 7900, tinterId: 20 },
+    { dealerId: 1, kind: 'wo' as const, department: 'Used', service: 'Window Tint - 2W', qty: 2, cents: 15800, tinterId: 10 },
+    { dealerId: 1, kind: 'woUnbilled' as const, department: 'Used', service: 'Window Tint - 2W', qty: 1, cents: 7900, tinterId: 20 },
+    { dealerId: 1, kind: 'genericFree' as const, department: 'Generic', service: 'Tint film', qty: 3, cents: 3000, tinterId: null },
+    { dealerId: 1, kind: 'wo' as const, department: 'Used', service: 'Window Tint - 2W', qty: 1, cents: 1000, tinterId: 30 },
+    { dealerId: 1, kind: 'wo' as const, department: 'Used', service: 'Window Tint - 2W', qty: 1, cents: 15800, tinterId: 40 },
+  ]
+
+  it('los tinteros de cada fila suman la fila al centavo y en vehículos; más monto primero, null al final', () => {
+    const rows = groupByService(tintLines)
+    for (const r of rows) {
+      expect(r.tinters.reduce((a, t) => a + t.cents, 0)).toBe(r.cents)
+      expect(r.tinters.reduce((a, t) => a + t.vehicles, 0)).toBe(r.vehicles)
+    }
+    const tw = rows.find((r) => r.service === 'Window Tint - 2W')!
+    expect(tw.tinters.map((t) => [t.idUsuario, t.vehicles, t.cents])).toEqual([
+      [10, 2, 15800],
+      [20, 2, 15800],
+      [40, 1, 15800],
+      [30, 1, 1000],
+    ])
+    expect(rows.find((r) => r.service === 'Tint film')!.tinters).toEqual([{ idUsuario: null, vehicles: 3, cents: 3000 }])
+  })
+
+  it('sortTinters: a igual monto por nombre; «Without tinter» (null) al final aunque tenga más', () => {
+    const names: Record<number, string> = { 10: 'Zoe', 20: 'Ana', 40: 'Mia' }
+    const sorted = sortTinters(
+      [
+        { idUsuario: null, cents: 99999 },
+        { idUsuario: 10, cents: 100 },
+        { idUsuario: 20, cents: 100 },
+        { idUsuario: 40, cents: 500 },
+      ],
+      (id) => names[id],
+    )
+    expect(sorted.map((t) => t.idUsuario)).toEqual([40, 20, 10, null])
+  })
+
+  it('sin tinterId la salida es la de hoy, con tinters vacío', () => {
+    const rows = groupByService(tintLines.map(({ tinterId: _t, ...l }) => l))
+    expect(rows.every((r) => r.tinters.length === 0)).toBe(true)
+  })
+
+  it('tint: groupClosingByService da lo mismo que groupByService (no hay TTK ni ponchadas; las Generic con su Qty)', () => {
+    const rows = groupClosingByService(tintLines, 'tint')
+    expect(rows.map(({ kind: _k, ...r }) => r)).toEqual(groupByService(tintLines))
+    expect(rows.every((r) => r.kind === 'service')).toBe(true)
+  })
+
+  it('Monthly Closing: una WO y una Generic con el mismo Department y Service son dos filas (review de código, GRAVE 1)', () => {
+    const lines = [
+      { dealerId: 3, kind: 'wo' as const, department: 'Generic', service: 'Lot Wash Units', qty: 40, cents: 40000 },
+      { dealerId: 3, kind: 'genericFree' as const, department: 'Generic', service: 'Lot Wash Units', qty: 5, cents: 7500 },
+      { dealerId: 3, kind: 'genericFree' as const, department: 'Generic', service: 'Generic invoice punches', qty: 1, cents: 100 },
+      { dealerId: 3, kind: 'genericPunch' as const, department: 'Generic', service: 'Ana Perez', qty: 1, cents: 200 },
+    ]
+    expect(groupClosingByService(lines, 'all').map((r) => [r.kind, r.department, r.service, r.vehicles, r.cents])).toEqual([
+      ['generic', 'Generic', 'Generic invoice punches', null, 100],
+      ['service', 'Generic', 'Lot Wash Units', 40, 40000],
+      ['generic', 'Generic', 'Lot Wash Units', null, 7500],
+      ['genericPunch', 'Generic', 'Generic invoice punches', null, 200],
+    ])
+  })
+
+  const mcLines = [
+    { dealerId: 2, kind: 'ttk' as const, department: 'TTK', service: 'Ana Perez', qty: 1, cents: 50000 },
+    { dealerId: 2, kind: 'wo' as const, department: 'Sales', service: 'PDI', qty: 1, cents: 8000 },
+    { dealerId: 2, kind: 'ttk' as const, department: 'TTK', service: 'Juan Gomez', qty: 1, cents: 12345 },
+    { dealerId: 2, kind: 'genericPunch' as const, department: 'Generic', service: 'Juan Gomez', qty: 1, cents: 700 },
+    { dealerId: 2, kind: 'genericFree' as const, department: 'Generic', service: 'Porter Services', qty: 240, cents: 288000 },
+    { dealerId: 2, kind: 'woUnbilled' as const, department: 'Lot Wash', service: 'Lot Wash', qty: 452, cents: 0 },
+    { dealerId: 2, kind: 'wo' as const, department: 'Sales', service: 'PDI', qty: 2, cents: 16000 },
+    { dealerId: 1, kind: 'wo' as const, department: 'Sales', service: 'PDI', qty: 1, cents: 8000 },
+    { dealerId: 1, kind: 'genericPunch' as const, department: 'Generic', service: 'Ana Perez', qty: 1, cents: 300 },
+  ]
+
+  it('Monthly Closing: una fila por servicio de WO y de Generic, después «TTK invoices» y al final «Generic invoice punches», por dealer', () => {
+    const rows = groupClosingByService(mcLines, 'all')
+    expect(rows.map((r) => [r.dealerId, r.department, r.service, r.vehicles, r.cents])).toEqual([
+      [1, 'Sales', 'PDI', 1, 8000],
+      [1, BY_SERVICE_GENERIC_PUNCH_ROW.department, BY_SERVICE_GENERIC_PUNCH_ROW.service, null, 300],
+      [2, 'Generic', 'Porter Services', null, 288000],
+      [2, 'Lot Wash', 'Lot Wash', 452, 0],
+      [2, 'Sales', 'PDI', 3, 24000],
+      [2, BY_SERVICE_TTK_ROW.department, BY_SERVICE_TTK_ROW.service, null, 62345],
+      [2, BY_SERVICE_GENERIC_PUNCH_ROW.department, BY_SERVICE_GENERIC_PUNCH_ROW.service, null, 700],
+    ])
+    expect(BY_SERVICE_TTK_ROW).toEqual({ department: 'TTK', service: 'TTK invoices' })
+    expect(BY_SERVICE_GENERIC_PUNCH_ROW).toEqual({ department: 'Generic', service: 'Generic invoice punches' })
+  })
+
+  it('Monthly Closing: la suma de las filas = la suma de las líneas, al centavo, por dealer', () => {
+    const rows = groupClosingByService(mcLines, 'all')
+    for (const id of [1, 2]) {
+      const lines = mcLines.filter((l) => l.dealerId === id).reduce((a, l) => a + l.cents, 0)
+      expect(rows.filter((r) => r.dealerId === id).reduce((a, r) => a + r.cents, 0)).toBe(lines)
+    }
+    expect(rows.every((r) => r.tinters.length === 0)).toBe(true)
   })
 })
 

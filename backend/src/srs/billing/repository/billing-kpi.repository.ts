@@ -41,6 +41,7 @@ import {
   ttkBilledLinesSql,
   woAssignedToSql,
   woBilledLinesSql,
+  woFirstAssigneeSql,
   woPartialOverlapCountSql,
 } from '../../shared/kpi/srs-kpi-billed-lines'
 
@@ -73,6 +74,8 @@ function toClosingLine(r: Record<string, unknown>): ClosingLineDto {
     // Exact value: the caller rounds once per line for the screen and adds cents per dealer.
     amount: money(r.amount),
     ...(r.idCar != null ? { idCar: Number(r.idCar) } : {}),
+    // Only with withTinter (the WO lines; a WO line always has one, because the same statement filters by it).
+    ...(r.idTinter !== undefined ? { idTinter: r.idTinter == null ? null : Number(r.idTinter) } : {}),
   }
 }
 
@@ -418,16 +421,21 @@ export class BillingKpiRepository {
    * With assignedTo the two WO parts keep only the WO assigned to one of those employees (Window Tint
    * Closing, plans/plan-window-tint-closing-tint-y-servicios T2); an empty list brings no WO line. TTK and
    * Generic lines are not touched by it.
+   * With withTinter (needs assignedTo) the two WO parts also bring the first of those employees on the WO's
+   * list (idTinter, woFirstAssigneeSql), in the same statement as the line (plans/plan-wtc-by-service-tinteros T2).
    */
   async incomeLinesForRange(
     filter: SrsKpiFilter,
-    opts: { withCar?: boolean; assignedTo?: readonly number[] } = {},
+    opts: { withCar?: boolean; assignedTo?: readonly number[]; withTinter?: boolean } = {},
   ): Promise<ClosingLineDto[]> {
     const { idDealerProvider, idUsuario, dealerIds, fechaDesde, fechaHasta, includeZero, filterDateDone, skipDealerRestriction } =
       filter
     const withCar = opts.withCar === true
     const skipWo = opts.assignedTo !== undefined && opts.assignedTo.length === 0
+    if (opts.withTinter && opts.assignedTo === undefined) throw new Error('withTinter needs assignedTo')
+    const tinterIds = opts.withTinter && !skipWo ? opts.assignedTo : undefined
     const assigned = woAssignedToSql('i', opts.assignedTo)
+    const tinter = woFirstAssigneeSql('i', tinterIds)
     const woZero = applyZeroFilter(includeZero, woHasPositiveTotalSql('i'))
     const inv = buildDealerFilterSql('invoice', idUsuario, dealerIds, skipDealerRestriction, removedDealersProvider(filter))
     const periodCol = woPeriodColumn(filterDateDone)
@@ -438,6 +446,7 @@ export class BillingKpiRepository {
       ...byLine,
       ...(withCar ? { withCar: true } : {}),
       ...(opts.assignedTo && !skipWo ? { assignedTo: opts.assignedTo } : {}),
+      ...(tinterIds ? { withTinter: tinterIds } : {}),
     })
     const ttkQ = ttkBilledLinesSql({ ...ttk, ...byLine })
     const genQ = genericBilledLinesSql({ ...gen, ...byLine })
@@ -449,7 +458,7 @@ export class BillingKpiRepository {
         `SELECT c.id AS dealerId, 'woUnbilled' AS kind, i.full_nro AS nro,
                 ${periodCol} AS dateFrom, ${periodCol} AS dateTo, d.nombre AS department,
                 isv.nombre AS service, IFNULL(isr.qty, 1) AS qty,
-                isr.price * IFNULL(isr.qty, 1) AS amount${withCar ? ', i.id_car AS idCar' : ''}
+                isr.price * IFNULL(isr.qty, 1) AS amount${withCar ? ', i.id_car AS idCar' : ''}${tinter.sql}
          FROM INVOICE i
          ${inv.join}
          JOIN INVOICE_SERVICE_REL isr ON isr.id_invoice = i.id
@@ -461,7 +470,7 @@ export class BillingKpiRepository {
            AND ${periodCol} >= ? AND ${periodCol} < DATE_ADD(?, INTERVAL 1 DAY)
            AND WO_IS_FULL_INVOICED(i.id) = 0${woZero}
            AND ${woServiceNotInvoicedSql()}${assigned.sql}`,
-        [idDealerProvider, ...inv.params, fechaDesde, fechaHasta, ...assigned.params],
+        [...tinter.params, idDealerProvider, ...inv.params, fechaDesde, fechaHasta, ...assigned.params],
       ),
       skipWo ? Promise.resolve([]) : this.srs.query(woQ.sql, woQ.params),
       this.srs.query(ttkQ.sql, ttkQ.params),

@@ -93,6 +93,13 @@ export function isTintClosingLine(line: { kind: ClosingLineKind; service: string
 export const TINT_ROLE_FRAGMENT = 'tint'
 export const TINT_EXPENSE_CATEGORY = 'window tint film'
 
+/** Lo que hizo un tintero en un servicio (plans/plan-wtc-by-service-tinteros §5.1). null = «Without tinter». */
+export interface ByServiceTinter {
+  idUsuario: number | null
+  vehicles: number
+  cents: number
+}
+
 export interface ByServiceRow {
   dealerId: number
   department: string
@@ -102,16 +109,44 @@ export interface ByServiceRow {
   cents: number
   /** El servicio tiene «tint» en el nombre. En el Window Tint Closing siempre es true (isTintClosingLine). */
   tint: boolean
+  /**
+   * Window Tint Closing: los tinteros del servicio (de las líneas que traen `tinterId`), de mayor a menor monto y
+   * «Without tinter» (null) al final; suman la fila al centavo y en vehículos. Vacío si ninguna línea lo trae.
+   */
+  tinters: ByServiceTinter[]
+}
+
+/** Una línea del Closing como la agrupa By service. `tinterId` solo en el Window Tint Closing (null = sin tintero). */
+export interface ByServiceLine {
+  dealerId: number
+  department: string
+  service: string
+  qty: number
+  cents: number
+  tinterId?: number | null
+}
+
+/**
+ * Orden de los tinteros de un servicio (§5.2 del plan): monto de mayor a menor; a igual monto, por nombre;
+ * «Without tinter» (null) al final.
+ */
+export function sortTinters<T extends { idUsuario: number | null; cents: number }>(
+  tinters: readonly T[],
+  nameOf: (idUsuario: number) => string = () => '',
+): T[] {
+  return [...tinters].sort((a, b) => {
+    if (a.idUsuario === null || b.idUsuario === null) return (a.idUsuario === null ? 1 : 0) - (b.idUsuario === null ? 1 : 0)
+    return b.cents - a.cents || nameOf(a.idUsuario).localeCompare(nameOf(b.idUsuario)) || a.idUsuario - b.idUsuario
+  })
 }
 
 /**
  * By service: una fila por dealer, departamento y servicio, con vehículos y monto, ordenada por departamento y
- * servicio. La misma función arma la solapa del Excel y la pestaña del modal, así no pueden dar distinto.
+ * servicio. La misma función arma la solapa del Excel y la pestaña del modal, así no pueden dar distinto. Las líneas
+ * con `tinterId` suman además, por fila, lo de cada tintero (las filas, su orden, vehicles y cents no cambian).
  */
-export function groupByService<L extends { dealerId: number; department: string; service: string; qty: number; cents: number }>(
-  lines: readonly L[],
-): ByServiceRow[] {
-  const map = new Map<string, ByServiceRow>()
+export function groupByService<L extends ByServiceLine>(lines: readonly L[]): ByServiceRow[] {
+  const map = new Map<string, ByServiceRow & { byTinter: Map<number | null, ByServiceTinter> }>()
   for (const l of lines) {
     const key = `${l.dealerId}|${l.department}|${l.service}`
     const row = map.get(key) ?? {
@@ -121,12 +156,112 @@ export function groupByService<L extends { dealerId: number; department: string;
       vehicles: 0,
       cents: 0,
       tint: isTintService(l.service),
+      tinters: [],
+      byTinter: new Map<number | null, ByServiceTinter>(),
     }
     row.vehicles += l.qty
     row.cents += l.cents
+    if (l.tinterId !== undefined) {
+      const t = row.byTinter.get(l.tinterId) ?? { idUsuario: l.tinterId, vehicles: 0, cents: 0 }
+      t.vehicles += l.qty
+      t.cents += l.cents
+      row.byTinter.set(l.tinterId, t)
+    }
     map.set(key, row)
   }
-  return [...map.values()].sort(
-    (a, b) => a.dealerId - b.dealerId || a.department.localeCompare(b.department) || a.service.localeCompare(b.service),
-  )
+  return [...map.values()]
+    .map(({ byTinter, ...row }) => ({ ...row, tinters: sortTinters([...byTinter.values()]) }))
+    .sort(
+      (a, b) => a.dealerId - b.dealerId || a.department.localeCompare(b.department) || a.service.localeCompare(b.service),
+    )
+}
+
+/**
+ * Nombres de las dos filas de Monthly Closing › By service que no son servicios (D4 de plans/plan-wtc-by-service-
+ * tinteros): las facturas TTK y las ponchadas de las Generic, una fila cada una, sin vehículos. En inglés también en
+ * ES, como «Without dealer»: los lleva el Excel y la pantalla los muestra tal cual.
+ */
+export const BY_SERVICE_TTK_ROW = { department: 'TTK', service: 'TTK invoices' } as const
+export const BY_SERVICE_GENERIC_PUNCH_ROW = { department: 'Generic', service: 'Generic invoice punches' } as const
+
+/**
+ * De qué sale una fila de By service: servicios de WO, una descripción de las líneas libres de las Generic, las
+ * facturas TTK o las ponchadas de las Generic. Distingue dos filas con el mismo Department y Service (p. ej. un
+ * departamento llamado «Generic»); la pantalla lo usa en la clave de la fila.
+ */
+export type ClosingByServiceKind = 'service' | 'generic' | 'ttk' | 'genericPunch'
+
+/** Una fila de By service de los dos cierres: `vehicles` null = «—» (D4, D5b). */
+export interface ClosingByServiceRow extends Omit<ByServiceRow, 'vehicles'> {
+  kind: ClosingByServiceKind
+  vehicles: number | null
+}
+
+/**
+ * By service de los dos cierres (§5.5 del plan), por dealer: las filas de los servicios de WO (`wo`, `woUnbilled`) y
+ * de las líneas libres de las Generic (`genericFree`), ordenadas por Department y Service; después una fila «TTK · TTK
+ * invoices» con todo lo `ttk` y al final «Generic · Generic invoice punches» con todo lo `genericPunch`. Sin líneas de
+ * un tipo, sin su fila. Las filas suman las líneas al centavo.
+ *  - Monthly Closing: los servicios de WO y las Generic se agrupan por separado (una WO y una Generic con el mismo
+ *    nombre son dos filas); Vehicles = la Qty en los servicios de WO y null en las Generic (D5b) y en las dos de D4.
+ *  - Window Tint Closing: no hay `ttk` ni `genericPunch` (isTintClosingLine) y las Generic conservan su Qty, agrupadas
+ *    con groupByService como hoy: da lo mismo que groupByService.
+ * El orden es el de la solapa y el de la hoja del Excel.
+ */
+export function groupClosingByService<L extends ByServiceLine & { kind: ClosingLineKind }>(
+  lines: readonly L[],
+  scope: 'all' | 'tint',
+): ClosingByServiceRow[] {
+  const isWo = (l: L) => l.kind === 'wo' || l.kind === 'woUnbilled'
+  const services: ClosingByServiceRow[] =
+    scope === 'tint'
+      ? groupByService(lines.filter((l) => l.kind !== 'ttk' && l.kind !== 'genericPunch')).map((r) => ({
+          ...r,
+          kind: 'service' as const,
+        }))
+      : [
+          ...groupByService(lines.filter(isWo)).map((r) => ({ ...r, kind: 'service' as const })),
+          ...groupByService(lines.filter((l) => l.kind === 'genericFree')).map((r) => ({
+            ...r,
+            kind: 'generic' as const,
+            vehicles: null,
+          })),
+        ].sort(
+          (a, b) =>
+            a.dealerId - b.dealerId ||
+            a.department.localeCompare(b.department) ||
+            a.service.localeCompare(b.service) ||
+            (a.kind === b.kind ? 0 : a.kind === 'service' ? -1 : 1),
+        )
+  const extra = (kind: 'ttk' | 'genericPunch', name: { department: string; service: string }) => {
+    const byDealer = new Map<number, ClosingByServiceRow>()
+    for (const l of lines) {
+      if (l.kind !== kind) continue
+      const row = byDealer.get(l.dealerId) ?? {
+        dealerId: l.dealerId,
+        kind,
+        department: name.department,
+        service: name.service,
+        vehicles: null,
+        cents: 0,
+        tint: false,
+        tinters: [],
+      }
+      row.cents += l.cents
+      byDealer.set(l.dealerId, row)
+    }
+    return byDealer
+  }
+  const ttk = extra('ttk', BY_SERVICE_TTK_ROW)
+  const punches = extra('genericPunch', BY_SERVICE_GENERIC_PUNCH_ROW)
+  const dealers = [...new Set([...services.map((r) => r.dealerId), ...ttk.keys(), ...punches.keys()])].sort((a, b) => a - b)
+  const out: ClosingByServiceRow[] = []
+  for (const id of dealers) {
+    for (const r of services) if (r.dealerId === id) out.push(r)
+    const t = ttk.get(id)
+    if (t) out.push(t)
+    const p = punches.get(id)
+    if (p) out.push(p)
+  }
+  return out
 }
