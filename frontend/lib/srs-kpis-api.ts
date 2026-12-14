@@ -638,8 +638,13 @@ export async function fetchDealerRankingExportStatus(
 /* -------------------------------------------------------------------------- */
 
 export interface MonthlyClosingQueryParams {
-  /** `YYYY-MM`, validado con lib/reports/monthly-closing-month.ts antes de pedir. */
-  month: string
+  /** `YYYY-MM`, validado con lib/reports/monthly-closing-month.ts antes de pedir. Sin él, `payPeriods`. */
+  month?: string
+  /**
+   * «By pay period» (plans/plan-monthly-closing-quincena): los `desde` de las quincenas elegidas, validados con
+   * lib/reports/monthly-closing-pay-periods.ts antes de pedir. Con ellas, el mes no va.
+   */
+  payPeriods?: string[]
   idDealer: string
   includeRemovedDealers?: boolean
   scope: ClosingScope
@@ -671,7 +676,8 @@ export interface ClosingRow {
 
 export interface MonthlyClosingData {
   scope: ClosingScope
-  month: string
+  /** null con «By pay period». */
+  month: string | null
   rows: ClosingRow[]
   total: ClosingRow
   withoutDealer: ClosingRow | null
@@ -731,6 +737,9 @@ export interface ClosingExpenseLine {
   category: string
   amount: number
   notes: string
+  /** «By pay period»: la quincena en que cuenta la línea (una Piecework, la de sus WO); null con el mes. */
+  periodDesde: string | null
+  periodHasta: string | null
 }
 
 export interface MonthlyClosingDealerData {
@@ -744,7 +753,9 @@ export interface MonthlyClosingDealerData {
 }
 
 function monthlyClosingQuery(params: MonthlyClosingQueryParams): string {
-  const qs = new URLSearchParams({ month: params.month, idDealer: params.idDealer, scope: params.scope })
+  const qs = new URLSearchParams({ idDealer: params.idDealer, scope: params.scope })
+  if (params.payPeriods) qs.set('payPeriods', params.payPeriods.join(','))
+  else qs.set('month', params.month ?? '')
   if (params.includeRemovedDealers) qs.set('includeRemovedDealers', 'true')
   return `?${qs.toString()}`
 }
@@ -764,6 +775,21 @@ export async function fetchMonthlyClosingDealer(
     { cache: 'no-store' },
   )
   return readNestJson<MonthlyClosingDealerData>(res, `reports/monthly-closing/dealer (${res.status})`)
+}
+
+/** Una quincena del combo de «By pay period». */
+export interface ClosingPayPeriodOption {
+  desde: string
+  hasta: string
+}
+
+/**
+ * Las quincenas de la empresa para el combo de «By pay period», de la más nueva a la más vieja
+ * (plans/plan-monthly-closing-quincena §2.1.3). `scope` decide el permiso (Monthly Closing o Window Tint Closing).
+ */
+export async function fetchClosingPayPeriods(scope: ClosingScope): Promise<ClosingPayPeriodOption[]> {
+  const res = await fetch(`/api/srs-kpis/reports/monthly-closing/pay-periods?scope=${scope}`, { cache: 'no-store' })
+  return readNestJson<ClosingPayPeriodOption[]>(res, `reports/monthly-closing/pay-periods (${res.status})`)
 }
 
 /** Excel armado por Nest: Report Info, Summary, (By service), Income, Payroll y Expenses. */

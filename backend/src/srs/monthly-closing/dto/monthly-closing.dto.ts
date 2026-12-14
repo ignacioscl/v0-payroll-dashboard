@@ -18,10 +18,23 @@ const toBool = ({ value }: { value: unknown }) => {
 }
 
 export class MonthlyClosingQueryDto {
-  @ApiProperty({ example: '2026-09', description: 'YYYY-MM; validated in the service (Choose a valid month.)' })
+  /**
+   * Sin `payPeriods`, obligatorio y validado en el servicio (Choose a valid month.). Con `payPeriods` no se mira
+   * (plans/plan-monthly-closing-quincena §2.1.1).
+   */
+  @ApiPropertyOptional({ example: '2026-09', description: 'YYYY-MM; required without payPeriods (Choose a valid month.)' })
+  @IsOptional()
   @IsString()
-  @IsNotEmpty()
-  month!: string
+  month?: string
+
+  /** «By pay period»: los `desde` de las quincenas elegidas; validados en el servicio (Choose valid pay periods.). */
+  @ApiPropertyOptional({
+    example: '2026-10-31,2026-11-16',
+    description: 'By pay period: the start dates (YYYY-MM-DD) of the chosen pay periods, comma-separated, 1 to 24',
+  })
+  @IsOptional()
+  @IsString()
+  payPeriods?: string
 
   @ApiProperty({ example: '12,34', description: 'Dealer ids of the combo (comma-separated)' })
   @IsString()
@@ -62,7 +75,8 @@ export class ClosingRowDto {
 
 export class MonthlyClosingDto {
   @ApiProperty({ enum: CLOSING_SCOPES }) scope!: ClosingScope
-  @ApiProperty({ example: '2026-09' }) month!: string
+  @ApiPropertyOptional({ example: '2026-09', nullable: true, description: 'null with By pay period' })
+  month!: string | null
   @ApiProperty({ type: [ClosingRowDto] }) rows!: ClosingRowDto[]
   @ApiProperty({ type: ClosingRowDto }) total!: ClosingRowDto
   @ApiPropertyOptional({ type: ClosingRowDto, description: 'Admin General / Admin Company only' })
@@ -127,6 +141,24 @@ export class ClosingExpenseLineDto {
   @ApiProperty() category!: string
   @ApiProperty() amount!: number
   @ApiProperty() notes!: string
+  @ApiPropertyOptional({
+    nullable: true,
+    description: 'By pay period: start of the pay period the line counts in (a Piecework expense, the one of its work orders); null by month',
+  })
+  periodDesde!: string | null
+  @ApiPropertyOptional({ nullable: true }) periodHasta!: string | null
+}
+
+/** La lista del combo de «By pay period» (§2.1.3): solo el alcance, para el permiso. */
+export class ClosingPayPeriodsQueryDto {
+  @ApiProperty({ enum: CLOSING_SCOPES })
+  @IsIn(CLOSING_SCOPES as unknown as string[], { message: 'scope must be all or tint' })
+  scope!: ClosingScope
+}
+
+export class ClosingPayPeriodOptionDto {
+  @ApiProperty({ example: '2026-10-31' }) desde!: string
+  @ApiProperty({ example: '2026-11-15' }) hasta!: string
 }
 
 export class MonthlyClosingDealerDto {

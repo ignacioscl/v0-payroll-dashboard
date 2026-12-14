@@ -1735,6 +1735,27 @@ export const es: Messages = {
     monthPlaceholder: 'Elegí el mes',
     monthNoResults: 'No hay meses.',
     monthError: 'Elegí un mes válido.',
+    // «By pay period» (plans/plan-monthly-closing-quincena §1.5, D1: approved word by word on 12/13/2026).
+    byPayPeriod: 'Por período de pago',
+    payPeriodsSection: 'Períodos de pago',
+    payPeriodsPlaceholder: 'Elegí los períodos de pago',
+    payPeriodsSearch: 'Buscá períodos de pago',
+    payPeriodsCount: '{count} períodos de pago',
+    payPeriodsNoResults: 'No se encontraron períodos de pago.',
+    payPeriodsLoading: 'Cargando períodos de pago…',
+    payPeriodsMax: 'Hasta {count} períodos de pago.',
+    payPeriodsError: 'Elegí al menos un período de pago.',
+    payPeriodOne: 'Período de pago {range}',
+    subtitlePayPeriod: 'Income, payroll y expenses por dealer en el período de pago.',
+    subtitlePayPeriods: 'Income, payroll y expenses por dealer en los períodos de pago.',
+    tintSubtitlePayPeriod: 'Income de tint, payroll de los tinteros y gastos de film por dealer en el período de pago.',
+    tintSubtitlePayPeriods: 'Income de tint, payroll de los tinteros y gastos de film por dealer en los períodos de pago.',
+    emptyPayPeriods: 'No hay datos en estos períodos de pago.',
+    tintEmptyPayPeriods: 'No hay datos de window tint en estos períodos de pago.',
+    emptyIncomePayPeriods: 'No hay income en estos períodos de pago.',
+    emptyByServicePayPeriods: 'No hay servicios en estos períodos de pago.',
+    emptyPayrollPayPeriods: 'No hay payroll en estos períodos de pago.',
+    emptyExpensesPayPeriods: 'No hay expenses en estos períodos de pago.',
     colIncome: 'Income',
     colPayroll: 'Payroll',
     colExpenses: 'Expenses',
@@ -2106,6 +2127,8 @@ export const es: Messages = {
       item3: 'Expenses: todos los gastos con fecha en el mes, aprobados o no; los borrados no cuentan.',
       item4:
         'By service (en el detalle de cada dealer): una fila por servicio de las WO, con sus vehículos (la suma de su Qty, incluidos los servicios de $0), y una fila por descripción de las líneas de las invoices Generic, sin vehículos. Las invoices TTK y las ponchadas de las invoices Generic van en una fila cada una, sin vehículos. El total es el Income del dealer.',
+      item5:
+        'Con «Por período de pago», los períodos elegidos reemplazan al mes: Income y Expenses cuentan los días de cada período, Payroll cuenta esos períodos, y el reporte los suma. Una expense Piecework cuenta en el período de pago de sus WO.',
     },
     tintClosing: {
       title: 'Qué cuenta cada columna',
@@ -2120,6 +2143,8 @@ export const es: Messages = {
         'Expenses: los gastos del dealer de la categoría «Window Tint Film», con fecha en el mes, aprobados o no, y de las expenses Piecework de los tinteros, la parte de los servicios con «tint» en el nombre. Los borrados no cuentan.',
       item6: 'Profit/Loss: Income − Payroll − Expenses.',
       item7: '%: Profit/Loss dividido por Income. Muestra «—» cuando el Income es $0.',
+      item8:
+        'Con «Por período de pago», los períodos elegidos reemplazan al mes: Income y Expenses cuentan los días de cada período, Payroll cuenta esos períodos, y el reporte los suma. Una expense Piecework cuenta en el período de pago de sus WO.',
     },
     // PAIR of backend/src/srs/billing/open-invoices-export-labels.ts (Report Info of the Excel): approved word by word
     // (plans/plan-reporte-javier §2 and P5); open-invoices-labels.spec.ts compares them.

@@ -9,7 +9,8 @@ import { usePathname } from 'next/navigation'
 import { DateRangePicker } from '@/components/filters/date-range-picker'
 import { DealerMultiSelect } from '@/components/filters/dealer-multi-select'
 import { IncomeYearFilter } from '@/components/filters/income-year-filter'
-import { MonthFilter } from '@/components/filters/month-filter'
+import { ClosingPeriodFilter } from '@/components/filters/closing-period-filter'
+import { closingScopeOfPath } from '@/hooks/use-closing-pay-periods'
 import { SundayFilter } from '@/components/filters/sunday-filter'
 import { DistrictMultiSelect } from '@/components/filters/district-multi-select'
 import { getDefaultDateRange } from '@/lib/filters/date-range-presets'
@@ -54,6 +55,7 @@ export function Header() {
     invoiceIgnorePeriod,
     setInvoiceIgnorePeriod,
     invoiceIgnorePeriodLocked,
+    closingPayPeriodMode,
   } = useFilters()
   const dealerOptions = useMemo(() => {
     if (!dealerIdAllowList || dealerIdAllowList.length === 0) return allDealerOptions
@@ -105,6 +107,8 @@ export function Header() {
 
   // Qué filtros van en cada pantalla: una tabla por ruta (lib/header-filters.ts; plans/plan-buenas-practicas-v0, 4.7).
   const filters = getHeaderFilters(pathname)
+  // Monthly Closing o Window Tint Closing: el combo de quincenas pide la lista con el permiso de la pantalla.
+  const closingScope = closingScopeOfPath(pathname)
   // WO to be Billed: su propio dealer (de a uno) y su rango (lib/header-filters.ts, `woToBeBilled`).
   const woHeader = filters.dealer === 'woToBeBilled'
   const dealerValue = woHeader ? woDealers : selectedDealers
@@ -199,7 +203,13 @@ export function Header() {
 
         {/* Desktop filters */}
         <div className="hidden md:flex min-w-0 flex-1 items-center gap-2">
-          {filters.search ? <EmployeeSearchInput className="w-56 shrink-0 lg:w-64" /> : null}
+          {filters.search ? (
+            <EmployeeSearchInput
+              // Monthly Closing y Window Tint Closing: con «By pay period» la fila tiene un switch más; a 1024 px con el
+              // menú abierto el buscador cede ancho (hasta 144 px) en vez de empujar la campana (CODE-review M3).
+              className={cn('w-56 lg:w-64', filters.date === 'month' ? 'min-w-36 shrink' : 'shrink-0')}
+            />
+          ) : null}
 
           {filters.district ? (
             <DistrictMultiSelect className="w-[170px] shrink-0" />
@@ -220,7 +230,7 @@ export function Header() {
             ) : filters.date === 'year' ? (
               <IncomeYearFilter className="shrink-0" />
             ) : filters.date === 'month' ? (
-              <MonthFilter className="shrink-0" />
+              <ClosingPeriodFilter scope={closingScope} className="min-w-0 shrink" />
             ) : filters.date === 'sunday' ? (
               <SundayFilter className="shrink-0" withLabel />
             ) : filters.date === 'woToBeBilled' ? (
@@ -292,7 +302,9 @@ export function Header() {
               <div className="flex flex-col gap-1.5">
                 <span className="text-sm font-medium text-muted-foreground">
                   {filters.date === 'month'
-                    ? t('monthlyClosing.month')
+                    ? closingPayPeriodMode
+                      ? t('monthlyClosing.payPeriodsSection')
+                      : t('monthlyClosing.month')
                     : filters.date === 'sunday'
                       ? t('openInvoices.asOf')
                       : t('filters.dateRange')}
@@ -302,7 +314,7 @@ export function Header() {
                 ) : filters.date === 'year' ? (
                   <IncomeYearFilter />
                 ) : filters.date === 'month' ? (
-                  <MonthFilter className="w-full" />
+                  <ClosingPeriodFilter scope={closingScope} stacked className="w-full" />
                 ) : filters.date === 'sunday' ? (
                   <SundayFilter className="w-full" />
                 ) : filters.date === 'woToBeBilled' ? (

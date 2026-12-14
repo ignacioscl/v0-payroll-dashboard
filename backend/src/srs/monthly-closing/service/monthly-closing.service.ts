@@ -18,7 +18,7 @@ import { PayrollSnapshotKpiRepository } from '../../payroll/repository/payroll-s
 import { PayrollSourceRepository } from '../../payroll/snapshot/payroll-source.repository'
 import { periodsEndingInMonth } from '../../payroll/snapshot/payroll-month-periods'
 import type { PayrollPeriod } from '../../payroll/snapshot/payroll-snapshot.types'
-import { ExpenseReportRepository } from '../../expenses/repository/expense-report.repository'
+import { ExpenseReportRepository, type ExpenseLineRow } from '../../expenses/repository/expense-report.repository'
 import type { ExpenseListFilter } from '../../expenses/expense-list-filter'
 import { SrsKpiFilter, buildSrsKpiFilter } from '../../shared/kpi/srs-kpi-filter'
 import { removedDealersProvider } from '../../shared/kpi/srs-kpi-dealer-filter'
@@ -30,6 +30,7 @@ import {
 } from '../../punch/punch-export-format'
 import { loadDealerNames, loadUserName } from '../../punch/punch-export-lookups'
 import {
+  ClosingPayPeriodOptionDto,
   ClosingPeriodDto,
   ClosingRowDto,
   ClosingScope,
@@ -40,11 +41,18 @@ import {
 } from '../dto/monthly-closing.dto'
 import { MONTHLY_CLOSING_MONTH_ERROR, isValidClosingMonth, monthBounds } from '../dto/monthly-closing-month'
 import {
+  MONTHLY_CLOSING_PAY_PERIODS_ERROR,
+  closingPayPeriodsOf,
+  parsePayPeriods,
+  resolvePayPeriods,
+} from '../dto/monthly-closing-pay-periods'
+import {
   TINT_EXPENSE_CATEGORY,
   TINT_ROLE_FRAGMENT,
   TINT_SERVICE_FRAGMENT,
   canonicalPayrollCents,
   fromCents,
+  genericQtyOnceAcrossRanges,
   groupClosingByService,
   isTintClosingLine,
   isTintService,
@@ -59,9 +67,18 @@ import { buildClosingWorkbook, closingExportPrefix } from '../monthly-closing-ex
 /** Todo lo que una consulta del reporte necesita, armado una vez desde la sesión y el pedido. */
 export interface ClosingContext {
   scope: ClosingScope
-  month: string
+  /** null con «By pay period» (plans/plan-monthly-closing-quincena). */
+  month: string | null
+  /** Con el mes, el mes; con quincenas, el primer día de la primera y el último de la última. */
   firstDay: string
   lastDay: string
+  /**
+   * Los días que cuentan Income y Expenses, un rango por consulta: con el mes, uno (el mes, como siempre); con
+   * quincenas, uno por quincena elegida, también si son seguidas (el redondeo de las Generic es por rango, §2.1.1).
+   */
+  ranges: { from: string; to: string }[]
+  /** «By pay period»: las quincenas elegidas (las mismas de `periods`); null con el mes. */
+  payPeriods: PayrollPeriod[] | null
   filter: SrsKpiFilter
   expenseFilter: ExpenseListFilter
   periods: PayrollPeriod[]
@@ -156,6 +173,9 @@ export interface ExpenseLine {
   category: string
   cents: number
   notes: string
+  /** «By pay period»: la quincena en que cuenta la línea (Piecework: la de sus WO); null con el mes. */
+  periodDesde: string | null
+  periodHasta: string | null
 }
 
 /**
@@ -262,6 +282,8 @@ export class MonthlyClosingService {
         category: e.category,
         amount: fromCents(e.cents),
         notes: e.notes,
+        periodDesde: e.periodDesde,
+        periodHasta: e.periodHasta,
       })),
     }
   }
@@ -293,6 +315,7 @@ export class MonthlyClosingService {
     const workbook = buildClosingWorkbook({
       scope: cc.scope,
       month: cc.month,
+      payPeriodMode: cc.payPeriods !== null,
       generatedAt,
       generatedBy,
       dealersLabel: allDealers ? 'All' : dealerFilterNames.join(', '),
@@ -310,15 +333,26 @@ export class MonthlyClosingService {
     res.setHeader('Content-Type', XLSX_MIME)
     res.setHeader(
       'Content-Disposition',
-      contentDispositionAttachment(buildNyStampedExportFilename(closingExportPrefix(cc.scope, cc.month), generatedAt)),
+      contentDispositionAttachment(
+        buildNyStampedExportFilename(closingExportPrefix(cc.scope, cc.month, cc.payPeriods), generatedAt),
+      ),
     )
     await workbook.xlsx.write(res)
   }
 
-  /** Permiso, mes, alcance y filtros: todo lo que valida el pedido. */
-  private async prepare(ctx: SrsContext, query: MonthlyClosingQueryDto, idDealer: string): Promise<ClosingContext> {
-    const scope: ClosingScope = query.scope ?? 'all'
-    if (!CLOSING_SCOPES.includes(scope)) throw new BadRequestException({ message: 'Invalid scope', field: 'scope' })
+  /**
+   * La lista del combo de «By pay period» (plans/plan-monthly-closing-quincena §2.1.3): las quincenas de la empresa de
+   * la sesión, de la más nueva a la más vieja. Mismo permiso que el reporte, antes de leer nada.
+   */
+  async getPayPeriods(ctx: SrsContext, scope: ClosingScope): Promise<ClosingPayPeriodOptionDto[]> {
+    await this.assertAccess(ctx, scope)
+    const provider = await this.payrollSource.getProvider(ctx.idDealerProvider)
+    const list = await closingPayPeriodsOf(this.payrollSource, provider)
+    return [...list].reverse().map((p) => ({ desde: p.desde, hasta: p.hasta }))
+  }
+
+  /** Cada reporte, su permiso, y los dos el módulo «Closing reports» de la empresa. */
+  private async assertAccess(ctx: SrsContext, scope: ClosingScope): Promise<void> {
     // Cada reporte, su permiso (tema 10 de plans/plan-reunion-juan-18-11), y los dos el módulo «Closing reports» de la
     // empresa (D17): sin el módulo, 403 aunque sea admin.
     await this.permissions.assertRolAccion(
@@ -326,10 +360,40 @@ export class MonthlyClosingService {
       scope === 'tint' ? ROL_ACCION_REPORT_WINDOW_TINT_CLOSING : ROL_ACCION_REPORT_MONTHLY_CLOSING,
     )
     await this.contratistas.assertCompanyModule(ctx, 'closingReports')
-    if (!isValidClosingMonth(query.month)) {
-      throw new BadRequestException({ message: MONTHLY_CLOSING_MONTH_ERROR, field: 'month' })
+  }
+
+  /**
+   * El mes, o las quincenas elegidas (plans/plan-monthly-closing-quincena §2.1.1): con `payPeriods`, el mes no se mira;
+   * sin `payPeriods`, el mes es obligatorio, como siempre.
+   */
+  private async resolvePeriodSelection(
+    ctx: SrsContext,
+    query: MonthlyClosingQueryDto,
+  ): Promise<{ month: string; payPeriods: null } | { month: null; payPeriods: PayrollPeriod[] }> {
+    if (query.payPeriods === undefined || query.payPeriods === null) {
+      if (!isValidClosingMonth(query.month)) {
+        throw new BadRequestException({ message: MONTHLY_CLOSING_MONTH_ERROR, field: 'month' })
+      }
+      return { month: query.month, payPeriods: null }
     }
-    const { firstDay, lastDay } = monthBounds(query.month)
+    const parsed = parsePayPeriods(query.payPeriods)
+    if (!parsed.ok) throw new BadRequestException({ message: parsed.error, field: 'payPeriods' })
+    const provider = await this.payrollSource.getProvider(ctx.idDealerProvider)
+    const chosen = resolvePayPeriods(await closingPayPeriodsOf(this.payrollSource, provider), parsed.desdes)
+    if (!chosen) throw new BadRequestException({ message: MONTHLY_CLOSING_PAY_PERIODS_ERROR, field: 'payPeriods' })
+    return { month: null, payPeriods: chosen }
+  }
+
+  /** Permiso, mes o quincenas, alcance y filtros: todo lo que valida el pedido. */
+  private async prepare(ctx: SrsContext, query: MonthlyClosingQueryDto, idDealer: string): Promise<ClosingContext> {
+    const scope: ClosingScope = query.scope ?? 'all'
+    if (!CLOSING_SCOPES.includes(scope)) throw new BadRequestException({ message: 'Invalid scope', field: 'scope' })
+    await this.assertAccess(ctx, scope)
+    const selection = await this.resolvePeriodSelection(ctx, query)
+    const payPeriods = selection.payPeriods
+    const { firstDay, lastDay } = payPeriods
+      ? { firstDay: payPeriods[0].desde, lastDay: payPeriods[payPeriods.length - 1].hasta }
+      : monthBounds(selection.month as string)
     // includeZero fijo: el Closing trae las líneas de $0 (T1 de MC, v5); WO por fecha de alta.
     const filter = buildSrsKpiFilter(ctx, {
       fechaDesde: firstDay,
@@ -341,14 +405,16 @@ export class MonthlyClosingService {
     })
     // Los vendors cuentan en Payroll como cualquier empleado (tema 4): lo que está en una expense Piecework se resta.
     const [periods, employeeIds] = await Promise.all([
-      periodsEndingInMonth(this.payrollSource, ctx.idDealerProvider, firstDay, lastDay),
+      payPeriods ? Promise.resolve(payPeriods) : periodsEndingInMonth(this.payrollSource, ctx.idDealerProvider, firstDay, lastDay),
       scope === 'tint' ? this.tintersOf(ctx.idDealerProvider) : Promise.resolve(null),
     ])
     return {
       scope,
-      month: query.month,
+      month: selection.month,
       firstDay,
       lastDay,
+      ranges: payPeriods ? payPeriods.map((p) => ({ from: p.desde, to: p.hasta })) : [{ from: firstDay, to: lastDay }],
+      payPeriods,
       filter,
       expenseFilter: {
         idDealerProvider: filter.idDealerProvider,
@@ -412,18 +478,17 @@ export class MonthlyClosingService {
       return covered < p.hasta ? covered : p.hasta
     }
 
-    const nonTint = tint
-      ? (
-          await Promise.all(
-            cc.periods.map(async (p) => {
-              const end = until(p)
-              if (!end) return []
-              const rows = await this.payrollSource.nonTintPieceworkRows(idProvider, cc.employeeIds ?? [], p.desde, end, TINT_SERVICE_FRAGMENT)
-              return rows.map((r) => ({ ...r, periodoDesde: p.desde }))
-            }),
-          )
-        ).flat()
-      : []
+    // De a una quincena (plans/plan-monthly-closing-quincena §2.1.2): con «By pay period» pueden ser hasta 24 y el pool
+    // `srs` tiene 5 conexiones. Con el mes son las mismas 2 consultas de antes, con el mismo resultado.
+    const nonTint: DeductionRow[] = []
+    if (tint) {
+      for (const p of cc.periods) {
+        const end = until(p)
+        if (!end) continue
+        const rows = await this.payrollSource.nonTintPieceworkRows(idProvider, cc.employeeIds ?? [], p.desde, end, TINT_SERVICE_FRAGMENT)
+        for (const r of rows) nonTint.push({ ...r, periodoDesde: p.desde })
+      }
+    }
 
     const desde = cc.periods.reduce((m, p) => (p.desde < m ? p.desde : m), cc.periods[0].desde)
     const hasta = cc.periods.reduce((m, p) => (p.hasta > m ? p.hasta : m), cc.periods[0].hasta)
@@ -457,14 +522,21 @@ export class MonthlyClosingService {
   private async summary(cc: ClosingContext): Promise<Omit<MonthlyClosingDto, 'scope' | 'month'>> {
     const periodDesdes = cc.periods.map((p) => p.desde)
     const tint = cc.scope === 'tint'
+    const byPayPeriod = cc.payPeriods !== null
+    // Con «By pay period», Income y Expenses se piden una vez por quincena y se suman (§2.1.2); con el mes, un solo
+    // rango: las mismas consultas de siempre.
     const [incomeByDealer, tintLines, payrollRows, expenseRows, coverage, deduction, pieceworkTint] = await Promise.all([
-      tint ? Promise.resolve(null) : this.billing.incomeByDealerForRange(cc.filter),
+      tint ? Promise.resolve(null) : this.perRange(cc, (r) => this.billing.incomeByDealerForRange(r.filter)),
       tint ? this.incomeLines(cc) : Promise.resolve(null),
       this.payroll.amountsByDealerPeriodType(cc.filter, periodDesdes, cc.showWithoutDealer, cc.employeeIds),
-      this.expenses.amountsByDealer(cc.expenseFilter),
+      // Con quincenas, sin las Piecework (van por sus WO, abajo): `type: 'regular'`, que ya existe.
+      this.perRange(cc, (r) =>
+        this.expenses.amountsByDealer(byPayPeriod ? { ...r.expenseFilter, type: 'regular' } : r.expenseFilter),
+      ),
       this.payroll.periodCoverage(cc.filter.idDealerProvider, periodDesdes),
       this.payrollDeduction(cc),
-      this.pieceworkTintExpenseLines(cc),
+      // Con quincenas, la expense Piecework va por la fecha y el dealer de sus WO (D3), en los dos cierres.
+      byPayPeriod ? this.pieceworkExpenseLinesByWorkDate(cc) : this.pieceworkTintExpenseLines(cc),
     ])
 
     type Acc = { income: number; payroll: number; expenses: number; accident: number; vehicles: number }
@@ -477,7 +549,9 @@ export class MonthlyClosingService {
       }
       return a
     }
-    if (incomeByDealer) for (const [id, r] of incomeByDealer) at(id).income += toCents(r.income)
+    if (incomeByDealer) {
+      for (const byDealer of incomeByDealer) for (const [id, r] of byDealer) at(id).income += toCents(r.income)
+    }
     if (tintLines) {
       for (const l of tintLines) {
         const a = at(l.dealerId)
@@ -492,12 +566,13 @@ export class MonthlyClosingService {
       if (dealer === 'none') withoutDealerCents += cents
       else at(Number(dealer)).payroll += cents
     }
-    for (const r of expenseRows) {
+    for (const r of expenseRows.flat()) {
       const a = at(r.dealerId)
       a.expenses += toCents(Number(r.total))
       a.accident += toCents(Number(r.accidentTotal))
     }
-    // Window Tint Closing (tema 4): de las expenses Piecework de los tinteros, la parte de servicios «tint».
+    // Window Tint Closing (tema 4): de las expenses Piecework de los tinteros, la parte de servicios «tint». Con
+    // quincenas, en los dos cierres: las expenses Piecework por sus WO (en tint, solo la parte «tint» de los tinteros).
     for (const l of pieceworkTint) at(l.dealerId).expenses += toCents(Number(l.amount))
 
     const ids = [...acc.keys()].filter((id) => {
@@ -583,9 +658,15 @@ export class MonthlyClosingService {
     // withTinter (solo tint, solo el detalle): el tintero de cada línea de WO, en la misma consulta (T2 de
     // plans/plan-wtc-by-service-tinteros). El resumen y el export no lo piden: su SQL no cambia.
     const withTinter = tint && opts.withTinter === true
-    const lines = await this.billing.incomeLinesForRange(
-      cc.filter,
-      tint ? { assignedTo: cc.employeeIds ?? [], ...(withTinter ? { withTinter: true } : {}) } : {},
+    // Una consulta por rango (con quincenas, una por quincena, §2.1.2), concatenadas: el detalle, By service y el
+    // Excel suman lo mismo que la fila. La Qty de una línea libre de Generic que cruza quincenas cuenta una vez (G1).
+    const lines = genericQtyOnceAcrossRanges(
+      await this.perRange(cc, (r) =>
+        this.billing.incomeLinesForRange(
+          r.filter,
+          tint ? { assignedTo: cc.employeeIds ?? [], ...(withTinter ? { withTinter: true } : {}) } : {},
+        ),
+      ),
     )
     return lines
       .filter((l) => !tint || isTintClosingLine(l))
@@ -665,9 +746,44 @@ export class MonthlyClosingService {
     return this.expenses.pieceworkServiceLines(cc.expenseFilter, cc.employeeIds, TINT_SERVICE_FRAGMENT)
   }
 
+  /**
+   * «By pay period» (§2.1.2, D3): las expenses Piecework por la fecha y el dealer de sus WO, una consulta por quincena,
+   * cada línea con su quincena. En Window Tint Closing, solo la parte «tint» de los tinteros (lo de
+   * `pieceworkTintExpenseLines`). Con el mes no se usa.
+   */
+  private async pieceworkExpenseLinesByWorkDate(cc: ClosingContext): Promise<PeriodExpenseLineRow[]> {
+    const tint = cc.scope === 'tint'
+    if (tint && !cc.employeeIds?.length) return []
+    const opts = tint ? { employeeIds: cc.employeeIds, serviceLike: TINT_SERVICE_FRAGMENT } : {}
+    return (
+      await this.perRange(cc, async (r) =>
+        (await this.expenses.pieceworkLinesByWorkDate(r.expenseFilter, opts)).map((l) => ({
+          ...l,
+          periodDesde: r.range.from,
+          periodHasta: r.range.to,
+        })),
+      )
+    ).flat()
+  }
+
   async expenseLines(cc: ClosingContext): Promise<ExpenseLine[]> {
-    const [regular, piecework] = await Promise.all([this.expenses.linesForRange(cc.expenseFilter), this.pieceworkTintExpenseLines(cc)])
-    const rows = [...regular, ...piecework]
+    let rows: PeriodExpenseLineRow[]
+    if (cc.payPeriods) {
+      // Con quincenas: las comunes por la fecha del ticket, en la quincena del ticket; las Piecework, por sus WO (D3).
+      const regular = (
+        await this.perRange(cc, async (r) =>
+          (await this.expenses.linesForRange({ ...r.expenseFilter, type: 'regular' })).map((l) => ({
+            ...l,
+            periodDesde: r.range.from,
+            periodHasta: r.range.to,
+          })),
+        )
+      ).flat()
+      rows = [...regular, ...(await this.pieceworkExpenseLinesByWorkDate(cc))]
+    } else {
+      const [regular, piecework] = await Promise.all([this.expenses.linesForRange(cc.expenseFilter), this.pieceworkTintExpenseLines(cc)])
+      rows = [...regular, ...piecework].map((l) => ({ ...l, periodDesde: null, periodHasta: null }))
+    }
     return rows
       .map((r) => ({
         date: r.ticketDate,
@@ -677,10 +793,37 @@ export class MonthlyClosingService {
         category: r.category,
         cents: toCents(Number(r.amount)),
         notes: r.notes,
+        periodDesde: r.periodDesde,
+        periodHasta: r.periodHasta,
       }))
       .sort((a, b) => a.dealer.localeCompare(b.dealer) || a.date.localeCompare(b.date))
   }
+
+  /**
+   * Una llamada por rango de días (`cc.ranges`), con una copia de los dos filtros con esas fechas, **de a una**: con
+   * «By pay period» pueden ser hasta 24 quincenas y el pool `srs` tiene 5 conexiones (srs.datasource.ts). Con el mes
+   * hay un solo rango, el del mes: las mismas consultas de siempre.
+   */
+  private async perRange<T>(
+    cc: ClosingContext,
+    fn: (r: { range: { from: string; to: string }; filter: SrsKpiFilter; expenseFilter: ExpenseListFilter }) => Promise<T>,
+  ): Promise<T[]> {
+    const out: T[] = []
+    for (const range of cc.ranges) {
+      out.push(
+        await fn({
+          range,
+          filter: { ...cc.filter, fechaDesde: range.from, fechaHasta: range.to },
+          expenseFilter: { ...cc.expenseFilter, from: range.from, to: range.to },
+        }),
+      )
+    }
+    return out
+  }
 }
+
+/** Una línea de Expenses con la quincena en que cuenta («By pay period»); null con el mes. */
+type PeriodExpenseLineRow = ExpenseLineRow & { periodDesde: string | null; periodHasta: string | null }
 
 /**
  * Importe canónico de cada `dealer|período` menos el piecework de servicios sin «tint» (Window Tint Closing, tema

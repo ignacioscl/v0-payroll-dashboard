@@ -16,6 +16,7 @@ import {
 import { ReportRulesNotice } from '@/components/shared/report-rules-notice'
 import { ServerXlsxExportButton } from '@/components/shared/server-xlsx-export-button'
 import { useRemovedDealersSwitch } from '@/hooks/use-removed-dealers-available'
+import { useClosingPayPeriods } from '@/hooks/use-closing-pay-periods'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { useFilters } from '@/lib/filter-context'
 import { formatUsCalendarDate } from '@/lib/format-us-datetime'
@@ -27,6 +28,7 @@ import {
   monthBounds,
   type ClosingScope,
 } from '@/lib/reports/monthly-closing-month'
+import { isValidPayPeriodSelection, payPeriodLabel } from '@/lib/reports/monthly-closing-pay-periods'
 import {
   fetchMonthlyClosing,
   monthlyClosingExportUrl,
@@ -70,7 +72,14 @@ const DEALER_PINNING = { left: ['dealer'] }
 export function MonthlyClosingReport({ scope }: { scope: ClosingScope }) {
   const { t } = useTranslation()
   const isMobile = useIsMobile()
-  const { closingMonth, selectedDealers, filtersHydrated } = useFilters()
+  const {
+    closingMonth,
+    selectedDealers,
+    filtersHydrated,
+    closingPayPeriodMode: byPayPeriod,
+    closingPayPeriods,
+    closingPayPeriodsPending,
+  } = useFilters()
   const tint = scope === 'tint'
   const [openDealer, setOpenDealer] = React.useState<{ dealerId: number; dealer: string } | null>(null)
   const [sorting, setSorting] = React.useState<SortingState>([{ id: 'dealer', desc: false }])
@@ -78,20 +87,43 @@ export function MonthlyClosingReport({ scope }: { scope: ClosingScope }) {
   const idDealer = React.useMemo(() => selectedDealers.join(','), [selectedDealers])
   const monthValid = isValidClosingMonth(closingMonth)
   const bounds = monthValid ? monthBounds(closingMonth) : null
-  const ready = filtersHydrated && selectedDealers.length > 0 && monthValid
+  // «By pay period» (plans/plan-monthly-closing-quincena §2.2): el reporte pide la selección válida de la pareja, no la
+  // lista del combo; que cada una sea una quincena de la empresa lo decide el backend.
+  const payPeriodsValid = isValidPayPeriodSelection(closingPayPeriods)
+  const selectionValid = byPayPeriod ? payPeriodsValid : monthValid
+  const ready = filtersHydrated && selectedDealers.length > 0 && selectionValid
+
+  // Las fechas de cada quincena elegida (para «Include removed dealers» y el subtítulo) salen de la lista del combo.
+  const payPeriodList = useClosingPayPeriods(scope, byPayPeriod)
+  const chosenPeriods = React.useMemo(
+    () => (payPeriodList.data ?? []).filter((p) => closingPayPeriods.includes(p.desde)).reverse(),
+    [payPeriodList.data, closingPayPeriods],
+  )
+  const ranges = React.useMemo(
+    () =>
+      byPayPeriod
+        ? chosenPeriods.length === closingPayPeriods.length
+          ? chosenPeriods.map((p) => ({ from: p.desde, to: p.hasta }))
+          : []
+        : null,
+    [byPayPeriod, chosenPeriods, closingPayPeriods.length],
+  )
 
   const removedDealers = useRemovedDealersSwitch({
     fechaDesde: bounds?.firstDay,
     fechaHasta: bounds?.lastDay,
     filterDateDone: false,
     ready,
+    ranges,
   })
   const removedIds = removedDealers.removedIds
 
   const params = React.useMemo((): MonthlyClosingQueryParams | null => {
     if (!ready) return null
-    return { month: closingMonth, idDealer, includeRemovedDealers: removedDealers.include, scope }
-  }, [ready, closingMonth, idDealer, removedDealers.include, scope])
+    return byPayPeriod
+      ? { payPeriods: closingPayPeriods, idDealer, includeRemovedDealers: removedDealers.include, scope }
+      : { month: closingMonth, idDealer, includeRemovedDealers: removedDealers.include, scope }
+  }, [ready, byPayPeriod, closingPayPeriods, closingMonth, idDealer, removedDealers.include, scope])
 
   const report = useQuery({
     queryKey: ['srs-report', 'monthly-closing', params],
@@ -99,6 +131,36 @@ export function MonthlyClosingReport({ scope }: { scope: ClosingScope }) {
     enabled: Boolean(params),
   })
   const data = report.data
+  // Con una quincena, la línea «Pay periods» va solo si no está calculada entera (el subtítulo ya dice cuál es).
+  const showPeriodsLine = Boolean(
+    data && !(data.month === null && data.periods.length === 1 && data.periods[0].status === 'complete'),
+  )
+  // Las fechas de la quincena elegida: de la lista del combo o, si no llegó, de lo que devolvió el reporte (CODE-review
+  // M2).
+  const headingPeriods =
+    chosenPeriods.length === closingPayPeriods.length ? chosenPeriods : data && data.month === null ? data.periods : []
+  const periodHeading = byPayPeriod
+    ? closingPayPeriods.length === 1
+      ? headingPeriods[0]
+        ? t('monthlyClosing.payPeriodOne', { range: payPeriodLabel(headingPeriods[0]) })
+        : null
+      : closingPayPeriods.length > 1
+        ? t('monthlyClosing.payPeriodsCount', { count: closingPayPeriods.length })
+        : null
+    : monthValid
+      ? closingMonthLabel(closingMonth)
+      : null
+  const subtitle = byPayPeriod
+    ? closingPayPeriods.length > 1
+      ? tint
+        ? t('monthlyClosing.tintSubtitlePayPeriods')
+        : t('monthlyClosing.subtitlePayPeriods')
+      : tint
+        ? t('monthlyClosing.tintSubtitlePayPeriod')
+        : t('monthlyClosing.subtitlePayPeriod')
+    : tint
+      ? t('monthlyClosing.tintSubtitle')
+      : t('monthlyClosing.subtitle')
   // Hay resumen si hay dealers o si quien mira ve «Without dealer»: esa fila sale siempre, también en $0 y aunque los
   // dealers elegidos no tengan movimientos (plan-reunion-juan-18-11, tema 5b).
   const hasSummary = Boolean(data && (data.rows.length > 0 || data.withoutDealer))
@@ -180,13 +242,15 @@ export function MonthlyClosingReport({ scope }: { scope: ClosingScope }) {
     return list
   }, [t, tint, isMobile, removedIds])
 
+  const errorText = (error: unknown) =>
+    isSrsBusyError(error) ? t('common.serverBusy') : error instanceof Error ? error.message : t('common.failedToLoad')
+  // La lista de quincenas que no llega se avisa igual que un error del reporte (CODE-review M2): sin ella no se tildan
+  // las del mes ni se puede elegir.
   const busyMessage = report.isError
-    ? isSrsBusyError(report.error)
-      ? t('common.serverBusy')
-      : report.error instanceof Error
-        ? report.error.message
-        : t('common.failedToLoad')
-    : null
+    ? errorText(report.error)
+    : byPayPeriod && payPeriodList.isError
+      ? errorText(payPeriodList.error)
+      : null
 
   /**
    * Total y Without dealer: una línea cada uno, con las columnas de la tabla como etiqueta. Without dealer muestra
@@ -237,11 +301,11 @@ export function MonthlyClosingReport({ scope }: { scope: ClosingScope }) {
         subtitle={
           <span className="flex flex-col gap-1">
             <span>
-              {monthValid ? <span className="font-medium">{closingMonthLabel(closingMonth)} · </span> : null}
-              {tint ? t('monthlyClosing.tintSubtitle') : t('monthlyClosing.subtitle')}
+              {periodHeading ? <span className="font-medium">{periodHeading} · </span> : null}
+              {subtitle}
             </span>
             {/* Los pay periods del mes, arriba y a la vista: abajo de la tabla no se veían (reunión con Juan 18/11). */}
-            {data ? (
+            {data && showPeriodsLine ? (
               <span className="font-semibold text-foreground tabular-nums" data-testid="monthly-closing-pay-periods">
                 {periodsLine(data.periods, t)}
               </span>
@@ -255,6 +319,12 @@ export function MonthlyClosingReport({ scope }: { scope: ClosingScope }) {
 
       {!filtersHydrated || selectedDealers.length === 0 ? (
         <p className="text-sm text-muted-foreground">{t('dealer.selectInHeaderToLoad')}</p>
+      ) : byPayPeriod ? (
+        !payPeriodsValid && closingPayPeriodsPending === null ? (
+          <p role="alert" className="text-sm font-medium text-destructive">
+            {t('monthlyClosing.payPeriodsError')}
+          </p>
+        ) : null
       ) : !monthValid ? (
         <p role="alert" className="text-sm font-medium text-destructive">
           {t('monthlyClosing.monthError')}
@@ -271,7 +341,7 @@ export function MonthlyClosingReport({ scope }: { scope: ClosingScope }) {
         </div>
       ) : null}
 
-      {busyMessage && !report.isLoading ? (
+      {busyMessage && (!report.isLoading || payPeriodList.isError) ? (
         <div className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
           {busyMessage}
         </div>
@@ -325,7 +395,13 @@ export function MonthlyClosingReport({ scope }: { scope: ClosingScope }) {
           emptyState={
             data ? (
               <p className="py-8 text-center text-sm text-muted-foreground">
-                {tint ? t('monthlyClosing.tintEmpty') : t('monthlyClosing.empty')}
+                {data.month === null
+                  ? tint
+                    ? t('monthlyClosing.tintEmptyPayPeriods')
+                    : t('monthlyClosing.emptyPayPeriods')
+                  : tint
+                    ? t('monthlyClosing.tintEmpty')
+                    : t('monthlyClosing.empty')}
               </p>
             ) : undefined
           }
@@ -333,7 +409,12 @@ export function MonthlyClosingReport({ scope }: { scope: ClosingScope }) {
       </div>
 
       {params ? (
-        <MonthlyClosingDealerDialog dealer={openDealer} onClose={() => setOpenDealer(null)} params={params} />
+        <MonthlyClosingDealerDialog
+          dealer={openDealer}
+          onClose={() => setOpenDealer(null)}
+          params={params}
+          knownPayPeriods={data && data.month === null ? data.periods : undefined}
+        />
       ) : null}
     </div>
   )
