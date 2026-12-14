@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from 'fs'
 import { join } from 'path'
 import { TINT_CLOSING_COLUMN_NOTES_IN_ORDER } from './tint-closing-column-notes'
+import { MONTHLY_CLOSING_PAY_PERIOD_RULE } from './monthly-closing-pay-period-rule'
 
 /**
  * P9 of plans/plan-reporte-tint: the cartel of the screen (frontend en.ts `reportRules.tintClosing.itemN`)
@@ -27,6 +28,9 @@ function cartelItems(): string[] {
 
 ;(frontPresent ? describe : describe.skip)('Window Tint Closing: cartel = notes of the Excel', () => {
   it('has one cartel item per column, with the same text', () => {
-    expect(cartelItems()).toEqual([...TINT_CLOSING_COLUMN_NOTES_IN_ORDER])
+    const items = cartelItems()
+    expect(items.slice(0, TINT_CLOSING_COLUMN_NOTES_IN_ORDER.length)).toEqual([...TINT_CLOSING_COLUMN_NOTES_IN_ORDER])
+    // plans/plan-monthly-closing-quincena §2.1.5: the last item is the «By pay period» rule (= Report Info).
+    expect(items.slice(TINT_CLOSING_COLUMN_NOTES_IN_ORDER.length)).toEqual([MONTHLY_CLOSING_PAY_PERIOD_RULE])
   })
 })

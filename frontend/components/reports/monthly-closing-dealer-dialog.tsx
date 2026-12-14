@@ -28,6 +28,8 @@ import { formatUsCalendarDate } from '@/lib/format-us-datetime'
 import { useTranslation } from '@/lib/i18n/locale-context'
 import { fmtMoney } from '@/lib/kpi-money'
 import { closingMonthLabel } from '@/lib/reports/monthly-closing-month'
+import { payPeriodLabel } from '@/lib/reports/monthly-closing-pay-periods'
+import { useClosingPayPeriods } from '@/hooks/use-closing-pay-periods'
 import {
   fetchMonthlyClosingDealer,
   type ClosingExpenseLine,
@@ -62,6 +64,8 @@ export type MonthlyClosingDealerDialogProps = {
   dealer: { dealerId: number; dealer: string } | null
   onClose: () => void
   params: MonthlyClosingQueryParams
+  /** «By pay period»: las quincenas que devolvió el reporte, por si la lista del combo no llegó (CODE-review M2). */
+  knownPayPeriods?: { desde: string; hasta: string }[]
 }
 
 /**
@@ -139,7 +143,7 @@ function rowsOfTinter(rows: readonly ClosingServiceRow[], idUsuario: number): Cl
  * service son las filas del dealer de la hoja del Excel; en el tint, solo servicios con «tint» (reunión con Juan 18/11,
  * tema 6) y cada servicio se abre en sus tinteros, con el combo para ver uno solo (plans/plan-wtc-by-service-tinteros).
  */
-export function MonthlyClosingDealerDialog({ dealer, onClose, params }: MonthlyClosingDealerDialogProps) {
+export function MonthlyClosingDealerDialog({ dealer, onClose, params, knownPayPeriods }: MonthlyClosingDealerDialogProps) {
   const { t } = useTranslation()
   const withoutDealer = dealer?.dealerId === 0
   const [tab, setTab] = React.useState<Tab>('income')
@@ -164,6 +168,17 @@ export function MonthlyClosingDealerDialog({ dealer, onClose, params }: MonthlyC
     enabled: dealer != null,
   })
   const tint = params.scope === 'tint'
+  // «By pay period» (plans/plan-monthly-closing-quincena): el título dice la quincena o «N pay periods», y Expenses
+  // suma la columna «Pay period» (en qué quincena cuenta cada línea).
+  const byPayPeriod = Boolean(params.payPeriods)
+  const payPeriodList = useClosingPayPeriods(params.scope, byPayPeriod)
+  const periodTitle = React.useMemo(() => {
+    if (!params.payPeriods) return closingMonthLabel(params.month ?? '')
+    if (params.payPeriods.length > 1) return t('monthlyClosing.payPeriodsCount', { count: params.payPeriods.length })
+    const first = params.payPeriods[0]
+    const one = (payPeriodList.data ?? knownPayPeriods)?.find((p) => p.desde === first)
+    return one ? payPeriodLabel(one) : ''
+  }, [params.payPeriods, params.month, payPeriodList.data, knownPayPeriods, t])
 
   const incomeColumns = React.useMemo<ColumnDef<ClosingIncomeLine>[]>(
     () => [
@@ -265,13 +280,31 @@ export function MonthlyClosingDealerDialog({ dealer, onClose, params }: MonthlyC
 
   const expenseColumns = React.useMemo<ColumnDef<ClosingExpenseLine>[]>(
     () => [
+      ...(byPayPeriod
+        ? [
+            {
+              id: 'period',
+              accessorFn: (r) => r.periodDesde ?? '',
+              size: 190,
+              enableHiding: false,
+              header: ({ column }) => <DataTableColumnHeader column={column} title={t('monthlyClosing.colPayPeriod')} />,
+              cell: ({ row }) =>
+                row.original.periodDesde && row.original.periodHasta ? (
+                  <span className="tabular-nums">
+                    {payPeriodLabel({ desde: row.original.periodDesde, hasta: row.original.periodHasta })}
+                  </span>
+                ) : null,
+              meta: { label: t('monthlyClosing.colPayPeriod') } satisfies DataTableColumnMeta<ClosingExpenseLine>,
+            } as ColumnDef<ClosingExpenseLine>,
+          ]
+        : []),
       dateColumn<ClosingExpenseLine>('date', t('monthlyClosing.colDate')),
       textColumn<ClosingExpenseLine>('vendor', t('monthlyClosing.colVendor'), 200),
       textColumn<ClosingExpenseLine>('category', t('monthlyClosing.colCategory'), 160),
       moneyColumn<ClosingExpenseLine>('amount', t('monthlyClosing.colAmount')),
       textColumn<ClosingExpenseLine>('notes', t('monthlyClosing.colNotes'), 240),
     ],
-    [t],
+    [t, byPayPeriod],
   )
 
   const data = detail.data
@@ -282,7 +315,9 @@ export function MonthlyClosingDealerDialog({ dealer, onClose, params }: MonthlyC
     </div>
   )
   const empty = (key: 'emptyIncome' | 'emptyByService' | 'emptyPayroll' | 'emptyExpenses') => (
-    <p className="py-8 text-center text-sm text-muted-foreground">{t(`monthlyClosing.${key}`)}</p>
+    <p className="py-8 text-center text-sm text-muted-foreground">
+      {t(byPayPeriod ? `monthlyClosing.${key}PayPeriods` : `monthlyClosing.${key}`)}
+    </p>
   )
   const allServices = React.useMemo(() => data?.byService ?? [], [data])
   const tinters = React.useMemo(() => (tint ? tinterOptions(allServices) : []), [tint, allServices])
@@ -309,7 +344,7 @@ export function MonthlyClosingDealerDialog({ dealer, onClose, params }: MonthlyC
       <DialogContent className="flex max-h-[90dvh] flex-col gap-4 overflow-y-auto sm:max-w-[min(96vw,64rem)]">
         <DialogHeader className="pr-8">
           <DialogTitle className="break-words">
-            {dealer ? `${withoutDealer ? t('monthlyClosing.withoutDealer') : dealer.dealer} — ${closingMonthLabel(params.month)}` : ''}
+            {dealer ? `${withoutDealer ? t('monthlyClosing.withoutDealer') : dealer.dealer} — ${periodTitle}` : ''}
           </DialogTitle>
           <DialogDescription>{tint ? t('monthlyClosing.tintTitle') : t('monthlyClosing.title')}</DialogDescription>
         </DialogHeader>

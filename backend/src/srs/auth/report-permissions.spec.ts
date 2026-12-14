@@ -135,4 +135,27 @@ describe('Monthly Closing y Window Tint Closing: su permiso y el módulo «Closi
     await expect(m.service.getSummary(ctx, badMonth)).rejects.toBeInstanceOf(BadRequestException)
     expect(m.calls).toEqual([])
   })
+
+  // plans/plan-monthly-closing-quincena T4 (j): la lista de quincenas pide el permiso de su alcance antes de leer nada.
+  it.each([
+    ['all', ROL_ACCION_REPORT_MONTHLY_CLOSING],
+    ['tint', ROL_ACCION_REPORT_WINDOW_TINT_CLOSING],
+  ])('la lista de quincenas con scope %s pide %i antes de leer', async (scope, id) => {
+    const m = build({ permission: false, module: true })
+    await expect(m.service.getPayPeriods(ctx, scope as 'all' | 'tint')).rejects.toBeInstanceOf(ForbiddenException)
+    expect(m.permissions.assertRolAccion).toHaveBeenCalledWith(ctx, id)
+    expect(m.calls).toEqual([])
+  })
+
+  it('la lista de quincenas sin el módulo de la empresa: 403 sin leer', async () => {
+    const m = build({ permission: true, module: false })
+    await expect(m.service.getPayPeriods(ctx, 'tint')).rejects.toBeInstanceOf(ForbiddenException)
+    expect(m.calls).toEqual([])
+  })
+
+  it('con quincenas mal escritas, 400 sin leer (después del permiso)', async () => {
+    const m = build({ permission: true, module: true })
+    await expect(m.service.getSummary(ctx, { payPeriods: '2026-13-01' } as never)).rejects.toBeInstanceOf(BadRequestException)
+    expect(m.calls).toEqual([])
+  })
 })

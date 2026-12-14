@@ -563,6 +563,66 @@ export class ExpenseReportRepository {
     }))
   }
 
+  /**
+   * Monthly Closing y Window Tint Closing con «By pay period» (plans/plan-monthly-closing-quincena §2.1.2, D3): las
+   * expenses Piecework activas de la empresa por la fecha y el dealer de sus WO (`pw.work_date` en [filter.from,
+   * filter.to], `pw.id_dealer` en los dealers del filtro), no por la fecha del ticket: así cuentan en la quincena donde
+   * su piecework sale de Payroll (`pieceworkInExpenses`). Una línea por expense y dealer, con la forma de
+   * `linesForRange`; el monto es la suma de sus WO, que es lo que el alta pone en la expense
+   * (features/srs-expense/rules/expense-piecework.ts). `employeeIds` y `serviceLike`: lo de `pieceworkServiceLines`
+   * (los tinteros y los servicios con «tint», Window Tint Closing). Solo lectura.
+   */
+  async pieceworkLinesByWorkDate(
+    filter: ExpenseListFilter,
+    opts: { employeeIds?: readonly number[] | null; serviceLike?: string } = {},
+  ): Promise<ExpenseLineRow[]> {
+    if (opts.employeeIds && !opts.employeeIds.length) return []
+    const dealers = buildDealerRestrictionClause(
+      filter.idUsuario,
+      filter.dealerIds,
+      filter.skipDealerRestriction,
+      removedDealersProvider(filter),
+    )
+    const emp = opts.employeeIds ? ` AND pw.id_employee IN (${opts.employeeIds.map(() => '?').join(',')})` : ''
+    const svc = opts.serviceLike ? ` AND LOWER(IFNULL(s.nombre, '')) LIKE ?` : ''
+    const rows: { id: unknown; ticketDate: unknown; dealerId: unknown; dealer: unknown; vendor: unknown; category: unknown; amount: unknown; notes: unknown }[] =
+      await this.db.query(
+        `SELECT e.id, DATE_FORMAT(e.ticket_date, '%Y-%m-%d') AS ticketDate, c.id AS dealerId,
+                GET_DEALER_NAME_BY_PROVIDER(?, c.id) AS dealer, gco.name AS vendor, gca.name AS category,
+                SUM(pw.amount) AS amount, e.notes
+           FROM EXP_EXPENSE_PIECEWORK_WO pw
+           JOIN EXP_EXPENSE e ON e.id = pw.id_expense AND e.estado = 1 AND e.id_detailer = ?
+           JOIN CONTRATISTA c ON c.id = pw.id_dealer
+           LEFT JOIN GENERIC_DATA gco ON gco.id = e.id_company AND gco.id_dealer_provider = ?
+           LEFT JOIN GENERIC_DATA gca ON gca.id = e.id_category AND gca.id_dealer_provider = ?
+           LEFT JOIN INVOICE_SERVICE s ON s.id = pw.id_invoice_service
+          WHERE pw.deleted_at IS NULL AND pw.work_date BETWEEN ? AND ?${dealers.and}${emp}${svc}
+          GROUP BY e.id, c.id
+          ORDER BY dealer, e.ticket_date, e.id`,
+        [
+          filter.idDealerProvider,
+          filter.idDealerProvider,
+          filter.idDealerProvider,
+          filter.idDealerProvider,
+          filter.from,
+          filter.to,
+          ...dealers.params,
+          ...(opts.employeeIds ?? []),
+          ...(opts.serviceLike ? [`%${opts.serviceLike.toLowerCase()}%`] : []),
+        ],
+      )
+    return rows.map((r) => ({
+      id: Number(r.id),
+      ticketDate: String(r.ticketDate),
+      dealerId: Number(r.dealerId),
+      dealer: String(r.dealer ?? ''),
+      vendor: String(r.vendor ?? ''),
+      category: String(r.category ?? ''),
+      amount: money(r.amount),
+      notes: String(r.notes ?? ''),
+    }))
+  }
+
   /** Monthly Closing T3: las líneas de un dealer en el rango. */
   async linesForDealer(filter: ExpenseListFilter, dealerId: number): Promise<ExpenseLineRow[]> {
     return this.linesForRange({ ...filter, dealerIds: [dealerId] })

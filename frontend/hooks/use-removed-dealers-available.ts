@@ -18,13 +18,31 @@ export function useRemovedDealersAvailable(
   fechaHasta: string | undefined,
   filterDateDone: boolean,
   enabled: boolean,
+  ranges?: readonly { from: string; to: string }[] | null,
 ) {
+  // Con quincenas la clave es siempre la de rangos, también sin rangos todavía: nunca se lee la respuesta del mes
+  // (CODE-review M1).
   return useQuery({
-    queryKey: ['srs-kpi', 'removed-dealers-available', fechaDesde ?? '', fechaHasta ?? '', filterDateDone],
-    queryFn: () => fetchRemovedDealersAvailable({ fechaDesde, fechaHasta, filterDateDone }),
-    enabled,
-    // While a new range loads the switch keeps its state; it goes off only when the answer is no.
-    placeholderData: keepPreviousData,
+    queryKey: ranges
+      ? ['srs-kpi', 'removed-dealers-available', 'ranges', ranges.map((r) => `${r.from}|${r.to}`).join(','), filterDateDone]
+      : ['srs-kpi', 'removed-dealers-available', fechaDesde ?? '', fechaHasta ?? '', filterDateDone],
+    queryFn: async () => {
+      if (!ranges) return fetchRemovedDealersAvailable({ fechaDesde, fechaHasta, filterDateDone })
+      // «By pay period» (plans/plan-monthly-closing-quincena §2.2): una pregunta por quincena, de a una, y corta en la
+      // primera que dice que sí. Así los días entre dos quincenas salteadas no cuentan. `dealers` es la misma lista
+      // en todas (los borrados de la empresa).
+      let last: Awaited<ReturnType<typeof fetchRemovedDealersAvailable>> = { available: false, dealers: [] }
+      for (const r of ranges) {
+        last = await fetchRemovedDealersAvailable({ fechaDesde: r.from, fechaHasta: r.to, filterDateDone })
+        if (last.available) return last
+      }
+      return last
+    },
+    enabled: enabled && (!ranges || ranges.length > 0),
+    // While a new range loads the switch keeps its state; it goes off only when the answer is no. Only within the same
+    // mode: the month's answer is never a placeholder for the pay periods, nor the other way round (CODE-review M1).
+    placeholderData: (previous, previousQuery) =>
+      previousQuery && (previousQuery.queryKey[2] === 'ranges') === Boolean(ranges) ? keepPreviousData(previous) : undefined,
   })
 }
 
@@ -52,11 +70,14 @@ export function useRemovedDealersSwitch({
   fechaHasta,
   filterDateDone,
   ready,
+  ranges,
 }: {
   fechaDesde?: string
   fechaHasta?: string
   filterDateDone: boolean
   ready: boolean
+  /** «By pay period»: un rango por quincena elegida (en lugar de `fechaDesde`/`fechaHasta`); sin quincenas no pregunta. */
+  ranges?: readonly { from: string; to: string }[] | null
 }): RemovedDealersSwitchState {
   const { user } = useSrsMe()
   const { dealers } = useSrsDealers()
@@ -69,7 +90,7 @@ export function useRemovedDealersSwitch({
   )
   const canUse = ready && Boolean(user?.isSystemAdmin) && allDealers
 
-  const query = useRemovedDealersAvailable(fechaDesde, fechaHasta, filterDateDone, canUse)
+  const query = useRemovedDealersAvailable(fechaDesde, fechaHasta, filterDateDone, canUse, ranges)
   const visible = canUse && query.data?.available === true
   const answeredNo = query.isSuccess && !query.isPlaceholderData && query.data?.available !== true
 

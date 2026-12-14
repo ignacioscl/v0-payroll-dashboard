@@ -16,10 +16,11 @@ const ITEM_COUNT: Record<ReportRulesScreen, number> = {
   invoices: 2,
   // item5 = Qty and Vehicles of the services (D4 of plans/plan-income-by-dealer-por-servicio).
   incomeByDealer: 5,
-  // item4 = By service of each dealer (D7b of plans/plan-wtc-by-service-tinteros).
-  monthlyClosing: 4,
-  // One line per column of Window Tint Closing (D5 of plans/plan-reporte-tint).
-  tintClosing: 7,
+  // item4 = By service of each dealer (D7b of plans/plan-wtc-by-service-tinteros); item5 = «By pay period»
+  // (plans/plan-monthly-closing-quincena).
+  monthlyClosing: 5,
+  // One line per column of Window Tint Closing (D5 of plans/plan-reporte-tint); item8 = «By pay period».
+  tintClosing: 8,
   // Lines 1–7 (27/10) and 8, the snapshot (P5, 28/10) of plans/plan-reporte-javier §2.
   openInvoices: 8,
   // The comparison of a snapshot with today (P5).

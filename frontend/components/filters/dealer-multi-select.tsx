@@ -86,6 +86,16 @@ interface DealerMultiSelectProps {
    * combo de selección única (`SearchableCombobox`).
    */
   single?: boolean
+  /** Sin la fila «All …» de tildar todas (quincenas de «By pay period»). */
+  hideSelectAll?: boolean
+  /** Texto del botón mientras carga (default: el de los dealers). */
+  loadingLabel?: string
+  /**
+   * Tope de tildadas: con ese número, las demás filas quedan deshabilitadas y se ve `maxSelectedHint` debajo del
+   * buscador (quincenas de «By pay period», plans/plan-monthly-closing-quincena D2).
+   */
+  maxSelected?: number
+  maxSelectedHint?: string
 }
 
 export function DealerMultiSelect({
@@ -104,6 +114,10 @@ export function DealerMultiSelect({
   searchPlaceholder,
   manySelectedLabel,
   single = false,
+  hideSelectAll = false,
+  loadingLabel,
+  maxSelected,
+  maxSelectedHint,
 }: DealerMultiSelectProps) {
   const { t } = useTranslation()
   const resolvedPlaceholder = placeholder ?? t('dealer.labelPlural')
@@ -193,6 +207,7 @@ export function DealerMultiSelect({
   }
 
   const popoverSelection = commitOnClose && open ? draftValue : value
+  const atMax = !single && maxSelected !== undefined && popoverSelection.length >= maxSelected
 
   const allVisibleSelected =
     filteredIds.length > 0 && filteredIds.every((id) => popoverSelection.includes(id))
@@ -236,7 +251,7 @@ export function DealerMultiSelect({
           )}
         >
           <span className="truncate text-foreground">
-            {showLoading ? t('dealer.loading') : label}
+            {showLoading ? (loadingLabel ?? t('dealer.loading')) : label}
           </span>
           {showLoading ? (
             <Loader2 className="ml-2 h-4 w-4 shrink-0 animate-spin opacity-50" />
@@ -253,8 +268,13 @@ export function DealerMultiSelect({
             value={search}
             onValueChange={setSearch}
           />
+          {atMax && maxSelectedHint ? (
+            <p className="border-b border-border px-2 py-1.5 text-xs text-muted-foreground" role="status">
+              {maxSelectedHint}
+            </p>
+          ) : null}
           {/* Sticky outside cmdk filter so it never disappears while searching. */}
-          {single ? null : (
+          {single || hideSelectAll ? null : (
           <button
             type="button"
             disabled={filteredIds.length === 0}
@@ -275,12 +295,19 @@ export function DealerMultiSelect({
             <CommandGroup>
               {filteredDealers.map((dealer) => {
                 const checked = popoverSelection.includes(dealer.id)
+                // Con el tope lleno, las que no están tildadas no se pueden tildar (sí destildar las tildadas).
+                const blocked = atMax && !checked
                 return (
                   <CommandItem
                     key={dealer.id}
                     value={dealer.label}
+                    disabled={blocked}
                     onSelect={single ? () => pickOne(dealer.id) : () => {}}
-                    onMouseDown={handleRowMouseDown(() => (single ? pickOne(dealer.id) : toggleDealer(dealer.id)))}
+                    onMouseDown={handleRowMouseDown(() => {
+                      if (blocked) return
+                      if (single) pickOne(dealer.id)
+                      else toggleDealer(dealer.id)
+                    })}
                     className="cursor-pointer data-[selected=true]:text-foreground"
                   >
                     {single ? null : <RowCheckbox checked={checked} />}

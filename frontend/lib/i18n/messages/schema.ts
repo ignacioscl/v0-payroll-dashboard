@@ -1679,6 +1679,26 @@ export interface Messages {
     monthPlaceholder: string
     monthNoResults: string
     monthError: string
+    byPayPeriod: string
+    payPeriodsSection: string
+    payPeriodsPlaceholder: string
+    payPeriodsSearch: string
+    payPeriodsCount: string
+    payPeriodsNoResults: string
+    payPeriodsLoading: string
+    payPeriodsMax: string
+    payPeriodsError: string
+    payPeriodOne: string
+    subtitlePayPeriod: string
+    subtitlePayPeriods: string
+    tintSubtitlePayPeriod: string
+    tintSubtitlePayPeriods: string
+    emptyPayPeriods: string
+    tintEmptyPayPeriods: string
+    emptyIncomePayPeriods: string
+    emptyByServicePayPeriods: string
+    emptyPayrollPayPeriods: string
+    emptyExpensesPayPeriods: string
     colIncome: string
     colPayroll: string
     colExpenses: string
@@ -2015,6 +2035,7 @@ export interface Messages {
       item2: string
       item3: string
       item4: string
+      item5: string
     }
     tintClosing: {
       title: string
@@ -2025,6 +2046,7 @@ export interface Messages {
       item5: string
       item6: string
       item7: string
+      item8: string
     }
     openInvoices: {
       title: string

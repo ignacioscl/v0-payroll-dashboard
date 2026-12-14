@@ -1727,6 +1727,27 @@ export const en: Messages = {
     monthPlaceholder: 'Select month',
     monthNoResults: 'No months found.',
     monthError: 'Choose a valid month.',
+    // «By pay period» (plans/plan-monthly-closing-quincena §1.5, D1: approved word by word on 12/13/2026).
+    byPayPeriod: 'By pay period',
+    payPeriodsSection: 'Pay periods',
+    payPeriodsPlaceholder: 'Select pay periods',
+    payPeriodsSearch: 'Search pay periods',
+    payPeriodsCount: '{count} pay periods',
+    payPeriodsNoResults: 'No pay periods found.',
+    payPeriodsLoading: 'Loading pay periods…',
+    payPeriodsMax: 'Up to {count} pay periods.',
+    payPeriodsError: 'Choose at least one pay period.',
+    payPeriodOne: 'Pay period {range}',
+    subtitlePayPeriod: 'Income, payroll and expenses by dealer for the pay period.',
+    subtitlePayPeriods: 'Income, payroll and expenses by dealer for the pay periods.',
+    tintSubtitlePayPeriod: "Window tint income, tinters' payroll and film expenses by dealer for the pay period.",
+    tintSubtitlePayPeriods: "Window tint income, tinters' payroll and film expenses by dealer for the pay periods.",
+    emptyPayPeriods: 'No data for these pay periods.',
+    tintEmptyPayPeriods: 'No window tint data for these pay periods.',
+    emptyIncomePayPeriods: 'No income in these pay periods.',
+    emptyByServicePayPeriods: 'No services in these pay periods.',
+    emptyPayrollPayPeriods: 'No payroll in these pay periods.',
+    emptyExpensesPayPeriods: 'No expenses in these pay periods.',
     colIncome: 'Income',
     colPayroll: 'Payroll',
     colExpenses: 'Expenses',
@@ -2099,6 +2120,10 @@ export const en: Messages = {
       // Excel; D7b of plans/plan-wtc-by-service-tinteros); monthly-closing-by-service-rule.spec.ts compares them.
       item4:
         "By service (in each dealer's detail): one row per service of the work orders, with its vehicles (the sum of their Qty, services at $0 included), and one row per line description of the Generic invoices, without vehicles. TTK invoices and the punches in Generic invoices go in one row each, without vehicles. The total is the dealer's Income.",
+      // PAIR of backend/src/srs/monthly-closing/monthly-closing-pay-period-rule.ts (Report Info «By pay period» of the
+      // Excel; plans/plan-monthly-closing-quincena); monthly-closing-pay-period-rule.spec.ts compares them.
+      item5:
+        'With «By pay period», the chosen pay periods replace the month: Income and Expenses count the days of each pay period, Payroll counts those pay periods, and the report adds them up. A Piecework expense counts in the pay period of its work orders.',
     },
     // PAIR of backend/src/srs/monthly-closing/tint-closing-column-notes.ts: the same text is the note on each
     // column header of the Excel (D5 of plans/plan-reporte-tint); its spec compares them.
@@ -2115,6 +2140,10 @@ export const en: Messages = {
         "Expenses: the dealer's expenses in the «Window Tint Film» category, dated in the month, approved or not, and the part of the services with «tint» in their name of the tinters' Piecework expenses. Deleted expenses do not count.",
       item6: 'Profit/Loss: Income − Payroll − Expenses.',
       item7: '%: Profit/Loss divided by Income. Shows «—» when Income is $0.',
+      // PAIR of backend/src/srs/monthly-closing/monthly-closing-pay-period-rule.ts (Report Info «By pay period» of the
+      // Excel; plans/plan-monthly-closing-quincena); monthly-closing-pay-period-rule.spec.ts compares them.
+      item8:
+        'With «By pay period», the chosen pay periods replace the month: Income and Expenses count the days of each pay period, Payroll counts those pay periods, and the report adds them up. A Piecework expense counts in the pay period of its work orders.',
     },
     // PAIR of backend/src/srs/billing/open-invoices-export-labels.ts (Report Info of the Excel): approved word by word
     // (plans/plan-reporte-javier §2 and P5); open-invoices-labels.spec.ts compares them.

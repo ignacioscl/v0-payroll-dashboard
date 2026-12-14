@@ -265,3 +265,40 @@ export function groupClosingByService<L extends ByServiceLine & { kind: ClosingL
   }
   return out
 }
+
+/**
+ * «By pay period» con varias quincenas (plans/plan-monthly-closing-quincena, CODE-review G1): una línea libre de una
+ * Generic que cruza dos quincenas sale una vez por quincena, con su importe prorrateado a cada una pero con su Qty
+ * entera en las dos. Para que Vehicles, By service y el Excel no la cuenten dos veces, la Qty queda solo en la primera
+ * quincena donde aparece; el importe de cada una no cambia. Las demás líneas (WO por fecha de alta) no se repiten. La
+ * identidad es la línea (dealer, invoice, fechas, descripción) y su orden entre las iguales de la misma quincena.
+ */
+export function genericQtyOnceAcrossRanges<
+  L extends { kind: ClosingLineKind; dealerId: number; nro: string; dateFrom: string; dateTo: string; service: string; qty: number },
+>(perRange: readonly (readonly L[])[]): L[] {
+  if (perRange.length < 2) return perRange.flat()
+  const seen = new Set<string>()
+  const out: L[] = []
+  for (const lines of perRange) {
+    const nth = new Map<string, number>()
+    const firstHere: string[] = []
+    for (const l of lines) {
+      if (l.kind !== 'genericFree') {
+        out.push(l)
+        continue
+      }
+      const base = `${l.dealerId}|${l.nro}|${l.dateFrom}|${l.dateTo}|${l.service}`
+      const i = nth.get(base) ?? 0
+      nth.set(base, i + 1)
+      const key = `${base}|${i}`
+      if (seen.has(key)) {
+        out.push({ ...l, qty: 0 })
+      } else {
+        firstHere.push(key)
+        out.push(l)
+      }
+    }
+    for (const k of firstHere) seen.add(k)
+  }
+  return out
+}

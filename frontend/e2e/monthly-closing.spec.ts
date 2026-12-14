@@ -73,7 +73,7 @@ async function openTab(dialog: Locator, name: string) {
   // Cargado: con líneas trae «Total $…» (no alcanza la palabra sola: la tabla vacía mientras carga ya la tiene en los
   // encabezados); sin líneas, «No … in this month.».
   await expect(dialog.locator('[role="tabpanel"][data-state="active"]')).toContainText(
-    /Total\s*-?\$[\d,]+\.\d{2}|No \w+ in this month/,
+    /Total\s*-?\$[\d,]+\.\d{2}|No \w+ in (this month|these pay periods)/,
   )
 }
 
@@ -160,7 +160,8 @@ test.describe.serial('Monthly Closing — full path', () => {
     await mobileTableRules(page, isMobile)
 
     await main.getByRole('button', { name: 'What each column counts' }).click()
-    await expect(page.locator('[data-radix-popper-content-wrapper] li')).toHaveCount(7)
+    // 7 columnas y la línea de «By pay period» (plans/plan-monthly-closing-quincena).
+    await expect(page.locator('[data-radix-popper-content-wrapper] li')).toHaveCount(8)
     await expect(page.getByText(/^Income: only the services with «tint» in their name/)).toBeVisible()
     await expect(page.getByText(/without the piecework of services that do not have «tint» in their name/)).toBeVisible()
     await page.keyboard.press('Escape')
@@ -340,7 +341,8 @@ test.describe.serial('Monthly Closing — full path', () => {
     const main = page.locator('main')
 
     await main.getByRole('button', { name: 'What each number counts' }).click()
-    await expect(page.locator('[data-radix-popper-content-wrapper] li')).toHaveCount(4)
+    // 4 y la línea de «By pay period» (plans/plan-monthly-closing-quincena).
+    await expect(page.locator('[data-radix-popper-content-wrapper] li')).toHaveCount(5)
     await expect(page.getByText(/^By service \(in each dealer's detail\): one row per service of the work orders/)).toBeVisible()
     await page.keyboard.press('Escape')
 
@@ -376,5 +378,94 @@ test.describe.serial('Monthly Closing — full path', () => {
     const wb = new ExcelJS.Workbook()
     await wb.xlsx.readFile(await file.path())
     expect(wb.worksheets.map((w) => w.name)).toEqual(['Report Info', 'Summary', 'By service', 'Income', 'Payroll', 'Expenses'])
+  })
+
+  /**
+   * plans/plan-monthly-closing-quincena T4: noviembre → «By pay period» prendido tilda las dos quincenas que terminan en
+   * noviembre y Payroll da igual que el mes → se cambian por dos que cruzan de mes (10/16–10/30 y 10/31–11/15) → el
+   * subtítulo y la línea «Pay periods» → el detalle con «2 pay periods» y la columna «Pay period» en Expenses → Export
+   * con las fechas en el nombre → el cartel con la línea nueva → Window Tint Closing sigue con las mismas → apagar
+   * vuelve a noviembre. En celular, el switch y el combo en la hoja de filtros, sin scroll de costado.
+   */
+  test('By pay period: switch, pay periods across months, detail, Excel and back to the month', async ({ page, isMobile }) => {
+    await openReport(page, 'Monthly Closing')
+    await pickDealersAndMonth(page, 'November 2026')
+    await waitForClosingData(page)
+    const main = page.locator('main')
+    const monthPayroll = /Payroll:\s*(-?\$[\d,]+\.\d{2})/.exec(await main.getByText(/^Total$/).locator('..').innerText())?.[1]
+
+    /** El header (compu) o la hoja de filtros (celular), abierta. */
+    const filters = async () => {
+      if (isMobile) {
+        // Por el proyecto, no por lo que se ve: recién navegado, el menú lateral puede estar cerrándose.
+        const openFilters = page.getByRole('button', { name: 'Open filters' })
+        await expect(openFilters).toBeVisible()
+        await openFilters.click()
+        const sheet = page.getByRole('dialog')
+        await noHorizontalScroll(page)
+        return { scope: sheet, done: () => sheet.getByRole('button', { name: 'Apply' }).click() }
+      }
+      return { scope: page.locator('header'), done: async () => undefined }
+    }
+
+    let f = await filters()
+    await f.scope.getByRole('switch', { name: 'By pay period' }).click()
+    if (isMobile) await expect(f.scope.getByText('Pay periods', { exact: true })).toBeVisible()
+    const combo = f.scope.getByRole('combobox').filter({ hasText: /pay period|\d\d\/\d\d\/\d{4}/ })
+    await expect(combo).toHaveText(/2 pay periods/)
+    await f.done()
+
+    await expect(main.getByText(/^2 pay periods ·/)).toBeVisible()
+    await expect(main.getByText('Pay periods: 10/31/2026 – 11/15/2026, 11/16/2026 – 11/30/2026')).toBeVisible({ timeout: 90_000 })
+    const totalLine = main.getByText(/^Total$/).locator('..')
+    await expect(totalLine).toContainText(`Payroll: ${monthPayroll}`, { timeout: 90_000 })
+
+    // Dos que cruzan de mes.
+    f = await filters()
+    await f.scope.getByRole('combobox').filter({ hasText: /2 pay periods/ }).click()
+    await page.getByRole('option', { name: '11/16/2026 – 11/30/2026' }).click()
+    await page.getByRole('option', { name: '10/16/2026 – 10/30/2026' }).click()
+    await page.keyboard.press('Escape')
+    await f.done()
+    await expect(main.getByText('Pay periods: 10/16/2026 – 10/30/2026, 10/31/2026 – 11/15/2026')).toBeVisible({ timeout: 90_000 })
+    await expect(main.locator('tbody tr').first()).toBeVisible()
+    await mobileTableRules(page, isMobile)
+
+    const row = main.locator('tbody tr').filter({ hasText: 'AutoNation Lexus of Palm Beach' })
+    const [dealer, income, payroll] = (await row.locator('td').allInnerTexts()).map((c) => c.trim())
+    await row.click()
+    const dialog = page.getByRole('dialog')
+    await expect(dialog.getByRole('heading', { name: `${dealer} — 2 pay periods` })).toBeVisible()
+    await openTab(dialog, 'Income')
+    expect(await tabTotal(dialog)).toBe(income)
+    await openTab(dialog, 'Payroll')
+    expect(await tabTotal(dialog)).toBe(payroll)
+    await openTab(dialog, 'Expenses')
+    await expect(dialog.locator('[role="tabpanel"][data-state="active"]').getByRole('columnheader').first()).toHaveText(/Pay period/)
+    await noHorizontalScroll(page)
+    await dialog.getByRole('button', { name: 'Close' }).last().click()
+    await expect(dialog).toBeHidden()
+
+    const download = page.waitForEvent('download')
+    await main.getByRole('button', { name: 'Export' }).click()
+    expect((await download).suggestedFilename()).toMatch(/^Monthly Closing 10-16-2026 to 11-15-2026.*\.xlsx$/)
+
+    await main.getByRole('button', { name: 'What each number counts' }).click()
+    await expect(page.getByText(/^With «By pay period», the chosen pay periods replace the month/)).toBeVisible()
+    await page.keyboard.press('Escape')
+
+    // Window Tint Closing: el switch y las quincenas siguen puestos.
+    await openMobileMenuIfNeeded(page)
+    const link = page.getByRole('link', { name: 'Window Tint Closing', exact: true })
+    if (!(await link.isVisible().catch(() => false))) await page.getByRole('button', { name: /^Reports$/ }).click()
+    await link.click()
+    await expect(main.getByText('Pay periods: 10/16/2026 – 10/30/2026, 10/31/2026 – 11/15/2026')).toBeVisible({ timeout: 90_000 })
+
+    // Apagar vuelve a noviembre.
+    f = await filters()
+    await f.scope.getByRole('switch', { name: 'By pay period' }).click()
+    await f.done()
+    await expect(main.getByText(/^November 2026 ·/)).toBeVisible()
+    await waitForClosingData(page)
   })
 })

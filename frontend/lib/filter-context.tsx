@@ -162,6 +162,22 @@ interface FilterContextType {
   closingMonth: string
   setClosingMonth: (value: string) => void
   /**
+   * Monthly Closing y Window Tint Closing: el switch «By pay period» del header (plans/plan-monthly-closing-quincena).
+   * Prendido, el combo del mes se cambia por uno de quincenas; `closingMonth` queda guardado para cuando se apague.
+   * En memoria, como «By year».
+   */
+  closingPayPeriodMode: boolean
+  setClosingPayPeriodMode: (value: boolean) => void
+  /** Los `desde` (`YYYY-MM-DD`) de las quincenas tildadas en el combo; `[]` = ninguna. */
+  closingPayPeriods: string[]
+  setClosingPayPeriods: (value: string[]) => void
+  /**
+   * El mes cuyas quincenas se tildan cuando llegue la lista del combo: el switch se prendió antes de tener el reporte
+   * del mes y la lista. null = nada pendiente.
+   */
+  closingPayPeriodsPending: string | null
+  setClosingPayPeriodsPending: (value: string | null) => void
+  /**
    * Open Invoices: el domingo «As of» del header (`YYYY-MM-DD`), en vez del calendario de rango. Por defecto el último
    * domingo de New York (plans/plan-reporte-javier §4.3).
    */
@@ -272,6 +288,9 @@ export function FilterProvider({ children }: { children: ReactNode }) {
   const [incomeYearMode, setIncomeYearMode] = useState(false)
   const [incomeYears, setIncomeYears] = useState<number[]>([])
   const [closingMonth, setClosingMonth] = useState<string>(() => defaultClosingMonth())
+  const [closingPayPeriodMode, setClosingPayPeriodMode] = useState(false)
+  const [closingPayPeriods, setClosingPayPeriods] = useState<string[]>([])
+  const [closingPayPeriodsPending, setClosingPayPeriodsPending] = useState<string | null>(null)
   const [openInvoicesAsOf, setOpenInvoicesAsOf] = useState<string>(() => lastSundayNyYmd())
   const [filtersHydrated, setFiltersHydrated] = useState(false)
 
@@ -382,6 +401,9 @@ export function FilterProvider({ children }: { children: ReactNode }) {
     setInvoiceDateMode('range')
     setInvoiceIgnorePeriod(false)
     setClosingMonth(defaultClosingMonth())
+    setClosingPayPeriodMode(false)
+    setClosingPayPeriods([])
+    setClosingPayPeriodsPending(null)
     setOpenInvoicesAsOf(lastSundayNyYmd())
   }
 
@@ -443,6 +465,12 @@ export function FilterProvider({ children }: { children: ReactNode }) {
       setIncomeYears,
       closingMonth,
       setClosingMonth,
+      closingPayPeriodMode,
+      setClosingPayPeriodMode,
+      closingPayPeriods,
+      setClosingPayPeriods,
+      closingPayPeriodsPending,
+      setClosingPayPeriodsPending,
       openInvoicesAsOf,
       setOpenInvoicesAsOf,
       filtersHydrated,
