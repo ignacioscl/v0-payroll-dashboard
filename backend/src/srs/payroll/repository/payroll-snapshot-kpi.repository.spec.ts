@@ -64,3 +64,30 @@ describe('PayrollSnapshotKpiRepository — el closing no saca empleados (tema 4)
     }
   })
 })
+
+/**
+ * plans/plan-corte-snapshot-ayer: los dos lectores de cobertura leen `calc_version` y la pasan al corte. Las mismas filas
+ * calculadas el 16/12 05:30 UTC (00:30 NY) cubren hasta el 14/12 en la versión 2 y hasta el 15/12 en la 3.
+ */
+describe('PayrollSnapshotKpiRepository — cobertura por versión del cálculo', () => {
+  const fila = (v: number) => ({ desde: '2026-12-01', hasta: '2026-12-15', at: '2026-12-16 05:30:00', v })
+
+  it('periodCoverage: pide la versión y la usa', async () => {
+    for (const [v, cubre] of [[2, '2026-12-14'], [3, '2026-12-15']] as const) {
+      const query = jest.fn().mockResolvedValue([fila(v)])
+      const repo = new PayrollSnapshotKpiRepository({ query } as unknown as DataSource)
+      const out = await repo.periodCoverage(79, ['2026-12-01'])
+      expect(query.mock.calls[0][0]).toMatch(/MIN\(p\.calc_version\) AS v/)
+      expect(out.get('2026-12-01')).toBe(cubre)
+    }
+  })
+
+  it('lastCoveredDay: pide la versión y la usa', async () => {
+    for (const [v, cubre] of [[2, '2026-12-14'], [3, '2026-12-15']] as const) {
+      const query = jest.fn().mockResolvedValue([fila(v)])
+      const repo = new PayrollSnapshotKpiRepository({ query } as unknown as DataSource)
+      expect(await repo.lastCoveredDay(79)).toBe(cubre)
+      expect(query.mock.calls[0][0]).toMatch(/MIN\(p\.calc_version\) AS v/)
+    }
+  })
+})

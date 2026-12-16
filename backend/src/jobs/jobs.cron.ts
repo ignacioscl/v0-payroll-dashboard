@@ -12,7 +12,7 @@ import { ScheduleBillingNightScheduler } from '../srs/billing/schedule/schedule-
 import { JobRunnerService } from './job-runner.service'
 import { isJobsCronEnabled, jobsCronDisabledReason } from './jobs-env'
 
-/** 00:30 NY: snapshot de payroll hasta el corte (hoy − 2). Sin pasada horaria (decisión 30/09). */
+/** 00:30 NY: snapshot de payroll hasta el corte (hoy − 1 desde el 16/12/2026; antes hoy − 2). Sin pasada horaria (decisión 30/09). */
 const DAILY_CRON = '30 0 * * *'
 /** 09:00 NY: alerta si la corrida diaria no terminó ok en las últimas 26 h. */
 const WATCHDOG_CRON = '0 9 * * *'

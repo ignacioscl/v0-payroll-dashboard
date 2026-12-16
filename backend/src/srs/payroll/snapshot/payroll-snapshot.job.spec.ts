@@ -1,7 +1,7 @@
 /**
  * El job del snapshot con los pedidos de recálculo de legacy (plans/plan-piecework-desde-fecha T6 y T7: «Nest (T6)», (i)
- * y (t)), con dobles: sin base. Hoy es 2026-12-02 en Nueva York: corte 2026-11-30, ventana de la noche desde 2026-06-30,
- * se recalculan siempre los pay periods que terminan desde el 2026-11-02. La empresa es quincenal (1–15 y 16–fin).
+ * y (t)), con dobles: sin base. Hoy es 2026-12-01 en Nueva York: corte 2026-11-30 (hoy − 1, versión 3), ventana de la
+ * noche desde 2026-06-30, se recalculan siempre los pay periods que terminan desde el 2026-11-01. La empresa es quincenal (1–15 y 16–fin).
  *
  * Las expenses Piecework se simulan con una fila (una WO de la expense) y la regla real (`decideRow`): el recálculo de
  * un período la mueve o la deja según la ventana que le pasa el job, y si el período falla su transacción se vuelve atrás.
@@ -9,7 +9,7 @@
 import { decideRow, LiveWindow, periodContaining } from '../../../features/srs-expense/rules/expense-piecework-recalc'
 import { JobRunnerService } from '../../../jobs/job-runner.service'
 import type { JobContext } from '../../../jobs/job.interface'
-import { addDays } from './payroll-dates'
+import { addDays, coveredThrough } from './payroll-dates'
 import { periodFingerprint, ProviderFingerprintSource } from './payroll-fingerprint.repository'
 import { CALC_VERSION, PAYROLL_SNAPSHOT_JOB, PayrollSnapshotJob } from './payroll-snapshot.job'
 import type { PayrollPeriod, PayrollProviderConfig } from './payroll-snapshot.types'
@@ -203,7 +203,7 @@ describe('PayrollSnapshotJob — pedidos de recálculo (T6)', () => {
 
   beforeAll(() => {
     jest.useFakeTimers({
-      now: new Date('2026-12-02T15:00:00Z'),
+      now: new Date('2026-12-01T15:00:00Z'),
       doNotFake: ['nextTick', 'setImmediate', 'setTimeout', 'setInterval', 'queueMicrotask', 'performance', 'hrtime'],
     })
     process.env.TTK_PRORATED_DAY_ID = '14479'
@@ -247,7 +247,7 @@ describe('PayrollSnapshotJob — pedidos de recálculo (T6)', () => {
     expect(t.windows.find((w) => w.desde === aprA.desde)?.window).toEqual(expected)
     expect(t.windows.find((w) => w.desde === novA.desde)?.window).toEqual(expected)
     expect(t.requests[0]).toMatchObject({ idJobRun: 7 })
-    expect(t.requests[0].doneAt).toMatch(/^2026-12-02 15:00:\d\d$/)
+    expect(t.requests[0].doneAt).toMatch(/^2026-12-01 15:00:\d\d$/)
     expect(result.summary?.recalcRequests).toEqual({ pending: 1, done: 1, leftPending: 0 })
     expect(t.logs.some((l) => l.message.includes(`${aprA.desde}..${aprA.hasta}`) && l.context?.motivo === 'pedido de recálculo')).toBe(true)
   })
@@ -390,14 +390,32 @@ describe('PayrollSnapshotJob — pedidos de recálculo (T6)', () => {
     t.failing.clear()
     t.writer.rewritePeriod.mockClear()
     t.windows.length = 0
-    jest.setSystemTime(new Date('2026-12-03T15:00:00Z'))
+    jest.setSystemTime(new Date('2026-12-02T15:00:00Z'))
     await t.job.run({}, t.ctx(11))
     expect(t.rewritten()).toEqual(expect.arrayContaining([aprA.desde, aprB.desde]))
     const aprWindow = t.windows.find((w) => w.desde === aprB.desde)?.window ?? []
     expect(aprWindow).toEqual(expect.arrayContaining([{ from: aprA.desde, to: aprA.hasta }, { from: aprB.desde, to: aprB.hasta }]))
     expect(t.requests.map((r) => r.idJobRun)).toEqual([11, 11])
     expect(t.expense()?.row).toEqual({ workDate: '2026-04-20', amount: '40.00' })
-    jest.setSystemTime(new Date('2026-12-02T15:00:00Z'))
+    jest.setSystemTime(new Date('2026-12-01T15:00:00Z'))
+  })
+
+  it('una corrida que cruza la medianoche graba en todos los períodos la hora en que fijó el corte (plan-corte-snapshot-ayer)', async () => {
+    // Arranca el 30/12 a las 23:59 NY (corte 29/12) y, después del primer período, el reloj pasa al 31/12 00:05 NY.
+    jest.setSystemTime(new Date('2026-12-31T04:59:00Z'))
+    const t = build()
+    const fechas: string[] = []
+    jest.spyOn(t.job, 'computePeriod').mockImplementation(async (_p, _periodo, _corte, fechaCalculo) => {
+      fechas.push(fechaCalculo)
+      jest.setSystemTime(new Date('2026-12-31T05:05:00Z'))
+      return []
+    })
+    await t.job.run({}, t.ctx(30))
+    expect(fechas.length).toBeGreaterThan(1)
+    expect(new Set(fechas)).toEqual(new Set(['2026-12-31 04:59:00']))
+    // Lo que el lector reconstruye de esa fecha es el corte que aplicó el job: la quincena 16–31/12 queda en el 29.
+    expect(coveredThrough('2026-12-31', fechas[fechas.length - 1], CALC_VERSION)).toBe('2026-12-29')
+    jest.setSystemTime(new Date('2026-12-01T15:00:00Z'))
   })
 
   it('sanity: las quincenas del doble son las de la empresa', () => {
