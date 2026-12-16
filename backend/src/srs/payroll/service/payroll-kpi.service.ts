@@ -307,7 +307,7 @@ export class PayrollKpiService {
 /**
  * Rango en que se comparan el piecework de las WO y el de payroll: el del header, desde el primer
  * día del snapshot y hasta el último día que cubre el snapshot (`lastCoveredDay`; sin snapshot,
- * hoy − 2). Null si queda vacío.
+ * el corte de hoy, hoy − 1). Null si queda vacío.
  */
 function pieceworkCompareRange(
   fechaDesde: string,

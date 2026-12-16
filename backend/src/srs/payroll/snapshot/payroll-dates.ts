@@ -96,11 +96,34 @@ export function todayInZone(timeZone: string, now: Date = new Date()): string {
 export const PAYROLL_TIME_ZONE = 'America/New_York'
 
 /**
- * Corte de datos del snapshot: nunca incluye hoy ni ayer (decisión de Ignacio, 30/09/2026).
- * Entran las ponchadas, WO y días de prorrateo hasta `hoy − 2`.
+ * Versión del cálculo. Subirla cuando cambia una regla o una función almacenada que el cálculo
+ * usa: la huella cambia y la corrida siguiente recalcula todos los períodos de la ventana.
+ * 3 (16/12/2026): el corte pasa de hoy − 2 a hoy − 1 (plans/plan-corte-snapshot-ayer).
  */
-export function snapshotCutoff(now: Date = new Date()): string {
-  return addDays(todayInZone(PAYROLL_TIME_ZONE, now), -2)
+export const CALC_VERSION = 3
+
+/** Días que el corte deja afuera según la versión con que se calculó: −1 desde la 3, −2 antes. */
+export function cutoffDaysForVersion(calcVersion: number): number {
+  return calcVersion >= 3 ? 1 : 2
+}
+
+/**
+ * Corte de datos del snapshot: nunca incluye hoy. Desde la versión 3 (16/12/2026) entran las
+ * ponchadas, WO y días de prorrateo hasta `hoy − 1`; las filas de versiones anteriores se
+ * calcularon hasta `hoy − 2` (decisión de Ignacio, 30/09/2026) y se leen con ese corte.
+ * `now` tiene que ser el instante en que el job fijó el corte (su `fecha_calculo`).
+ */
+export function snapshotCutoff(now: Date = new Date(), calcVersion: number = CALC_VERSION): string {
+  return addDays(todayInZone(PAYROLL_TIME_ZONE, now), -cutoffDaysForVersion(calcVersion))
+}
+
+/**
+ * Hasta qué día cubren las filas de un período: su fin o el corte con que el job las calculó, lo que
+ * sea antes. `fechaCalculoUtc` es `PAYROLL_SNAPSHOT_DAY.fecha_calculo` ('YYYY-MM-DD HH:MM:SS', UTC) y
+ * `calcVersion` su `calc_version`: una fila de la versión 2 se lee con −2 aunque el código ya corte en −1.
+ */
+export function coveredThrough(periodoHasta: string, fechaCalculoUtc: string, calcVersion: number): string {
+  return minDate(periodoHasta, snapshotCutoff(new Date(`${fechaCalculoUtc.replace(' ', 'T')}Z`), calcVersion))
 }
 
 /** 'YYYY-MM-DD HH:MM:SS' en UTC, para columnas DATETIME. */

@@ -30,7 +30,7 @@ import {
  *  - el overtime va al día en que el acumulado del período pasa las 40 h;
  *  - salario y comisión se reparten en partes iguales entre los días calendario del período y
  *    van al dealer de la ficha (NULL si la ficha no tiene dealer);
- *  - nada posterior a `corte` (hoy − 2) entra.
+ *  - nada posterior a `corte` (hoy − 1 desde la versión 3) entra.
  *
  * Contrato de horas: las horas trabajadas de una ponchada viven SOLO en su fila `ponchada`.
  * La fila `overtime` repite en `horas` la parte pagada a 1,5 como detalle del pago; quien

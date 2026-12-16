@@ -6,7 +6,7 @@ import { SRS_CONNECTION } from '../../srs.datasource'
 import { SrsKpiFilter } from '../../shared/kpi/srs-kpi-filter'
 import { buildDealerRestrictionClause, removedDealersProvider } from '../../shared/kpi/srs-kpi-dealer-filter'
 import { PAYMENT_TYPE_IDS, PIECEWORK_TYPE_IDS } from '../snapshot/payment-type-ids'
-import { minDate, snapshotCutoff } from '../snapshot/payroll-dates'
+import { coveredThrough } from '../snapshot/payroll-dates'
 
 export interface SnapshotTypeAgg {
   idPaymentType: number
@@ -469,7 +469,7 @@ export class PayrollSnapshotKpiRepository {
 
   /**
    * Monthly Closing §5.4.5: hasta qué día está calculado cada período pedido. Como `lastCoveredDay`,
-   * por período: su fin o el corte (hoy − 2) del momento en que se calculó, lo que sea antes. Un
+   * por período: su fin o el corte con que se calculó (`coveredThrough`), lo que sea antes. Un
    * período sin filas no aparece.
    */
   async periodCoverage(idContratista: number, periodDesdes: string[]): Promise<Map<string, string>> {
@@ -478,7 +478,8 @@ export class PayrollSnapshotKpiRepository {
     const rows = await this.srs.query(
       `SELECT DATE_FORMAT(p.periodo_desde, '%Y-%m-%d') AS desde,
               DATE_FORMAT(MAX(p.periodo_hasta), '%Y-%m-%d') AS hasta,
-              DATE_FORMAT(MAX(p.fecha_calculo), '%Y-%m-%d %H:%i:%s') AS at
+              DATE_FORMAT(MAX(p.fecha_calculo), '%Y-%m-%d %H:%i:%s') AS at,
+              MIN(p.calc_version) AS v
        FROM PAYROLL_SNAPSHOT_DAY p
        WHERE p.id_contratista = ? AND p.periodo_desde IN (${periodDesdes.map(() => '?').join(',')})
        GROUP BY p.periodo_desde`,
@@ -486,7 +487,7 @@ export class PayrollSnapshotKpiRepository {
     )
     for (const r of rows) {
       if (!r.hasta || !r.at) continue
-      out.set(String(r.desde), minDate(String(r.hasta), snapshotCutoff(new Date(`${String(r.at).replace(' ', 'T')}Z`))))
+      out.set(String(r.desde), coveredThrough(String(r.hasta), String(r.at), num(r.v)))
     }
     return out
   }
@@ -508,12 +509,13 @@ export class PayrollSnapshotKpiRepository {
    */
   /**
    * Hasta qué día llega el snapshot: el último período calculado cubre hasta su fin o hasta el
-   * corte (hoy − 2) del momento en que se calculó, lo que sea antes. Null sin snapshot.
+   * corte con que se calculó (`coveredThrough`), lo que sea antes. Null sin snapshot.
    */
   async lastCoveredDay(idContratista: number): Promise<string | null> {
     const rows = await this.srs.query(
       `SELECT DATE_FORMAT(p.periodo_hasta, '%Y-%m-%d') AS hasta,
-              DATE_FORMAT(MAX(p.fecha_calculo), '%Y-%m-%d %H:%i:%s') AS at
+              DATE_FORMAT(MAX(p.fecha_calculo), '%Y-%m-%d %H:%i:%s') AS at,
+              MIN(p.calc_version) AS v
        FROM PAYROLL_SNAPSHOT_DAY p
        WHERE p.id_contratista = ?
          AND p.periodo_desde = (SELECT MAX(x.periodo_desde) FROM PAYROLL_SNAPSHOT_DAY x WHERE x.id_contratista = ?)
@@ -524,7 +526,7 @@ export class PayrollSnapshotKpiRepository {
     )
     const r = rows[0]
     if (!r?.hasta || !r?.at) return null
-    return minDate(String(r.hasta), snapshotCutoff(new Date(`${String(r.at).replace(' ', 'T')}Z`)))
+    return coveredThrough(String(r.hasta), String(r.at), num(r.v))
   }
 
   async lastCalculatedAt(idContratista: number, recentFrom: string): Promise<string | null> {

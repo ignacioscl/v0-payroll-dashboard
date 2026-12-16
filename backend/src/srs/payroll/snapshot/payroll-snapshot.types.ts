@@ -86,7 +86,7 @@ export interface SnapshotRow {
 export interface PeriodCalcInput {
   provider: PayrollProviderConfig
   periodo: PayrollPeriod
-  /** Último día que entra al snapshot (hoy − 2 en New York). YYYY-MM-DD. */
+  /** Último día que entra al snapshot (hoy − 1 en New York desde la versión 3). YYYY-MM-DD. */
   corte: string
   punchRows: PunchSourceRow[]
   pieceworkDayRows: PieceworkDaySourceRow[]

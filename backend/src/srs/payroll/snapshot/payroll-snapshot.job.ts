@@ -11,6 +11,7 @@ import { calculatePeriod } from './payroll-period.calculator'
 import {
   addDays,
   addMonths,
+  CALC_VERSION,
   isYmd,
   maxDate,
   minDate,
@@ -26,11 +27,8 @@ import { PayrollSourceRepository } from './payroll-source.repository'
 
 export const PAYROLL_SNAPSHOT_JOB = 'payroll-snapshot'
 
-/**
- * Versión del cálculo. Subirla cuando cambia una regla o una función almacenada que el cálculo
- * usa: la huella cambia y la corrida siguiente recalcula todos los períodos de la ventana.
- */
-export const CALC_VERSION = 2
+/** Versión del cálculo: vive en `payroll-dates.ts`, junto al corte que depende de ella. */
+export { CALC_VERSION }
 
 /** Los períodos que terminaron hace menos de 30 días se recalculan siempre. */
 const ALWAYS_RECALC_DAYS = 30
@@ -74,6 +72,11 @@ interface RangeRun {
   /** Recalcula sin mirar la huella: el de la corrida (`ctx.force`) o true para los pedidos de recálculo (T6). */
   force: boolean
   corte: string
+  /**
+   * `fecha_calculo` (UTC) de todas las filas de la corrida: el instante del que salió `corte`. Los lectores
+   * reconstruyen el corte con `snapshotCutoff(fecha_calculo, calc_version)` (plans/plan-corte-snapshot-ayer).
+   */
+  fechaCalculo: string
   recentLimit: string
   prorated: number
   /** La ventana viva de la corrida de esa empresa (para las expenses Piecework). */
@@ -91,7 +94,9 @@ const round4 = (n: number): number => Math.round((n + Number.EPSILON) * 1e4) / 1
 
 /**
  * Snapshot diario de payroll (plan §6.3–§6.4). Por empresa y período:
- *  - corte = hoy − 2 (New York): nunca entran datos de hoy ni de ayer;
+ *  - corte = hoy − 1 (New York, desde la versión 3): nunca entran datos de hoy. Corte, `today` y
+ *    `fecha_calculo` salen de un solo instante, el arranque de la corrida, así el corte que se lee
+ *    de `fecha_calculo` es siempre el que aplicó el job aunque la corrida cruce la medianoche;
  *  - sin rango: los períodos que terminan dentro de los últimos 5 meses (ventana); los anteriores
  *    quedan congelados;
  *  - recalcula si `force`, si el período terminó hace menos de 30 días, si no tiene estado, si
@@ -141,8 +146,11 @@ export class PayrollSnapshotJob implements JobHandler<PayrollSnapshotPayload> {
     }
 
     const from = payrollSnapshotFrom()
-    const corte = snapshotCutoff()
-    const today = todayInZone(PAYROLL_TIME_ZONE)
+    // Un solo instante para toda la corrida: de él salen el corte, `today` y la `fecha_calculo` de cada fila.
+    const startedAt = new Date()
+    const corte = snapshotCutoff(startedAt)
+    const today = todayInZone(PAYROLL_TIME_ZONE, startedAt)
+    const fechaCalculo = utcDateTime(startedAt)
     const ventana = addMonths(corte, -checkMonths())
     const recentLimit = addDays(today, -ALWAYS_RECALC_DAYS)
     const explicitRange = !!(payload?.desde || payload?.hasta)
@@ -241,6 +249,7 @@ export class PayrollSnapshotJob implements JobHandler<PayrollSnapshotPayload> {
       const run: RangeRun = {
         force: ctx.force,
         corte,
+        fechaCalculo,
         recentLimit,
         prorated,
         window,
@@ -346,7 +355,7 @@ export class PayrollSnapshotJob implements JobHandler<PayrollSnapshotPayload> {
    */
   private async recalcPeriods(provider: PayrollProviderConfig, periods: readonly PayrollPeriod[], run: RangeRun): Promise<void> {
     if (!periods.length) return
-    const { ctx, result, stats, corte } = run
+    const { ctx, result, stats, corte, fechaCalculo } = run
 
     const needsFingerprint = !run.force && !ctx.dryRun
     const fpSource: ProviderFingerprintSource | null = needsFingerprint
@@ -373,7 +382,6 @@ export class PayrollSnapshotJob implements JobHandler<PayrollSnapshotPayload> {
 
       const t0 = Date.now()
       try {
-        const fechaCalculo = utcDateTime()
         const rows = await this.computePeriod(provider, periodo, corte, fechaCalculo, run.prorated)
         if (ctx.dryRun) {
           accumulate(run.dryTotals, rows)
@@ -435,7 +443,7 @@ export class PayrollSnapshotJob implements JobHandler<PayrollSnapshotPayload> {
               paymentMethod: provider.paymentMethod,
               fingerprint: fp,
               calcVersion: CALC_VERSION,
-              lastCalculatedAt: utcDateTime(),
+              lastCalculatedAt: fechaCalculo,
               idLastJobRun: ctx.runId,
               rowsWritten: 0,
               status: 'failed',
