@@ -18,7 +18,7 @@ export type OpenInvoicesFilter = {
   dealerIds: number[]
   skipDealerRestriction: boolean
   includeRemovedDealers: boolean
-  /** The «As of» Sunday, `YYYY-MM-DD`. */
+  /** The «As of» date (any day, not in the future), `YYYY-MM-DD`. */
   asOf: string
 }
 
@@ -58,7 +58,7 @@ export class OpenInvoicesRepository {
   /**
    * One row per invoice × department × position with its open amount (§3.1, §3.2, §3.4):
    * - candidates: active invoices of the company and of the dealers of the combo (or removed ones with
-   *   the switch), that entered by the «As of» Sunday (WO created by then; TTK and Generic with DATE TO
+   *   the switch), that entered by the «As of» date (WO created by then; TTK and Generic with DATE TO
    *   by then), and that still have some line with no active payment (neither of the whole invoice nor
    *   of the line). They limit the engine before its window functions.
    * - Two steps, not one CTE: MariaDB evaluates a CTE again each time it is used, and the engine uses it

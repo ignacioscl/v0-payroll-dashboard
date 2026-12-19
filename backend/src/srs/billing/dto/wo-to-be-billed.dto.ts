@@ -236,7 +236,10 @@ export class WoToBeBilledRowDto {
   make!: string | null
   model!: string | null
   color!: string | null
+  /** «WO Total» (antes «Price»): el total de la WO, con lo ya facturado. */
   total!: number
+  /** «WO Not Invoiced»: lo que todavía no tiene invoice (`pendingTotalExpr`), la misma plata que la tarjeta de Business KPIs. */
+  pending!: number
   approved!: number | null
   approvedDate!: string | null
   approverName!: string | null
@@ -268,6 +271,8 @@ export class WoToBeBilledListResponseDto {
 export class WoToBeBilledSummaryDto {
   count!: number
   total!: number
+  /** La suma de «WO Not Invoiced» de todas las WO del filtro. */
+  pending!: number
 }
 
 export class WoToBeBilledConfigDto {

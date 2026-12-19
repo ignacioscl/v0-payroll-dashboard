@@ -105,6 +105,17 @@ export function ReconciliationListTable({
         cell: ({ row }) => <span className="tabular-nums">{woUsDate(row.original.checkDate)}</span>,
         meta: { label: t('reconciliations.columns.checkDate') } satisfies DataTableColumnMeta<ReconciliationRow>,
       },
+      {
+        // El día en que se empezó la conciliación (Start): `BILLING.fecha_alta` (pedido de Alex, Auto Wax;
+        // plans/plan-wo-not-invoiced-y-bug-buscador-recurring, C2). Es la misma fecha que «Payment Entered» del Excel de Invoices.
+        id: 'reconciliationDate',
+        accessorFn: (r) => r.createdOn,
+        header: t('reconciliations.columns.reconciliationDate'),
+        enableSorting: false,
+        size: 170,
+        cell: ({ row }) => <span className="tabular-nums">{woUsDate(row.original.createdOn)}</span>,
+        meta: { label: t('reconciliations.columns.reconciliationDate') } satisfies DataTableColumnMeta<ReconciliationRow>,
+      },
       money('amount', t('reconciliations.columns.amount')),
       money('total', t('reconciliations.columns.total')),
       {

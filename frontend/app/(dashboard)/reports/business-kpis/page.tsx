@@ -38,6 +38,7 @@ import { KPICard } from '@/components/dashboard/kpi-card'
 import { ChartCardSkeleton } from '@/components/dashboard/chart-card-skeleton'
 import { PieceworkDiffDialog } from '@/components/dashboard/piecework-diff-dialog'
 import { UnbilledByDealerTable } from '@/components/dashboard/unbilled-by-dealer-table'
+import { WoNotInvoicedDialog } from '@/components/dashboard/wo-not-invoiced-dialog'
 import { RemovedDealersSwitch } from '@/components/filters/removed-dealers-switch'
 import { PageHeading } from '@/components/layout/page-heading'
 import { ReportRulesNotice } from '@/components/shared/report-rules-notice'
@@ -56,7 +57,8 @@ import { useFilters } from '@/lib/filter-context'
 import { formatDateParam } from '@/lib/ttk/map-header-filters'
 import { useTranslation, type TranslateFn } from '@/lib/i18n/locale-context'
 import { useSrsMe } from '@/lib/auth/use-srs-me'
-import { canAccessBusinessKpis } from '@/lib/auth/payroll-access'
+import { canAccessBusinessKpis, canAccessWoToBeBilled } from '@/lib/auth/payroll-access'
+import { WO_STATUS_COMPLETED } from '@/lib/srs-wo-to-be-billed-api'
 import { formatUsCalendarDate } from '@/lib/format-us-datetime'
 import { cn } from '@/lib/utils'
 import {
@@ -177,7 +179,7 @@ const KPI_CARD_GRID = 'grid gap-4 grid-cols-[repeat(auto-fit,minmax(min(100%,20r
 
 export default function BusinessKpisPage() {
   const { t } = useTranslation()
-  const { dateRange, selectedDealers, filtersHydrated } = useFilters()
+  const { dateRange, selectedDealers, filtersHydrated, presetWoToBeBilled } = useFilters()
   const { user, hasPermission } = useSrsMe()
   // Todas las tabs piden «Report Pro > Business KPIs» (148), el mismo permiso que abre la pantalla (tema 10 de
   // plans/plan-reunion-juan-18-11; antes Production Report 47 y Time Tracking > Payroll 93).
@@ -192,6 +194,7 @@ export default function BusinessKpisPage() {
   // WO Production está oculta (sin botón): la pestaña y sus consultas siguen en el
   // código para volver a mostrarla, pero no se pide nada mientras no se elija.
   const [activeTab, setActiveTab] = useState('billing')
+  const [woNotInvoicedOpen, setWoNotInvoicedOpen] = useState(false)
 
   const idDealer = useMemo(() => selectedDealers.join(','), [selectedDealers])
 
@@ -345,6 +348,35 @@ export default function BusinessKpisPage() {
     : undefined
   // Resumen al lado del título Income: la suma de lo que muestran las cuatro tarjetas.
   const unbilledShown = b ? dollars(b.unbilledValue) : undefined
+  // La tarjeta «WO Not Invoiced» (plans/plan-wo-not-invoiced-y-bug-buscador-recurring, D3): con un solo dealer que el
+  // usuario puede abrir, sin importadas, va directo a WO to be Billed con el pase; si no, abre el modal; con $0, nada.
+  const canOpenWoToBeBilled = canAccessWoToBeBilled(user, hasPermission)
+  // Mientras la tarjeta se vuelve a pedir (p. ej. al volver de facturar en WO to be Billed) no hace nada: con los datos
+  // viejos podría ir directo a un dealer que ya no tiene nada (code review, M2).
+  const unbilledFresh = Boolean(b) && !bill.isFetching
+  const unbilledDirect = Boolean(
+    unbilledFresh &&
+      b &&
+      canOpenWoToBeBilled &&
+      b.unbilledDealers === 1 &&
+      b.unbilledOnlyDealerId != null &&
+      !b.unbilledOnlyDealerRemoved &&
+      b.unbilledImportedWos === 0,
+  )
+  const unbilledModal = Boolean(unbilledFresh && b && !unbilledDirect && (b.unbilledDealers > 0 || b.unbilledImportedWos > 0))
+  const passToWoToBeBilled = (dealerId: number) =>
+    presetWoToBeBilled({
+      dealerId,
+      from: headerRange.fechaDesde,
+      to: headerRange.fechaHasta,
+      status: filterDateDone ? [WO_STATUS_COMPLETED] : [],
+      includeZero,
+    })
+  const openWoNotInvoiced = () => {
+    setWoNotInvoicedOpen(true)
+    // La tarjeta y el modal, de la misma lectura (review 1 de GPT, M1).
+    void bill.refetch()
+  }
   const incomeTotalShown =
     invoicedShown !== undefined && unbilledShown !== undefined
       ? sumShown(invoicedShown, unbilledShown)
@@ -611,11 +643,27 @@ export default function BusinessKpisPage() {
               value={b ? fmtMoney(b.unbilledValue) : '—'}
               icon={<Hourglass className="h-5 w-5" />}
               variant="danger"
+              href={unbilledDirect ? '/billing/wo-to-be-billed' : undefined}
+              onNavigate={unbilledDirect && b?.unbilledOnlyDealerId != null ? () => passToWoToBeBilled(b.unbilledOnlyDealerId as number) : undefined}
+              onClick={unbilledModal ? openWoNotInvoiced : undefined}
             />
             <KPICard inline help={t('businessKpisHelp.ttkInvoiced')} loading={bill.isLoading} title={t('mockKpis.ttkInvoiced')} value={b ? fmtMoney(b.ttkInvoicedValue) : '—'} icon={<Fingerprint className="h-5 w-5" />} variant="info" subtitle={billingSplitSubtitle(b, b?.ttkInvoicedValue, b?.ttkInvoicedInRangeValue, t)} />
             <KPICard inline help={t('businessKpisHelp.woInvoiced')} loading={bill.isLoading} title={t('mockKpis.woInvoiced')} value={b ? fmtMoney(b.woInvoicedValue) : '—'} icon={<Wrench className="h-5 w-5" />} variant="success" subtitle={billingSplitSubtitle(b, b?.woInvoicedValue, b?.woInvoicedInRangeValue, t)} />
             <KPICard inline help={t('businessKpisHelp.genericInvoiced')} loading={bill.isLoading} title={t('mockKpis.genericInvoiced')} value={b ? fmtMoney(b.genericInvoicedValue) : '—'} icon={<FileBarChart className="h-5 w-5" />} variant="violet" subtitle={billingSplitSubtitle(b, b?.genericInvoicedValue, b?.genericInvoicedInRangeValue, t)} />
             </div>
+            <WoNotInvoicedDialog
+              open={woNotInvoicedOpen}
+              onOpenChange={setWoNotInvoicedOpen}
+              params={billingKpiParams}
+              rangeLabel={headerRangeLabel ?? ""}
+              byCompletion={filterDateDone}
+              canOpenWoToBeBilled={canOpenWoToBeBilled}
+              removedIds={removedDealers.removedIds}
+              onDealerNavigate={(dealerId) => {
+                passToWoToBeBilled(dealerId)
+                setWoNotInvoicedOpen(false)
+              }}
+            />
           </section>
 
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">

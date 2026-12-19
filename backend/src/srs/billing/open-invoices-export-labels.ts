@@ -73,7 +73,7 @@ export type OpenInvoiceReasonTexts = {
 }
 
 const EN_RULES = [
-  'Work Order invoices created on or before the «As of» Sunday, and TTK and Generic invoices whose DATE TO is on or before that Sunday. Deleted invoices are not included.',
+  "Work Order invoices created on or before the «As of» date, and TTK and Generic invoices whose DATE TO is on or before that date. The date only decides which invoices are included: amounts and days are still counted up to the day you run the report. Most TTK invoices have the Sunday their week closes as DATE TO, so with a weekday «As of» those of that week are not included yet. Deleted invoices are not included.",
   'Amounts are what is still owed when you run the report: every payment entered in SRS up to that moment is already taken off.',
   'Days are counted up to the day you run the report: Work Order invoices from the day the invoice was created; TTK and Generic invoices from DATE TO.',
   'Columns: Current 0–14 days, 15+ 15–29, 30+ 30–59, 60+ 60–89, 90+ 90 or more. Each invoice is in one column only, and Total is the sum of the five.',
@@ -84,7 +84,7 @@ const EN_RULES = [
 ] as const
 
 const ES_RULES = [
-  'Las invoices de Work Orders creadas hasta el domingo «As of», y las TTK y Generic con DATE TO hasta ese domingo. Las invoices borradas no entran.',
+  'Las invoices de Work Orders creadas hasta la fecha «As of», y las TTK y Generic con DATE TO hasta esa fecha. La fecha solo decide qué invoices entran: los importes y los días se siguen contando hasta el día en que se corre el reporte. La mayoría de las TTK tienen como DATE TO el domingo en que cierra su semana: con un «As of» en día de semana, las de esa semana todavía no entran. Las invoices borradas no entran.',
   'Los importes son lo que falta cobrar en el momento en que se corre el reporte: todo pago cargado en SRS hasta ese momento ya está descontado.',
   'Los días se cuentan hasta el día en que se corre el reporte: las invoices de Work Orders desde el día en que se creó la invoice; las TTK y Generic desde DATE TO.',
   'Columnas: Current 0–14 días, 15+ 15–29, 30+ 30–59, 60+ 60–89, 90+ 90 o más. Cada invoice está en una sola columna, y Total es la suma de las cinco.',

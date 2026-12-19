@@ -9,7 +9,10 @@ import {
   billableLineSql,
   buildWoToBeBilledWhere,
   isEmptyByDefinition,
+  pendingTotalExpr,
   totalExpr,
+  WO_PENDING_LINE_JOIN,
+  WO_PENDING_LINE_WHERE,
   WO_TO_BE_BILLED_FROM,
   WO_TO_BE_BILLED_ORDER,
   WoToBeBilledFilter,
@@ -64,12 +67,13 @@ export class WoToBeBilledRepository {
     if (isEmptyByDefinition(f)) return { rows: [], hasMore: false }
     const where = buildWoToBeBilledWhere(f)
     const total = totalExpr(f)
+    const pending = pendingTotalExpr(f)
     const offset = (page - 1) * pageSize
     const rows: Array<Record<string, unknown>> = await this.db.query(
       `SELECT i.id, i.full_nro, i.fecha_alta, i.stock_number, i.ro, i.po, i.observation, i.estado,
               i.id_department, dpto.nombre AS department_name, i.id_workflow, w.descripcion AS workflow_name,
               w.icon AS workflow_icon, w.color AS workflow_color, c.vin, c.year, c.color AS car_color,
-              make.nombre AS make_name, model.nombre AS model_name, ${total.sql} AS total,
+              make.nombre AS make_name, model.nombre AS model_name, ${total.sql} AS total, ${pending.sql} AS pending,
               i.approved, i.approved_date, approvers.nombre AS approver_name, ia.UN_APPROVE_NOTE AS unapprove_note,
               i.inspected, i.inspected_date, inspect.nombre AS inspector_name, i.internal_inspected,
               ia.internal_inspected_date, intinspect.nombre AS internal_inspector_name,
@@ -82,23 +86,29 @@ export class WoToBeBilledRepository {
        WHERE 1 ${where.sql}
        ${WO_TO_BE_BILLED_ORDER}
        LIMIT ?, ?`,
-      [...total.params, ...where.params, offset, pageSize + 1],
+      // En el orden de los marcadores: total y pending en el SELECT, después el WHERE (con Services, cada uno trae los suyos).
+      [...total.params, ...pending.params, ...where.params, offset, pageSize + 1],
     )
     const hasMore = rows.length > pageSize
     return { rows: rows.slice(0, pageSize).map(toRow), hasMore }
   }
 
-  async summary(f: WoToBeBilledFilter): Promise<{ count: number; total: number }> {
-    if (isEmptyByDefinition(f)) return { count: 0, total: 0 }
+  async summary(f: WoToBeBilledFilter): Promise<{ count: number; total: number; pending: number }> {
+    if (isEmptyByDefinition(f)) return { count: 0, total: 0, pending: 0 }
     const where = buildWoToBeBilledWhere(f)
     const total = totalExpr(f)
+    const pending = pendingTotalExpr(f)
     const rows: Array<Record<string, unknown>> = await this.db.query(
-      `SELECT COUNT(*) AS count, COALESCE(SUM(${total.sql}), 0) AS total
+      `SELECT COUNT(*) AS count, COALESCE(SUM(${total.sql}), 0) AS total, COALESCE(SUM(${pending.sql}), 0) AS pending
        ${WO_TO_BE_BILLED_FROM}
        WHERE 1 ${where.sql}`,
-      [...total.params, ...where.params],
+      [...total.params, ...pending.params, ...where.params],
     )
-    return { count: Number(rows[0]?.count ?? 0), total: Number(rows[0]?.total ?? 0) }
+    return {
+      count: Number(rows[0]?.count ?? 0),
+      total: Number(rows[0]?.total ?? 0),
+      pending: Number(rows[0]?.pending ?? 0),
+    }
   }
 
   /**
@@ -117,12 +127,9 @@ export class WoToBeBilledRepository {
        INNER JOIN INVOICE_SERVICE_REL isr ON isr.id_invoice = i.id
        INNER JOIN INVOICE_SERVICE _is     ON _is.id = isr.id_service_invoice
        INNER JOIN DEPARTMENT d            ON d.id = _is.id_department
-        LEFT JOIN INVOICE_STATEMENT_INV_REL isir
-               ON isir.id_invoice = isr.id_invoice
-              AND isir.id_invoice_service = isr.id_service_invoice
-              AND IS_INVOICE_ACTIVE(isir.id_statement) = 1
+       ${WO_PENDING_LINE_JOIN}
        WHERE 1 ${where.sql}
-         AND isir.id IS NULL
+         AND ${WO_PENDING_LINE_WHERE}
          ${line.sql}
        ORDER BY _is.use_qty DESC, _is.nombre, _is.id, i.fecha_alta DESC, i.wo_nro DESC, i.id DESC`,
       [...where.params, ...line.params],
@@ -213,6 +220,7 @@ function toRow(r: Record<string, unknown>): WoToBeBilledRowDto {
     model: str(r.model_name),
     color: str(r.car_color),
     total: Number(r.total ?? 0),
+    pending: Number(r.pending ?? 0),
     approved: numOrNull(r.approved),
     approvedDate: str(r.approved_date),
     approverName: str(r.approver_name),

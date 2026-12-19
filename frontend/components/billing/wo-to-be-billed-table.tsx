@@ -275,6 +275,7 @@ export function WoToBeBilledTable({
         meta: { label: t('woToBeBilled.columns.services') } satisfies DataTableColumnMeta<WoToBeBilledRow>,
       },
       {
+        // «WO Total» (antes «Price»): el id sigue siendo `price` para no perder las columnas guardadas de cada usuario.
         id: 'price',
         accessorFn: (r) => r.total,
         header: t('woToBeBilled.columns.price'),
@@ -282,6 +283,16 @@ export function WoToBeBilledTable({
         size: 95,
         cell: ({ row }) => <span className="tabular-nums">{fmtMoney(row.original.total)}</span>,
         meta: { label: t('woToBeBilled.columns.price'), numeric: true } satisfies DataTableColumnMeta<WoToBeBilledRow>,
+      },
+      {
+        // «WO Not Invoiced» (D1, plans/plan-wo-not-invoiced-y-bug-buscador-recurring): lo que todavía no tiene invoice.
+        id: 'woNotInvoiced',
+        accessorFn: (r) => r.pending,
+        header: t('woToBeBilled.columns.woNotInvoiced'),
+        enableSorting: false,
+        size: 150,
+        cell: ({ row }) => <span className="tabular-nums">{fmtMoney(row.original.pending)}</span>,
+        meta: { label: t('woToBeBilled.columns.woNotInvoiced'), numeric: true } satisfies DataTableColumnMeta<WoToBeBilledRow>,
       },
       {
         id: 'ro',

@@ -75,10 +75,6 @@ export function lastSundayYmd(now: Date = new Date()): string {
   return addDays(today, -back)
 }
 
-export function isSundayYmd(ymd: string): boolean {
-  return weekdayMondayZero(ymd) === 6
-}
-
 /** Texts of the department column (§3.4). Approved word by word (P5, 10/28/2026). */
 export type OpenInvoiceDepartmentLabels = {
   /** «Timesheets»: TTK and Generic invoices without department. */

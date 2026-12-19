@@ -22,9 +22,17 @@ import {
   SINGLE_DEALER_SCREENS,
   toYmd,
   woHeaderOnEntry,
+  WO_HEADER_MEMORY_KEY,
   writeWoHeaderMemory,
   type SingleDealerScreen,
 } from '@/lib/filters/wo-header-memory'
+
+/**
+ * Aviso de un solo uso para WO to be Billed: el pase desde la tarjeta o el modal «WO Not Invoiced» de Business KPIs
+ * (plans/plan-wo-not-invoiced-y-bug-buscador-recurring, A.4). El dealer va **como número**: se compara con el `oneDealer`
+ * de la pantalla, que es número (review 1 de GPT, G4).
+ */
+export type WoFiltersOnce = { dealer: number; status: number[]; includeZero: boolean }
 import {
   TODAY_LIVE_STATUS_ALL,
   type TodayLiveStatusFilter,
@@ -121,6 +129,14 @@ interface FilterContextType {
    */
   invoiceShowZeroOnce: boolean
   setInvoiceShowZeroOnce: (value: boolean) => void
+  /**
+   * El pase a WO to be Billed desde «WO Not Invoiced» (A.4): deja en la memoria de WO to be Billed el dealer (como
+   * texto, `readWoHeaderMemory` descarta otro tipo) y el rango, y el aviso `woFiltersOnce` con el Status y el Include
+   * Zero Value. Se llama en el `onNavigate` del enlace (no corre con Ctrl/Cmd + clic).
+   */
+  presetWoToBeBilled: (pass: { dealerId: number; from: string; to: string; status: number[]; includeZero: boolean }) => void
+  woFiltersOnce: WoFiltersOnce | null
+  clearWoFiltersOnce: () => void
   /**
    * WO to be Billed: su propio dealer (de a uno) y su rango, aparte de los del resto de las pantallas, con la memoria de
    * 30 minutos (`lib/filters/wo-header-memory.ts`). `woHeaderScreen` dice qué pantalla ya restauró su dealer y su rango
@@ -226,6 +242,20 @@ export function FilterProvider({ children }: { children: ReactNode }) {
   const [invoiceDateTo, setInvoiceDateTo] = useState<Date | undefined>(undefined)
   const [invoiceDateMode, setInvoiceDateMode] = useState<InvoiceDateMode>('range')
   const [invoiceShowZeroOnce, setInvoiceShowZeroOnce] = useState(false)
+  const [woFiltersOnce, setWoFiltersOnce] = useState<WoFiltersOnce | null>(null)
+  const clearWoFiltersOnce = useCallback(() => setWoFiltersOnce(null), [])
+  const presetWoToBeBilled = useCallback(
+    (pass: { dealerId: number; from: string; to: string; status: number[]; includeZero: boolean }) => {
+      writeWoHeaderMemory(
+        typeof window !== 'undefined' ? window.localStorage : undefined,
+        { dealer: String(pass.dealerId), from: pass.from, to: pass.to },
+        Date.now(),
+        WO_HEADER_MEMORY_KEY,
+      )
+      setWoFiltersOnce({ dealer: pass.dealerId, status: pass.status, includeZero: pass.includeZero })
+    },
+    [],
+  )
   // El dealer de las otras pantallas, para WO to be Billed al entrar (sin rehacer `enterWoToBeBilled`).
   const selectedDealersRef = useRef<string[]>([])
   useEffect(() => {
@@ -448,6 +478,9 @@ export function FilterProvider({ children }: { children: ReactNode }) {
       setInvoiceIgnorePeriod,
       invoiceShowZeroOnce,
       setInvoiceShowZeroOnce,
+      presetWoToBeBilled,
+      woFiltersOnce,
+      clearWoFiltersOnce,
       woDealers,
       setWoDealers,
       woDateRange,

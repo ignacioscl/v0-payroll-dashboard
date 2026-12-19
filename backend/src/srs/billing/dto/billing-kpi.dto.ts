@@ -26,6 +26,17 @@ export class BillingKpiDto {
   @ApiProperty({ example: 7605 }) unbilledServices!: number
   /** Gross value of the unbilled WOs including already-invoiced services. */
   @ApiProperty({ example: 75343.5 }) unbilledWoTotalValue!: number
+  /**
+   * The click of the «WO Not Invoiced» card (plans/plan-wo-not-invoiced-y-bug-buscador-recurring, D3): how many dealers
+   * have work orders that WO to be Billed can show (not imported) with money not invoiced that counts, and the only one
+   * when there is one. Same rule as the rows of /wo-not-invoiced-by-dealer.
+   */
+  @ApiProperty({ example: 3 }) unbilledDealers!: number
+  @ApiProperty({ example: 872, nullable: true, type: Number }) unbilledOnlyDealerId!: number | null
+  /** The only dealer is removed (only with «Include removed dealers»): not a link, WO to be Billed does not take it. */
+  @ApiProperty({ example: false }) unbilledOnlyDealerRemoved!: boolean
+  /** Imported work orders that count in the card: never in WO to be Billed; with any, the card opens the modal (D2). */
+  @ApiProperty({ example: 0 }) unbilledImportedWos!: number
   @ApiProperty({ example: 4.6 }) avgDoneToInvoicedDays!: number
   @ApiProperty({ example: 93.6 }) sentPct!: number
   @ApiProperty({ example: 20 }) unsentStatements!: number
@@ -58,6 +69,29 @@ export class BillingWeekRowDto {
   weekStart!: string
 
   @ApiProperty({ example: 61500 }) invoicedValue!: number
+}
+
+/** A row of the modal «WO Not Invoiced by dealer» (plans/plan-wo-not-invoiced-y-bug-buscador-recurring, A.1). */
+export class WoNotInvoicedDealerRowDto {
+  @ApiProperty({ example: 872 }) dealerId!: number
+  @ApiProperty({ example: 'Southern Palms Mazda' }) dealer!: string
+  /** Work orders with money not invoiced that counts (without «Include zero value», only lines with money). */
+  @ApiProperty({ example: 5 }) wos!: number
+  @ApiProperty({ example: 640 }) value!: number
+}
+
+export class WoNotInvoicedPartDto {
+  @ApiProperty({ example: 18 }) wos!: number
+  @ApiProperty({ example: 2434.17 }) value!: number
+}
+
+/** The modal «WO Not Invoiced by dealer»: the dealers WO to be Billed can show, the imported WO apart, and the total. */
+export class WoNotInvoicedByDealerDto {
+  @ApiProperty({ type: [WoNotInvoicedDealerRowDto] }) rows!: WoNotInvoicedDealerRowDto[]
+  /** Imported work orders (D2): never in WO to be Billed; a line under the table. */
+  @ApiProperty({ type: WoNotInvoicedPartDto }) imported!: WoNotInvoicedPartDto
+  /** Rows + imported, rounded once (the card): the footer of the modal. */
+  @ApiProperty({ type: WoNotInvoicedPartDto }) total!: WoNotInvoicedPartDto
 }
 
 /** WOs Done sin facturar agrupadas por dealer (tabla Unbilled Work by Dealer). */

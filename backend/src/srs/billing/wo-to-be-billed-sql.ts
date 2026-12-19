@@ -94,6 +94,35 @@ export function billableLineSql(f: WoToBeBilledFilter): SqlPart {
   return { sql, params }
 }
 
+/**
+ * «Línea sin invoice» de WO to be Billed: el servicio `isr` de la WO no está en ninguna invoice activa. **Una sola
+ * definición** para el `EXISTS` de la lista, `pendingLines` y `pendingTotalExpr` (plans/plan-wo-not-invoiced-y-bug-buscador-recurring,
+ * A.2). PAREJA de `woServiceNotInvoicedSql` (srs-kpi-generic.ts), la de la tarjeta «WO Not Invoiced» de Business KPIs: hoy
+ * equivalentes (`IS_INVOICE_ACTIVE` = `estado = 1`); lo controla la integración de WO to be Billed contra el KPI, no el gate.
+ */
+export const WO_PENDING_LINE_JOIN =
+  ' LEFT JOIN INVOICE_STATEMENT_INV_REL isir ON isir.id_invoice = isr.id_invoice' +
+  ' AND isir.id_invoice_service = isr.id_service_invoice AND IS_INVOICE_ACTIVE(isir.id_statement) = 1'
+export const WO_PENDING_LINE_WHERE = 'isir.id IS NULL'
+
+/**
+ * «WO Not Invoiced» de una WO (columna y tarjeta de WO to be Billed, D1): precio × cantidad de sus servicios sin invoice
+ * activa, con el mismo `billableLineSql` de `pendingLines` (con Services, solo esos; sin «Include Zero Value», las líneas de
+ * $0 no suman). Es la misma plata que la tarjeta de Business KPIs. Trae sus parámetros (los de Services): van en el lugar
+ * de sus marcadores en cada `SELECT`.
+ */
+export function pendingTotalExpr(f: WoToBeBilledFilter): SqlPart {
+  const line = billableLineSql(f)
+  return {
+    sql:
+      '(SELECT IFNULL(SUM(isr.price * IFNULL(isr.qty, 1)), 0) FROM INVOICE_SERVICE_REL isr' +
+      ' INNER JOIN INVOICE_SERVICE _is ON _is.id = isr.id_service_invoice' +
+      WO_PENDING_LINE_JOIN +
+      ` WHERE isr.id_invoice = i.id AND ${WO_PENDING_LINE_WHERE}${line.sql})`,
+    params: line.params,
+  }
+}
+
 /** Lo que va después de `WHERE 1`, con el `EXISTS` de línea facturable. Exige los alias del FROM de la lista. */
 export function buildWoToBeBilledWhere(f: WoToBeBilledFilter): SqlPart {
   const parts: SqlPart[] = []
@@ -155,9 +184,8 @@ export function buildWoToBeBilledWhere(f: WoToBeBilledFilter): SqlPart {
   add(
     ` AND EXISTS (SELECT 1 FROM INVOICE_SERVICE_REL isr` +
       ` INNER JOIN INVOICE_SERVICE _is ON _is.id = isr.id_service_invoice` +
-      ` LEFT JOIN INVOICE_STATEMENT_INV_REL isir ON isir.id_invoice = isr.id_invoice` +
-      ` AND isir.id_invoice_service = isr.id_service_invoice AND IS_INVOICE_ACTIVE(isir.id_statement) = 1` +
-      ` WHERE isr.id_invoice = i.id AND isir.id IS NULL${line.sql})`,
+      WO_PENDING_LINE_JOIN +
+      ` WHERE isr.id_invoice = i.id AND ${WO_PENDING_LINE_WHERE}${line.sql})`,
     ...line.params,
   )
 

@@ -299,8 +299,10 @@ export const en: Messages = {
     recordsLabel: 'work orders',
     summaryCount: 'Work orders',
     summaryCountHelp: 'Work orders with at least one service that can still be invoiced with the selected Invoice Type and filters.',
-    summaryTotal: 'Total',
-    summaryTotalHelp: 'Sum of the Price column of every work order in the list with these filters, not only the loaded page. With a Services filter, only those services.',
+    summaryTotal: 'WO Total',
+    summaryTotalHelp: 'Sum of the WO Total column of every work order in the list with these filters, not only the loaded page. With a Services filter, only those services.',
+    summaryPending: 'WO Not Invoiced',
+    summaryPendingHelp: 'Sum of the services not invoiced yet of every work order in the list with these filters, not only the loaded page. With a Services filter, only those services.',
     filters: {
       department: 'Department',
       services: 'Services',
@@ -311,7 +313,7 @@ export const en: Messages = {
       approved: 'Approved',
       stock: 'Stock #',
       wo: 'WO #',
-      price: 'Price',
+      price: 'WO Total',
       ro: 'RO#',
       po: 'PO#',
       showDeletedServices: 'Show deleted services',
@@ -342,7 +344,8 @@ export const en: Messages = {
       date: 'Date',
       department: 'Department',
       services: 'Services',
-      price: 'Price',
+      price: 'WO Total',
+      woNotInvoiced: 'WO Not Invoiced',
       ro: 'RO#',
       po: 'PO#',
       age: 'Age',
@@ -1518,7 +1521,7 @@ export const en: Messages = {
     statements:
       'Number of invoices that have at least one billed line whose work date falls in the selected range. Subtitle is Invoiced divided by that count.',
     unbilled:
-      'Value of the services not yet billed on work orders created in the selected date range, in any status (same as the Production Report). Filters by creation date (same rule as the billing list for WOs).',
+      'Value of the services not yet billed on work orders created in the selected date range, in any status (same as the Production Report). Filters by creation date (same rule as the billing list for WOs). Click the card to see it by dealer, or to open WO to be Billed when it is all from one dealer.',
     doneToInvoiced:
       'Average days from work order completion to billing, for WO services whose work date falls in the selected range.',
     sent: 'Share of the invoices with work in the period that were sent to the customer. Subtitle shows how many of them were never sent.',
@@ -1567,6 +1570,13 @@ export const en: Messages = {
       'Each month is when the work was done: work orders by creation date, time punches by punch date, generics by the days in their period. Billed amounts include the invoice discount, no tax. Collected is only collections of those same lines (line payment or invoice paid in full). Unbilled is services on completed work orders not on any active invoice, at gross value. Billing cards use these same lines and amounts; Outstanding AR includes tax. The last month stops at the header end date.',
   },
   businessKpis: {
+    // The modal «WO Not Invoiced by dealer» (plans/plan-wo-not-invoiced-y-bug-buscador-recurring, D4: approved).
+    woNotInvoicedTitle: 'WO Not Invoiced by dealer',
+    woNotInvoicedByCompletion: '{range} · by completion date',
+    woNotInvoicedHint: 'Click a dealer to open WO to be Billed with these work orders.',
+    woNotInvoicedColWo: 'WO',
+    woNotInvoicedColValue: 'Not invoiced',
+    woNotInvoicedImported: 'Imported WO (not in WO to be Billed): {count} · {amount}',
     filterDateDone: 'Filter by completion date',
     includeRemovedDealers: 'Include removed dealers',
     includeRemovedDealersHelp:
@@ -1809,7 +1819,7 @@ export const en: Messages = {
     by: "By",
     compareWithToday: "Compare with today",
     compareIntro:
-      "The report run today, with the same Sunday and dealers, against this Excel. Only the invoices that changed are listed, with the reason.",
+      "The report run today, with the same «As of» date and dealers, against this Excel. Only the invoices that changed are listed, with the reason.",
     compareNoChanges: "No changes: today the report gives the same as this snapshot, invoice by invoice.",
     inSnapshot: "In snapshot",
     today: "Today",
@@ -1859,6 +1869,7 @@ export const en: Messages = {
     columns: {
       checkNumber: "Check #",
       checkDate: "Check Date",
+      reconciliationDate: "Reconciliation Date",
       dealer: "Dealer",
       amount: "Amount",
       total: "Total",
@@ -1906,6 +1917,7 @@ export const en: Messages = {
       dealer: "Dealer",
       checkNumber: "Check #",
       checkDate: "Check Date",
+      reconciliationDate: "Reconciliation Date",
       amount: "Amount",
       notes: "Notes",
       notesPlaceholder: "Optional",
@@ -2042,7 +2054,7 @@ export const en: Messages = {
       item1:
         'Work orders with at least one service that can still be invoiced with the selected Invoice Type and filters. Imported and deleted work orders are not listed.',
       item2:
-        'Price is the total of the work order, including services already invoiced. With a Services filter, Price and Total count only those services.',
+        'WO Total is the total of the work order, including services already invoiced. WO Not Invoiced adds only the services that do not have an invoice yet. With a Services filter, both count only those services.',
       item3:
         'Without “Include Zero Value”, work orders with a total of zero are hidden and zero-price services are not invoiced.',
       item4: 'With only “Completed” selected, the dates are compared against the day the work order was completed.',
@@ -2150,7 +2162,7 @@ export const en: Messages = {
     openInvoices: {
       title: "What this report counts",
       item1:
-        "Work Order invoices created on or before the «As of» Sunday, and TTK and Generic invoices whose DATE TO is on or before that Sunday. Deleted invoices are not included.",
+        "Work Order invoices created on or before the «As of» date, and TTK and Generic invoices whose DATE TO is on or before that date. The date only decides which invoices are included: amounts and days are still counted up to the day you run the report. Most TTK invoices have the Sunday their week closes as DATE TO, so with a weekday «As of» those of that week are not included yet. Deleted invoices are not included.",
       item2:
         "Amounts are what is still owed when you run the report: every payment entered in SRS up to that moment is already taken off.",
       item3:

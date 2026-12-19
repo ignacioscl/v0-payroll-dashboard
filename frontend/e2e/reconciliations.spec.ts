@@ -11,7 +11,7 @@
  * filas, su log y las anotaciones de sus invoices, y recalcula el estado de pago de esas invoices.
  */
 import { chromium, expect, test, type Page } from '@playwright/test'
-import { dealersCombo, E2E_MISSING_USER, E2E_MISSING_USER_REASON, filtersScope, login, pickDealerAndRange } from './helpers'
+import { dealersCombo, E2E_MISSING_USER, E2E_MISSING_USER_REASON, filtersScope, login, noHorizontalScroll, pickDealerAndRange } from './helpers'
 import { exec, ids, localDbMissing, query, scalar, sqlText } from './local-db'
 
 test.skip(E2E_MISSING_USER, E2E_MISSING_USER_REASON)
@@ -249,8 +249,9 @@ test('Reconciliations: «Hide $0 invoices» oculta las de $0, salvo apagado, bus
     const loadedBox = lineBoxes.and(page.locator('[data-state="checked"]'))
     await expect(openBox).toBeDisabled()
     await expect(page.getByRole('button', { name: 'Select all lines' })).toHaveCount(0)
+    // Destildar sale del cheque al momento, sin cartel (plans/plan-wo-not-invoiced-y-bug-buscador-recurring, C1).
     await loadedBox.click()
-    await page.getByRole('alertdialog').getByRole('button', { name: 'Remove', exact: true }).click()
+    await expect(page.getByRole('alertdialog')).toHaveCount(0)
     await expect.poll(() => inCheck(idBilling), { timeout: 30_000 }).toEqual([])
     expect(inCheck(idBilling)).not.toContain(other)
   } finally {
@@ -274,6 +275,130 @@ test('Reconciliations: «Hide $0 invoices» oculta las de $0, salvo apagado, bus
             OR id_statement_inv_rel IN (SELECT r.id FROM INVOICE_STATEMENT_INV_REL r WHERE r.id_statement IN (${ids(all)})));
        REPLACE INTO INVOICE_STATEMENT_PAY_STATUS (id_statement, payment_status, fecha)
          SELECT id, GET_STATEMENT_PAYMENT_STATUS(id), NOW() FROM INVOICE_STATEMENT WHERE id IN (${ids(all)});`,
+    )
+  }
+  expect(created()).toEqual([])
+  expect(scalar(`SELECT GET_STATEMENT_PAYMENT_STATUS(${inv.id});`)).toBe('0')
+})
+
+/**
+ * Destildar en «Open invoices» sin cartel (plans/plan-wo-not-invoiced-y-bug-buscador-recurring, C1; pedido de Alex, Auto
+ * Wax). Con una invoice entera en el cheque y el filtro de WO dejando ver una sola de sus líneas, destildar esa línea pasa
+ * la invoice a líneas **con todas las demás**, no solo las visibles (review 1 de GPT, G1), y mientras se leen las líneas
+ * Complete queda apagado (review 2, G1). Invoices de $7 por línea, sin descuento ni impuesto: el Applied baja justo $7.
+ * Copia del 04/12 (`E2E_LOCAL_DB=srssui5_srs_20261204`). Deja la copia como estaba.
+ */
+test('Reconciliations: destildar sin cartel; con el filtro puesto, la invoice entera pasa a líneas con todas las demás', async ({ page }, testInfo) => {
+  test.setTimeout(300_000)
+  const inv =
+    testInfo.project.name === 'mobile'
+      ? { id: 622896, nro: 'CPP51391', wo: 'CPP51345', lines: 20 }
+      : { id: 623186, nro: 'CPP51431', wo: 'CPP51392', lines: 19 }
+  expect(scalar(`SELECT GET_STATEMENT_PAYMENT_STATUS(${inv.id});`), `invoice ${inv.id} sin cobro antes de empezar`).toBe('0')
+  const checkNumber = `${testInfo.project.name === 'mobile' ? '74' : '75'}${Date.now() % 100_000_000}`
+  const beforeLog = Number(scalar('SELECT IFNULL(MAX(id),0) FROM LOG_CHANGE;'))
+  const beforePending = Number(scalar('SELECT IFNULL(MAX(id),0) FROM PAY_STATUS_PENDING;'))
+  const created = () =>
+    query(`SELECT id FROM BILLING WHERE check_number=${sqlText(checkNumber)} AND id_dealer_provider=79;`, ['id']).map((r) => Number(r.id))
+  const wholeRels = (idBilling: number) =>
+    Number(scalar(`SELECT COUNT(*) FROM BILLING_WO_REL WHERE id_billing=${idBilling} AND id_statement=${inv.id};`))
+  const lineRels = (idBilling: number) =>
+    Number(
+      scalar(
+        `SELECT COUNT(*) FROM BILLING_WO_REL bw JOIN INVOICE_STATEMENT_INV_REL r ON r.id = bw.id_statement_inv_rel
+          WHERE bw.id_billing=${idBilling} AND r.id_statement=${inv.id};`,
+      ),
+    )
+  try {
+    await login(page)
+    await page.goto('/billing/reconciliations')
+    await pickDealerAndRange(page, DEALER, '11/01/2026', '11/30/2026')
+    await page.locator('#recon-check-number').fill(checkNumber)
+    await page.locator('#recon-check-date').fill('2026-11-29')
+    await page.locator('#recon-check-amount').fill('200')
+    await page.getByRole('button', { name: 'Start', exact: true }).click()
+    await expect(page.getByText(`Check ${checkNumber} started`)).toBeVisible({ timeout: 30_000 })
+    const idBilling = created()[0]
+
+    // C2: «Reconciliation Date» en la barra = BILLING.fecha_alta (el día de Start), de solo lectura; y en «Checks».
+    const startedOn = scalar(`SELECT DATE_FORMAT(fecha_alta, '%m/%d/%Y') FROM BILLING WHERE id=${idBilling};`) ?? ''
+    const reconDate = page.locator('#recon-check-reconciliation-date')
+    await expect(reconDate).toHaveValue(startedOn)
+    await expect(reconDate).toHaveAttribute('readonly', '')
+    await page.getByRole('tab', { name: /^Checks/ }).click()
+    const checkRow = page.locator('main tbody tr').filter({ hasText: checkNumber }).first()
+    await expect(checkRow).toContainText(startedOn, { timeout: 30_000 })
+    await noHorizontalScroll(page)
+    await page.getByRole('tab', { name: /^Open invoices/ }).click()
+
+    // La invoice entera en el cheque; destildarla la saca al momento, sin cartel; y se vuelve a tildar.
+    const search = page.getByRole('searchbox', { name: 'Search by Invoice #, VIN / Stock #, PO / RO' })
+    await search.fill(inv.nro)
+    const whole = page.getByRole('checkbox', { name: `Select invoice ${inv.nro}` })
+    await whole.click()
+    await expect.poll(() => wholeRels(idBilling), { timeout: 30_000 }).toBe(1)
+    await expect(whole).toBeChecked({ timeout: 30_000 })
+    await whole.click()
+    await expect(page.getByRole('alertdialog')).toHaveCount(0)
+    await expect.poll(() => wholeRels(idBilling), { timeout: 30_000 }).toBe(0)
+    await expect(whole).not.toBeChecked({ timeout: 30_000 })
+    await whole.click()
+    await expect.poll(() => wholeRels(idBilling), { timeout: 30_000 }).toBe(1)
+    await expect(whole).toBeChecked({ timeout: 30_000 })
+
+    // Sin buscador y con el filtro de una WO: se ve una sola línea de la invoice.
+    await search.fill('')
+    await page.getByPlaceholder(/LFT9750/).fill(inv.wo)
+    await page.getByPlaceholder(/LFT9750/).press('Enter')
+    const invoiceRow = page.locator('main tbody tr').filter({ hasText: inv.nro }).first()
+    await invoiceRow.getByRole('button', { name: 'Show lines' }).click()
+    const lineBoxes = page.getByRole('checkbox', { name: /^Select WO / })
+    await expect(lineBoxes).toHaveCount(1, { timeout: 30_000 })
+    await expect(lineBoxes.first()).toBeChecked()
+
+    // La lectura de todas las líneas (sin filtro) tarda: mientras tanto, Complete apagado.
+    let release: () => void = () => {}
+    const gate = new Promise<void>((r) => (release = r))
+    await page.route(`**/open-invoices/${inv.id}/lines?**`, async (route) => {
+      const url = new URL(route.request().url())
+      if (!url.searchParams.get('wos') && !url.searchParams.get('q')) await gate
+      await route.continue()
+    })
+    await lineBoxes.first().click()
+    await expect(page.getByRole('alertdialog')).toHaveCount(0)
+    const completeBtn = page.getByRole('button', { name: /^Complete( reconciliation)?$/ })
+    await expect(completeBtn).toBeDisabled()
+    expect(wholeRels(idBilling)).toBe(1)
+    release()
+    await expect.poll(() => wholeRels(idBilling), { timeout: 30_000 }).toBe(0)
+    await expect.poll(() => lineRels(idBilling), { timeout: 30_000 }).toBe(inv.lines - 1)
+    // Lo que queda aplicado de la invoice: sus otras líneas, $7 cada una (la entera valía $7 × todas, sin descuento).
+    const linesAmount = Number(
+      scalar(
+        `SELECT IFNULL(SUM(isr.price * IFNULL(isr.qty, 1)), 0) FROM BILLING_WO_REL bw
+           JOIN INVOICE_STATEMENT_INV_REL r ON r.id = bw.id_statement_inv_rel
+           JOIN INVOICE_SERVICE_REL isr ON isr.id_invoice = r.id_invoice AND isr.id_service_invoice = r.id_invoice_service
+          WHERE bw.id_billing=${idBilling} AND r.id_statement=${inv.id};`,
+      ),
+    )
+    expect(Math.round(linesAmount * 100)).toBe((inv.lines - 1) * 700)
+    await expect(completeBtn).toBeEnabled({ timeout: 30_000 })
+    await page.unroute(`**/open-invoices/${inv.id}/lines?**`)
+  } finally {
+    const checks = created()
+    if (checks.length) {
+      exec(
+        `DELETE FROM BILLING_WO_REL WHERE id_billing IN (${ids(checks)});
+         DELETE FROM LOG_CHANGE WHERE id>${beforeLog} AND id_billing IN (${ids(checks)});
+         DELETE FROM BILLING WHERE id IN (${ids(checks)});`,
+      )
+    }
+    exec(
+      `DELETE FROM PAY_STATUS_PENDING WHERE id>${beforePending}
+          AND (id_statement = ${inv.id} OR id_billing IN (${ids(checks.length ? checks : [0])})
+            OR id_statement_inv_rel IN (SELECT r.id FROM INVOICE_STATEMENT_INV_REL r WHERE r.id_statement = ${inv.id}));
+       REPLACE INTO INVOICE_STATEMENT_PAY_STATUS (id_statement, payment_status, fecha)
+         SELECT id, GET_STATEMENT_PAYMENT_STATUS(id), NOW() FROM INVOICE_STATEMENT WHERE id = ${inv.id};`,
     )
   }
   expect(created()).toEqual([])

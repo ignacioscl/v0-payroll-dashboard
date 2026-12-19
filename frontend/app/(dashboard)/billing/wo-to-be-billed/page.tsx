@@ -84,6 +84,8 @@ export default function WoToBeBilledPage() {
     setInvoiceDateFrom,
     setInvoiceDateTo,
     setInvoiceShowZeroOnce,
+    woFiltersOnce,
+    clearWoFiltersOnce,
   } = useFilters()
   // El dealer y el rango son de esta pantalla (combo de a uno, vacíos al entrar como legacy, memoria de 30 minutos:
   // `lib/filters/wo-header-memory.ts`). Se arman al entrar, con el dealer de la otra pantalla ya leído de la cookie.
@@ -111,6 +113,20 @@ export default function WoToBeBilledPage() {
         : { ...filterState.value, departments: NO_IDS, services: NO_IDS },
     [filterState, oneDealer],
   )
+  // El pase desde «WO Not Invoiced» de Business KPIs (A.4): con la barra ya restaurada y el mismo dealer, arranca con el
+  // Status y el Include Zero Value del pase; si el dealer no coincide (alguien cambió la barra), el aviso se descarta. Las
+  // consultas esperan mientras el aviso esté pendiente, así el primer pedido sale con el pase aplicado (review 1, G4).
+  React.useEffect(() => {
+    if (!woHeaderReady || !woFiltersOnce) return
+    if (woFiltersOnce.dealer === oneDealer) {
+      setFilterState({
+        dealer: oneDealer,
+        value: { ...EMPTY_WO_FILTERS, status: woFiltersOnce.status, includeZero: woFiltersOnce.includeZero },
+      })
+    }
+    clearWoFiltersOnce()
+  }, [woHeaderReady, woFiltersOnce, oneDealer, clearWoFiltersOnce])
+  const passPending = woFiltersOnce != null
   const [filterOpen, setFilterOpen] = React.useState(false)
   const [fieldErrors, setFieldErrors] = React.useState<{ invoiceType?: string | null; services?: string | null }>({})
   const [generateOpen, setGenerateOpen] = React.useState(false)
@@ -139,7 +155,7 @@ export default function WoToBeBilledPage() {
 
   const request = React.useMemo(
     () =>
-      gateReady
+      gateReady && !passPending
         ? buildWoFilterRequest({
             idDealer: oneDealer as number,
             dateFrom,
@@ -155,6 +171,7 @@ export default function WoToBeBilledPage() {
         : null,
     [
       gateReady,
+      passPending,
       oneDealer,
       dateFrom,
       dateTo,
@@ -347,12 +364,18 @@ export default function WoToBeBilledPage() {
               label={t('woToBeBilled.summaryTotal')}
               value={fmtMoney(summary.data.total)}
               help={t('woToBeBilled.summaryTotalHelp')}
+            />
+            {/* D1b: la resaltada es lo que falta facturar, la misma plata que la tarjeta de Business KPIs. */}
+            <StatCell
+              label={t('woToBeBilled.summaryPending')}
+              value={fmtMoney(summary.data.pending)}
+              help={t('woToBeBilled.summaryPendingHelp')}
               highlight="total"
             />
           </div>
         ) : (
           <div className={SUMMARY_GRID_CLASS}>
-            {[0, 1].map((i) => (
+            {[0, 1, 2].map((i) => (
               <div key={i} className="h-[72px] animate-pulse rounded-lg border border-border/40 bg-muted/30" />
             ))}
           </div>

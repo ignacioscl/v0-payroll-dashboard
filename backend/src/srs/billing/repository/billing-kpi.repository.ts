@@ -16,6 +16,7 @@ import {
   RemovedDealerDto,
   UnbilledAgingBucketDto,
   UnbilledDealerRowDto,
+  WoNotInvoicedByDealerDto,
 } from '../dto/billing-kpi.dto'
 import { billableLines, groupIncomeServices, groupServiceVehicles, serviceName, type IncomeCar } from '../income-services-math'
 import { SrsKpiFilter } from '../../shared/kpi/srs-kpi-filter'
@@ -29,7 +30,13 @@ import {
 } from '../../shared/kpi/srs-kpi-dealer-filter'
 import { enumerateWeekBuckets, fillWeeklyGaps, weekEndInclusive } from '../../shared/kpi/srs-kpi-week'
 import { applyZeroFilter, woHasPositiveTotalSql } from '../../shared/kpi/srs-kpi-zero-filter'
+import { centsToMoney, sumMoneyToCents } from '../../shared/kpi/srs-kpi-row-money'
 import { woServiceNotInvoicedSql } from '../../shared/kpi/srs-kpi-generic'
+import {
+  woNotInvoicedCountedLineSql,
+  woNotInvoicedFromWhereSql,
+  woNotInvoicedLineSql,
+} from '../../shared/kpi/srs-kpi-wo-not-invoiced'
 import {
   billedBaseOpts,
   billedStatementCohortSql,
@@ -102,22 +109,15 @@ export class BillingKpiRepository {
   }
 
   async getBillingKpis(filter: SrsKpiFilter): Promise<BillingKpiDto> {
-    const {
-      idDealerProvider,
-      idUsuario,
-      dealerIds,
-      fechaDesde,
-      fechaHasta,
-      includeZero,
-      filterDateDone,
-      skipDealerRestriction,
-    } = filter
-    const woZero = applyZeroFilter(includeZero, woHasPositiveTotalSql('i'))
-    const inv = buildDealerFilterSql('invoice', idUsuario, dealerIds, skipDealerRestriction, removedDealersProvider(filter))
-    const invPeriodParams = [idDealerProvider, ...inv.params, fechaDesde, fechaHasta]
+    const { idDealerProvider, fechaDesde, fechaHasta, includeZero } = filter
     // WO Not Invoiced follows the same "Filter Date Completed" switch as the cards and the
-    // Closing Report, so the three still add up with the box ticked (Tarea 10).
-    const unbilledPeriodCol = woPeriodColumn(filterDateDone)
+    // Closing Report, so the three still add up with the box ticked (Tarea 10). One shared rule (A.1).
+    const notInvoiced = woNotInvoicedFromWhereSql(filter)
+    const pendingLine = woNotInvoicedLineSql()
+    // The click of the card (D3) comes in the same answer as the money: how many dealers the modal would list, its only
+    // one, and how many imported WO count (those open the modal, D2/G3). Imported WO are never in WO to be Billed.
+    const countedLine = woNotInvoicedCountedLineSql(includeZero)
+    const billableDealer = `CASE WHEN ${countedLine} AND i.wo_imported = 0 THEN c.id END`
     const { wo, ttk, gen } = billedBaseOpts(filter)
 
     // Income cards value the work billed with the discount of its invoice (C1).
@@ -139,19 +139,14 @@ export class BillingKpiRepository {
       this.srs.query(
       `SELECT COUNT(DISTINCT i.id) AS unbilledWos,
               ROUND(IFNULL(SUM(isr.price * IFNULL(isr.qty, 1)), 0), 2) AS unbilledWoTotalValue,
-              IFNULL(SUM(CASE WHEN isr.id_invoice IS NOT NULL AND ${woServiceNotInvoicedSql()} THEN 1 ELSE 0 END), 0) AS unbilledServices,
-              ROUND(IFNULL(SUM(CASE WHEN isr.id_invoice IS NOT NULL AND ${woServiceNotInvoicedSql()}
-                THEN isr.price * IFNULL(isr.qty, 1) END), 0), 2) AS unbilledValue
-       FROM INVOICE i
-       ${inv.join}
-       LEFT JOIN INVOICE_SERVICE_REL isr ON isr.id_invoice = i.id
-       WHERE i.estado = 1
-         AND i.id_dealer_provider = ?
-         ${inv.and}
-         ${woStatusFilterSql(filterDateDone, WorkflowStatus.DONE)}
-         AND ${unbilledPeriodCol} >= ? AND ${unbilledPeriodCol} < DATE_ADD(?, INTERVAL 1 DAY)
-         AND WO_IS_FULL_INVOICED(i.id) = 0${woZero}`,
-        invPeriodParams,
+              IFNULL(SUM(CASE WHEN ${pendingLine} THEN 1 ELSE 0 END), 0) AS unbilledServices,
+              ROUND(IFNULL(SUM(CASE WHEN ${pendingLine}
+                THEN isr.price * IFNULL(isr.qty, 1) END), 0), 2) AS unbilledValue,
+              COUNT(DISTINCT ${billableDealer}) AS unbilledDealers,
+              CASE WHEN COUNT(DISTINCT ${billableDealer}) = 1 THEN MAX(${billableDealer}) END AS unbilledOnlyDealerId,
+              COUNT(DISTINCT CASE WHEN ${countedLine} AND i.wo_imported = 1 THEN i.id END) AS unbilledImportedWos
+       ${notInvoiced.sql}`,
+        notInvoiced.params,
       ),
       this.srs.query(woMoney.sql, woMoney.params),
       this.srs.query(ttkMoney.sql, ttkMoney.params),
@@ -175,6 +170,12 @@ export class BillingKpiRepository {
     const genInRange = money(genRow.invoicedInRange)
     const invoicedValue = roundMoney(woTotal + ttkTotal + genTotal)
     const statementsIssued = Number(i.statementsIssued ?? 0)
+    const unbilledOnlyDealerId = u.unbilledOnlyDealerId == null ? null : Number(u.unbilledOnlyDealerId)
+    // A removed dealer (only with «Include removed dealers») is not a link: WO to be Billed does not take it (403).
+    const unbilledOnlyDealerRemoved =
+      unbilledOnlyDealerId != null && filter.includeRemovedDealers
+        ? (await this.removedDealersOfProvider(idDealerProvider)).some((d) => d.dealerId === unbilledOnlyDealerId)
+        : false
 
     return {
       invoicedValue,
@@ -184,6 +185,10 @@ export class BillingKpiRepository {
       unbilledValue: money(u.unbilledValue),
       unbilledServices: Number(u.unbilledServices ?? 0),
       unbilledWoTotalValue: money(u.unbilledWoTotalValue),
+      unbilledDealers: Number(u.unbilledDealers ?? 0),
+      unbilledOnlyDealerId,
+      unbilledOnlyDealerRemoved,
+      unbilledImportedWos: Number(u.unbilledImportedWos ?? 0),
       avgDoneToInvoicedDays: money(woRow.avgDoneToInvoicedDays),
       sentPct: money(i.sentPct),
       unsentStatements: Number(i.unsentStatements ?? 0),
@@ -197,6 +202,58 @@ export class BillingKpiRepository {
       genericInvoicedValue: genTotal,
       genericInvoicedInRangeValue: genInRange,
       genericInvoicedOutsideRangeValue: this.splitOutside(genTotal, genInRange),
+    }
+  }
+
+  /**
+   * The modal «WO Not Invoiced by dealer» (A.1): one query with the shared rule, grouped by the dealer of the WO department
+   * and whether the WO is imported. The rows are the dealers WO to be Billed can show; the imported WO go apart (D2). The
+   * money comes without rounding by group: each row is rounded, and the total once over the sum (the card's rounding).
+   */
+  async getWoNotInvoicedByDealer(filter: SrsKpiFilter): Promise<WoNotInvoicedByDealerDto> {
+    const notInvoiced = woNotInvoicedFromWhereSql(filter)
+    const counted = woNotInvoicedCountedLineSql(filter.includeZero)
+    const rows: { dealerId: unknown; imported: unknown; wos: unknown; value: unknown }[] = await this.srs.query(
+      `SELECT c.id AS dealerId, IFNULL(i.wo_imported, 0) AS imported,
+              COUNT(DISTINCT CASE WHEN ${counted} THEN i.id END) AS wos,
+              IFNULL(SUM(CASE WHEN ${woNotInvoicedLineSql()} THEN isr.price * IFNULL(isr.qty, 1) END), 0) AS value
+       ${notInvoiced.sql}
+       GROUP BY c.id, IFNULL(i.wo_imported, 0)`,
+      notInvoiced.params,
+    )
+    // The money stays as the exact DECIMAL of the base: each row and the total are rounded once, like ROUND(SUM(…), 2)
+    // of the card, so the footer gives the card's cent (code review M3).
+    const billable = new Map<number, { wos: number; values: unknown[] }>()
+    const imported: unknown[] = []
+    const all: unknown[] = []
+    let importedWos = 0
+    let totalWos = 0
+    for (const r of rows) {
+      const wos = Number(r.wos ?? 0)
+      totalWos += wos
+      all.push(r.value)
+      if (Number(r.imported) === 1) {
+        importedWos += wos
+        imported.push(r.value)
+        continue
+      }
+      const id = Number(r.dealerId)
+      const prev = billable.get(id) ?? { wos: 0, values: [] }
+      billable.set(id, { wos: prev.wos + wos, values: [...prev.values, r.value] })
+    }
+    const cents = (values: unknown[]) => sumMoneyToCents(values)
+    const ids = [...billable.entries()].filter(([, v]) => v.wos > 0 || cents(v.values) !== 0).map(([id]) => id)
+    const names = await this.dealerNames(filter.idDealerProvider, ids)
+    const out = ids
+      .map((id) => {
+        const v = billable.get(id) as { wos: number; values: unknown[] }
+        return { dealerId: id, dealer: names.get(id) ?? String(id), wos: v.wos, value: centsToMoney(cents(v.values)) }
+      })
+      .sort((a, b) => b.value - a.value || a.dealer.localeCompare(b.dealer))
+    return {
+      rows: out,
+      imported: { wos: importedWos, value: centsToMoney(cents(imported)) },
+      total: { wos: totalWos, value: centsToMoney(cents(all)) },
     }
   }
 
@@ -357,11 +414,7 @@ export class BillingKpiRepository {
   async incomeByDealerForRange(
     filter: SrsKpiFilter,
   ): Promise<Map<number, Omit<IncomeByDealerRowDto, 'dealer'>>> {
-    const { idDealerProvider, idUsuario, dealerIds, fechaDesde, fechaHasta, includeZero, filterDateDone, skipDealerRestriction } =
-      filter
-    const woZero = applyZeroFilter(includeZero, woHasPositiveTotalSql('i'))
-    const inv = buildDealerFilterSql('invoice', idUsuario, dealerIds, skipDealerRestriction, removedDealersProvider(filter))
-    const unbilledPeriodCol = woPeriodColumn(filterDateDone)
+    const notInvoiced = woNotInvoicedFromWhereSql(filter)
     const { wo, ttk, gen } = billedBaseOpts(filter)
     const byDealer = { groupBy: 'dealer' as const, productionValue: true }
     const woQ = woBilledLinesSql({ ...wo, ...byDealer })
@@ -372,19 +425,11 @@ export class BillingKpiRepository {
     const [unbilledRows, woRows, ttkRows, genRows] = await Promise.all([
       this.srs.query(
         `SELECT c.id AS dealerId,
-                ROUND(IFNULL(SUM(CASE WHEN isr.id_invoice IS NOT NULL AND ${woServiceNotInvoicedSql()}
+                ROUND(IFNULL(SUM(CASE WHEN ${woNotInvoicedLineSql()}
                   THEN isr.price * IFNULL(isr.qty, 1) END), 0), 2) AS unbilledValue
-         FROM INVOICE i
-         ${inv.join}
-         LEFT JOIN INVOICE_SERVICE_REL isr ON isr.id_invoice = i.id
-         WHERE i.estado = 1
-           AND i.id_dealer_provider = ?
-           ${inv.and}
-           ${woStatusFilterSql(filterDateDone, WorkflowStatus.DONE)}
-           AND ${unbilledPeriodCol} >= ? AND ${unbilledPeriodCol} < DATE_ADD(?, INTERVAL 1 DAY)
-           AND WO_IS_FULL_INVOICED(i.id) = 0${woZero}
+         ${notInvoiced.sql}
          GROUP BY c.id`,
-        [idDealerProvider, ...inv.params, fechaDesde, fechaHasta],
+        notInvoiced.params,
       ),
       this.srs.query(woQ.sql, woQ.params),
       this.srs.query(ttkQ.sql, ttkQ.params),

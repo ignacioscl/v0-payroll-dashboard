@@ -288,6 +288,8 @@ export interface Messages {
     summaryCountHelp: string
     summaryTotal: string
     summaryTotalHelp: string
+    summaryPending: string
+    summaryPendingHelp: string
     filters: {
       department: string
       services: string
@@ -330,6 +332,7 @@ export interface Messages {
       department: string
       services: string
       price: string
+      woNotInvoiced: string
       ro: string
       po: string
       age: string
@@ -1531,6 +1534,12 @@ export interface Messages {
     collectionsByMonth: string
   }
   businessKpis: {
+    woNotInvoicedTitle: string
+    woNotInvoicedByCompletion: string
+    woNotInvoicedHint: string
+    woNotInvoicedColWo: string
+    woNotInvoicedColValue: string
+    woNotInvoicedImported: string
     filterDateDone: string
     includeRemovedDealers: string
     includeRemovedDealersHelp: string
@@ -1807,6 +1816,7 @@ export interface Messages {
     columns: {
       checkNumber: string
       checkDate: string
+      reconciliationDate: string
       dealer: string
       amount: string
       total: string
@@ -1854,6 +1864,7 @@ export interface Messages {
       dealer: string
       checkNumber: string
       checkDate: string
+      reconciliationDate: string
       amount: string
       notes: string
       notesPlaceholder: string

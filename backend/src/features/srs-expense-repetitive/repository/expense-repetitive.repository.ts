@@ -43,7 +43,11 @@ export class ExpenseRepetitiveRepository extends BaseRepository<ExpenseRepetitiv
     return this.findOne({ where: { id, idDealerProvider } })
   }
 
-  /** Reglas activas de la empresa con nombres y conteo de dealers; `page` base 0. */
+  /**
+   * Reglas activas de la empresa con nombres y conteo de dealers; `page` base 0. El buscador mira la descripción, la
+   * compañía y la categoría (pedido de Juan del 09/12/2026: buscaba solo la descripción). Los joins van en `base`, antes
+   * del conteo, para que la cuenta y la página filtren igual.
+   */
   async listActive(input: {
     idDealerProvider: number
     term?: string
@@ -51,15 +55,17 @@ export class ExpenseRepetitiveRepository extends BaseRepository<ExpenseRepetitiv
     pageSize: number
   }): Promise<{ rows: RuleListRow[]; total: number }> {
     const base = this.createQueryBuilder('r')
+      .leftJoin(GenericData, 'gco', 'gco.id = r.idCompany')
+      .leftJoin(GenericData, 'gca', 'gca.id = r.idCategory')
       .where('r.idDealerProvider = :prov', { prov: input.idDealerProvider })
       .andWhere('r.status = 1')
     const term = input.term?.trim()
-    if (term) base.andWhere('r.description LIKE :term', { term: `%${term}%` })
+    if (term) {
+      base.andWhere('(r.description LIKE :term OR gco.name LIKE :term OR gca.name LIKE :term)', { term: `%${term}%` })
+    }
     const total = await base.clone().getCount()
     const { entities, raw } = await base
       .clone()
-      .leftJoin(GenericData, 'gco', 'gco.id = r.idCompany')
-      .leftJoin(GenericData, 'gca', 'gca.id = r.idCategory')
       .addSelect('gco.name', 'companyName')
       .addSelect('gca.name', 'categoryName')
       .addSelect(

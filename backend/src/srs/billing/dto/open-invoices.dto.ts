@@ -3,7 +3,7 @@ import { Transform, Type } from 'class-transformer'
 import { IsInt, IsNotEmpty, IsOptional, IsString, Matches, Max, Min } from 'class-validator'
 
 import { isYmd } from '../../payroll/snapshot/payroll-dates'
-import { isSundayYmd, openInvoicesToday, type OpenInvoiceBucket } from '../open-invoice-aging'
+import { openInvoicesToday, type OpenInvoiceBucket } from '../open-invoice-aging'
 
 function parseBool({ value }: { value: unknown }): boolean | undefined {
   if (value === undefined || value === null || value === '') return undefined
@@ -12,9 +12,9 @@ function parseBool({ value }: { value: unknown }): boolean | undefined {
   return undefined
 }
 
-/** Query of Reports › Open Invoices (screen and Excel): the «As of» Sunday and the dealer combo. */
+/** Query of Reports › Open Invoices (screen and Excel): the «As of» date and the dealer combo. */
 export class OpenInvoicesQueryDto {
-  @ApiProperty({ description: '«As of» Sunday (YYYY-MM-DD), not in the future', example: '2026-09-27' })
+  @ApiProperty({ description: '«As of» date (YYYY-MM-DD), any day not in the future', example: '2026-09-27' })
   @IsString()
   @Matches(/^\d{4}-\d{2}-\d{2}$/)
   asOf!: string
@@ -33,15 +33,18 @@ export class OpenInvoicesQueryDto {
   includeRemovedDealers?: boolean
 }
 
-export const OPEN_INVOICES_AS_OF_ERROR = 'As of must be a Sunday, not in the future.'
+export const OPEN_INVOICES_AS_OF_ERROR = 'As of must be a valid date, not in the future.'
 
-/** `asOf` is a real date, a Sunday and not after today in New York (§4.2, T4). */
+/**
+ * `asOf` is a real date and not after today in New York. Any day of the week (Tammy, Auto Wax, 12/18/2026; before, only
+ * Sundays): the date only decides which invoices enter (plans/plan-wo-not-invoiced-y-bug-buscador-recurring, part D).
+ */
 export function isValidOpenInvoicesAsOf(asOf: string, now: Date = new Date()): boolean {
   if (!isYmd(asOf)) return false
   const [y, m, d] = asOf.split('-').map(Number)
   const dt = new Date(Date.UTC(y, m - 1, d))
   if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== m - 1 || dt.getUTCDate() !== d) return false
-  return isSundayYmd(asOf) && asOf <= openInvoicesToday(now)
+  return asOf <= openInvoicesToday(now)
 }
 
 export class OpenInvoiceSummaryRowDto {
