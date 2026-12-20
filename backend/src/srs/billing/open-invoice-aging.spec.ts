@@ -2,7 +2,6 @@
 import {
   buildOpenInvoiceRows,
   daysBetweenYmd,
-  isSundayYmd,
   lastSundayYmd,
   openInvoiceBucket,
   openInvoiceDaysStart,
@@ -97,10 +96,6 @@ describe('lastSundayYmd (New York)', () => {
     expect(lastSundayYmd(new Date('2026-09-28T16:00:00Z'))).toBe('2026-09-27')
     // Saturday 10/03 23:30 in New York = Sunday 10/04 03:30 UTC.
     expect(lastSundayYmd(new Date('2026-10-04T03:30:00Z'))).toBe('2026-09-27')
-  })
-  it('isSundayYmd', () => {
-    expect(isSundayYmd('2026-09-27')).toBe(true)
-    expect(isSundayYmd('2026-09-28')).toBe(false)
   })
 })
 

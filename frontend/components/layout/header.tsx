@@ -11,7 +11,7 @@ import { DealerMultiSelect } from '@/components/filters/dealer-multi-select'
 import { IncomeYearFilter } from '@/components/filters/income-year-filter'
 import { ClosingPeriodFilter } from '@/components/filters/closing-period-filter'
 import { closingScopeOfPath } from '@/hooks/use-closing-pay-periods'
-import { SundayFilter } from '@/components/filters/sunday-filter'
+import { AsOfFilter } from '@/components/filters/as-of-filter'
 import { DistrictMultiSelect } from '@/components/filters/district-multi-select'
 import { getDefaultDateRange } from '@/lib/filters/date-range-presets'
 import { resolveOpenRange, type InvoiceDateMode } from '@/lib/filters/date-range-open-ends'
@@ -232,7 +232,7 @@ export function Header() {
             ) : filters.date === 'month' ? (
               <ClosingPeriodFilter scope={closingScope} className="min-w-0 shrink" />
             ) : filters.date === 'sunday' ? (
-              <SundayFilter className="shrink-0" withLabel />
+              <AsOfFilter className="shrink-0" withLabel />
             ) : filters.date === 'woToBeBilled' ? (
               <DateRangePicker value={woDateRange} onChange={setWoDateRange} triggerMarker={WO_DATE_TRIGGER} />
             ) : (
@@ -316,7 +316,7 @@ export function Header() {
                 ) : filters.date === 'month' ? (
                   <ClosingPeriodFilter scope={closingScope} stacked className="w-full" />
                 ) : filters.date === 'sunday' ? (
-                  <SundayFilter className="w-full" />
+                  <AsOfFilter className="w-full" />
                 ) : filters.date === 'woToBeBilled' ? (
                   <DateRangePicker value={woDateRange} onChange={setWoDateRange} triggerMarker={WO_DATE_TRIGGER} />
                 ) : (

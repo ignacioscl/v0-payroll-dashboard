@@ -32,14 +32,15 @@ import {
   Users,
   Wrench,
   FileBarChart,
-  type LucideIcon,
 } from 'lucide-react'
 import { KPICard } from '@/components/dashboard/kpi-card'
 import { ChartCardSkeleton } from '@/components/dashboard/chart-card-skeleton'
 import { PieceworkDiffDialog } from '@/components/dashboard/piecework-diff-dialog'
 import { UnbilledByDealerTable } from '@/components/dashboard/unbilled-by-dealer-table'
+import { WoNotInvoicedDialog } from '@/components/dashboard/wo-not-invoiced-dialog'
 import { RemovedDealersSwitch } from '@/components/filters/removed-dealers-switch'
 import { PageHeading } from '@/components/layout/page-heading'
+import { PanelTabsList, PanelTabTrigger } from '@/components/shared/panel-tabs'
 import { ReportRulesNotice } from '@/components/shared/report-rules-notice'
 import { useRemovedDealersSwitch } from '@/hooks/use-removed-dealers-available'
 import {
@@ -49,16 +50,16 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { Tabs, TabsContent } from '@/components/ui/tabs'
 import { Switch } from '@/components/ui/switch'
 import { Label } from '@/components/ui/label'
 import { useFilters } from '@/lib/filter-context'
 import { formatDateParam } from '@/lib/ttk/map-header-filters'
 import { useTranslation, type TranslateFn } from '@/lib/i18n/locale-context'
 import { useSrsMe } from '@/lib/auth/use-srs-me'
-import { canAccessBusinessKpis } from '@/lib/auth/payroll-access'
+import { canAccessBusinessKpis, canAccessWoToBeBilled } from '@/lib/auth/payroll-access'
+import { WO_STATUS_COMPLETED } from '@/lib/srs-wo-to-be-billed-api'
 import { formatUsCalendarDate } from '@/lib/format-us-datetime'
-import { cn } from '@/lib/utils'
 import {
   fetchBillingKpi,
   fetchBillingByWeek,
@@ -177,7 +178,7 @@ const KPI_CARD_GRID = 'grid gap-4 grid-cols-[repeat(auto-fit,minmax(min(100%,20r
 
 export default function BusinessKpisPage() {
   const { t } = useTranslation()
-  const { dateRange, selectedDealers, filtersHydrated } = useFilters()
+  const { dateRange, selectedDealers, filtersHydrated, presetWoToBeBilled } = useFilters()
   const { user, hasPermission } = useSrsMe()
   // Todas las tabs piden «Report Pro > Business KPIs» (148), el mismo permiso que abre la pantalla (tema 10 de
   // plans/plan-reunion-juan-18-11; antes Production Report 47 y Time Tracking > Payroll 93).
@@ -192,6 +193,7 @@ export default function BusinessKpisPage() {
   // WO Production está oculta (sin botón): la pestaña y sus consultas siguen en el
   // código para volver a mostrarla, pero no se pide nada mientras no se elija.
   const [activeTab, setActiveTab] = useState('billing')
+  const [woNotInvoicedOpen, setWoNotInvoicedOpen] = useState(false)
 
   const idDealer = useMemo(() => selectedDealers.join(','), [selectedDealers])
 
@@ -345,6 +347,35 @@ export default function BusinessKpisPage() {
     : undefined
   // Resumen al lado del título Income: la suma de lo que muestran las cuatro tarjetas.
   const unbilledShown = b ? dollars(b.unbilledValue) : undefined
+  // La tarjeta «WO Not Invoiced» (plans/plan-wo-not-invoiced-y-bug-buscador-recurring, D3): con un solo dealer que el
+  // usuario puede abrir, sin importadas, va directo a WO to be Billed con el pase; si no, abre el modal; con $0, nada.
+  const canOpenWoToBeBilled = canAccessWoToBeBilled(user, hasPermission)
+  // Mientras la tarjeta se vuelve a pedir (p. ej. al volver de facturar en WO to be Billed) no hace nada: con los datos
+  // viejos podría ir directo a un dealer que ya no tiene nada (code review, M2).
+  const unbilledFresh = Boolean(b) && !bill.isFetching
+  const unbilledDirect = Boolean(
+    unbilledFresh &&
+      b &&
+      canOpenWoToBeBilled &&
+      b.unbilledDealers === 1 &&
+      b.unbilledOnlyDealerId != null &&
+      !b.unbilledOnlyDealerRemoved &&
+      b.unbilledImportedWos === 0,
+  )
+  const unbilledModal = Boolean(unbilledFresh && b && !unbilledDirect && (b.unbilledDealers > 0 || b.unbilledImportedWos > 0))
+  const passToWoToBeBilled = (dealerId: number) =>
+    presetWoToBeBilled({
+      dealerId,
+      from: headerRange.fechaDesde,
+      to: headerRange.fechaHasta,
+      status: filterDateDone ? [WO_STATUS_COMPLETED] : [],
+      includeZero,
+    })
+  const openWoNotInvoiced = () => {
+    setWoNotInvoicedOpen(true)
+    // La tarjeta y el modal, de la misma lectura (review 1 de GPT, M1).
+    void bill.refetch()
+  }
   const incomeTotalShown =
     invoicedShown !== undefined && unbilledShown !== undefined
       ? sumShown(invoicedShown, unbilledShown)
@@ -431,28 +462,28 @@ export default function BusinessKpisPage() {
       </div>
 
       <Tabs value={activeTab} onValueChange={setActiveTab} className="gap-5">
-        <TabsList className="grid h-auto w-full grid-cols-2 gap-1.5 rounded-xl border border-border/60 bg-muted/25 p-1.5 shadow-sm sm:grid-cols-4">
+        <PanelTabsList className="grid-cols-2 sm:grid-cols-4">
           {canSeeTabs ? (
             <>
-              <KpiTabTrigger
+              <PanelTabTrigger
                 value="billing"
                 icon={Receipt}
                 label={t('mockKpis.tabBilling')}
                 accent="sky"
               />
-              <KpiTabTrigger
+              <PanelTabTrigger
                 value="collections"
                 icon={Landmark}
                 label={t('mockKpis.tabCollections')}
                 accent="amber"
               />
-              <KpiTabTrigger
+              <PanelTabTrigger
                 value="punch"
                 icon={Fingerprint}
                 label={t('mockKpis.tabPunch')}
                 accent="violet"
               />
-              <KpiTabTrigger
+              <PanelTabTrigger
                 value="payroll"
                 icon={HandCoins}
                 label={t('mockKpis.tabPayroll')}
@@ -460,7 +491,7 @@ export default function BusinessKpisPage() {
               />
             </>
           ) : null}
-        </TabsList>
+        </PanelTabsList>
 
         <TabsContent value="production" className="space-y-6">
           <div className="flex items-center gap-3">
@@ -611,11 +642,27 @@ export default function BusinessKpisPage() {
               value={b ? fmtMoney(b.unbilledValue) : '—'}
               icon={<Hourglass className="h-5 w-5" />}
               variant="danger"
+              href={unbilledDirect ? '/billing/wo-to-be-billed' : undefined}
+              onNavigate={unbilledDirect && b?.unbilledOnlyDealerId != null ? () => passToWoToBeBilled(b.unbilledOnlyDealerId as number) : undefined}
+              onClick={unbilledModal ? openWoNotInvoiced : undefined}
             />
             <KPICard inline help={t('businessKpisHelp.ttkInvoiced')} loading={bill.isLoading} title={t('mockKpis.ttkInvoiced')} value={b ? fmtMoney(b.ttkInvoicedValue) : '—'} icon={<Fingerprint className="h-5 w-5" />} variant="info" subtitle={billingSplitSubtitle(b, b?.ttkInvoicedValue, b?.ttkInvoicedInRangeValue, t)} />
             <KPICard inline help={t('businessKpisHelp.woInvoiced')} loading={bill.isLoading} title={t('mockKpis.woInvoiced')} value={b ? fmtMoney(b.woInvoicedValue) : '—'} icon={<Wrench className="h-5 w-5" />} variant="success" subtitle={billingSplitSubtitle(b, b?.woInvoicedValue, b?.woInvoicedInRangeValue, t)} />
             <KPICard inline help={t('businessKpisHelp.genericInvoiced')} loading={bill.isLoading} title={t('mockKpis.genericInvoiced')} value={b ? fmtMoney(b.genericInvoicedValue) : '—'} icon={<FileBarChart className="h-5 w-5" />} variant="violet" subtitle={billingSplitSubtitle(b, b?.genericInvoicedValue, b?.genericInvoicedInRangeValue, t)} />
             </div>
+            <WoNotInvoicedDialog
+              open={woNotInvoicedOpen}
+              onOpenChange={setWoNotInvoicedOpen}
+              params={billingKpiParams}
+              rangeLabel={headerRangeLabel ?? ""}
+              byCompletion={filterDateDone}
+              canOpenWoToBeBilled={canOpenWoToBeBilled}
+              removedIds={removedDealers.removedIds}
+              onDealerNavigate={(dealerId) => {
+                passToWoToBeBilled(dealerId)
+                setWoNotInvoicedOpen(false)
+              }}
+            />
           </section>
 
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
@@ -865,76 +912,3 @@ function KpiErrorBanner({ q }: { q: { isLoading: boolean; isError: boolean; erro
   )
 }
 
-type KpiTabAccent = 'emerald' | 'sky' | 'amber' | 'violet' | 'rose'
-
-const kpiTabAccentStyles: Record<
-  KpiTabAccent,
-  { icon: string; ring: string; label: string }
-> = {
-  emerald: {
-    icon: 'group-data-[state=active]:bg-emerald-500 group-data-[state=active]:text-white group-data-[state=active]:shadow-emerald-500/35',
-    ring: 'group-data-[state=active]:ring-emerald-500/25',
-    label: 'group-data-[state=active]:text-emerald-950',
-  },
-  sky: {
-    icon: 'group-data-[state=active]:bg-accent group-data-[state=active]:text-white group-data-[state=active]:shadow-accent/35',
-    ring: 'group-data-[state=active]:ring-accent/25',
-    label: 'group-data-[state=active]:text-accent',
-  },
-  amber: {
-    icon: 'group-data-[state=active]:bg-amber-500 group-data-[state=active]:text-white group-data-[state=active]:shadow-amber-500/35',
-    ring: 'group-data-[state=active]:ring-amber-500/25',
-    label: 'group-data-[state=active]:text-amber-950',
-  },
-  violet: {
-    icon: 'group-data-[state=active]:bg-violet-500 group-data-[state=active]:text-white group-data-[state=active]:shadow-violet-500/35',
-    ring: 'group-data-[state=active]:ring-violet-500/25',
-    label: 'group-data-[state=active]:text-violet-950',
-  },
-  rose: {
-    icon: 'group-data-[state=active]:bg-rose-500 group-data-[state=active]:text-white group-data-[state=active]:shadow-rose-500/35',
-    ring: 'group-data-[state=active]:ring-rose-500/25',
-    label: 'group-data-[state=active]:text-rose-950',
-  },
-}
-
-function KpiTabTrigger({
-  value,
-  icon: Icon,
-  label,
-  accent,
-}: {
-  value: string
-  icon: LucideIcon
-  label: string
-  accent: KpiTabAccent
-}) {
-  const styles = kpiTabAccentStyles[accent]
-
-  return (
-    <TabsTrigger
-      value={value}
-      className={cn(
-        'group h-auto min-h-[3.25rem] w-full flex-none flex-col items-center justify-center gap-1.5 rounded-lg border border-transparent px-2 py-2.5 sm:flex-row sm:justify-start sm:gap-2.5 sm:px-3',
-        'text-muted-foreground transition-all duration-200',
-        'hover:bg-background/70 hover:text-foreground',
-        'data-[state=active]:border-border/70 data-[state=active]:bg-background data-[state=active]:shadow-md',
-        styles.ring,
-        styles.label,
-      )}
-    >
-      <span
-        className={cn(
-          'flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-background/90 text-muted-foreground ring-1 ring-border/50 shadow-sm transition-all duration-200',
-          'group-data-[state=active]:scale-105 group-data-[state=active]:shadow-md',
-          styles.icon,
-        )}
-      >
-        <Icon className="h-[1.125rem] w-[1.125rem]" strokeWidth={2.25} />
-      </span>
-      <span className="max-w-full truncate text-center text-xs font-semibold leading-tight sm:text-left sm:text-sm">
-        {label}
-      </span>
-    </TabsTrigger>
-  )
-}

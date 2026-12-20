@@ -51,6 +51,12 @@ export interface BillingKpi {
   unbilledValue: number
   unbilledServices: number
   unbilledWoTotalValue: number
+  /** The click of the «WO Not Invoiced» card (D3): dealers with money not invoiced that WO to be Billed can show. */
+  unbilledDealers: number
+  unbilledOnlyDealerId: number | null
+  unbilledOnlyDealerRemoved: boolean
+  /** Imported WO that count in the card: with any, the card opens the modal (D2). */
+  unbilledImportedWos: number
   avgDoneToInvoicedDays: number
   sentPct: number
   unsentStatements: number
@@ -240,6 +246,16 @@ export const fetchBillingByWeek = (params: KpiQueryParams) =>
   getKpi<BillingWeekPoint[]>('billing/by-week', params)
 export const fetchUnbilledAging = (params: KpiQueryParams) =>
   getKpi<UnbilledAgingBucket[]>('billing/unbilled-aging', params)
+/** The modal «WO Not Invoiced by dealer» (plans/plan-wo-not-invoiced-y-bug-buscador-recurring, A.3). */
+export interface WoNotInvoicedByDealer {
+  rows: Array<{ dealerId: number; dealer: string; wos: number; value: number }>
+  imported: { wos: number; value: number }
+  total: { wos: number; value: number }
+}
+
+export const fetchWoNotInvoicedByDealer = (params: KpiQueryParams) =>
+  getKpi<WoNotInvoicedByDealer>('billing/wo-not-invoiced-by-dealer', params)
+
 export const fetchUnbilledByDealer = (params: KpiQueryParams) =>
   getKpi<UnbilledDealerRow[]>('billing/unbilled-by-dealer', params)
 /** One dealer of one year of Income by Dealer (`GET kpis/billing/income-by-dealer`). */

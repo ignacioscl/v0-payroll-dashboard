@@ -299,8 +299,10 @@ export const es: Messages = {
     recordsLabel: 'WO',
     summaryCount: 'WO',
     summaryCountHelp: 'WO con al menos un servicio que todavía se puede facturar con el Invoice Type y los filtros elegidos.',
-    summaryTotal: 'Total',
-    summaryTotalHelp: 'Suma de la columna Price de todas las WO de la lista con estos filtros, no solo la página cargada. Con un filtro de Services, solo esos servicios.',
+    summaryTotal: 'WO Total',
+    summaryTotalHelp: 'Suma de la columna WO Total de todas las WO de la lista con estos filtros, no solo de la página cargada. Con el filtro Services, solo esos servicios.',
+    summaryPending: 'WO sin facturar',
+    summaryPendingHelp: 'Suma de los servicios todavía sin invoice de todas las WO de la lista con estos filtros, no solo de la página cargada. Con el filtro Services, solo esos servicios.',
     filters: {
       department: 'Department',
       services: 'Services',
@@ -311,7 +313,7 @@ export const es: Messages = {
       approved: 'Approved',
       stock: 'Stock #',
       wo: 'WO #',
-      price: 'Price',
+      price: 'WO Total',
       ro: 'RO#',
       po: 'PO#',
       showDeletedServices: 'Mostrar servicios eliminados',
@@ -342,7 +344,8 @@ export const es: Messages = {
       date: 'Fecha',
       department: 'Department',
       services: 'Services',
-      price: 'Price',
+      price: 'WO Total',
+      woNotInvoiced: 'WO sin facturar',
       ro: 'RO#',
       po: 'PO#',
       age: 'Antigüedad',
@@ -1522,7 +1525,7 @@ export const es: Messages = {
     statements:
       'Cantidad de facturas que tienen al menos una línea facturada cuya fecha de trabajo cae en el rango seleccionado. El subtítulo es Facturado dividido por esa cantidad.',
     unbilled:
-      'Valor de los servicios todavía sin facturar de las órdenes creadas en el rango de fechas seleccionado, en cualquier estado (igual que el Production Report). Filtra por fecha de creación (mismo criterio que el listado de billing para OT).',
+      'Valor de los servicios todavía sin facturar de las órdenes creadas en el rango de fechas seleccionado, en cualquier estado (igual que el Production Report). Filtra por fecha de creación (mismo criterio que el listado de billing para OT). Hacé clic en la tarjeta para verlo por dealer, o para abrir WO to be Billed si es todo de un dealer.',
     doneToInvoiced:
       'Días promedio entre completar la orden de trabajo y facturarla, para servicios WO cuya fecha de trabajo cae en el rango seleccionado.',
     sent: 'Porcentaje de esas facturas (trabajo del período) enviadas al cliente. El subtítulo muestra cuántas de ellas nunca se enviaron.',
@@ -1571,6 +1574,13 @@ export const es: Messages = {
       'Cada mes es cuándo se hizo el trabajo: órdenes de trabajo por fecha de creación, ponchadas por fecha de punch, genéricos por los días del período. Lo facturado incluye el descuento de la factura, sin impuesto. Cobrado es solo lo cobrado de esas mismas líneas (pago de la línea o factura paga entera). Sin facturar son servicios de OT terminadas que no están en ninguna factura activa, en bruto. Las tarjetas de Facturación usan estas mismas líneas y montos; CxC pendiente incluye impuesto. El último mes se corta en la fecha hasta del encabezado.',
   },
   businessKpis: {
+    // El modal «WO Not Invoiced by dealer» (plans/plan-wo-not-invoiced-y-bug-buscador-recurring, D4: aprobados).
+    woNotInvoicedTitle: 'WO sin facturar por dealer',
+    woNotInvoicedByCompletion: '{range} · por fecha de terminado',
+    woNotInvoicedHint: 'Hacé clic en un dealer para abrir WO to be Billed con estas WO.',
+    woNotInvoicedColWo: 'WO',
+    woNotInvoicedColValue: 'Sin facturar',
+    woNotInvoicedImported: 'WO importadas (no están en WO to be Billed): {count} · {amount}',
     filterDateDone: 'Filtrar por fecha de terminación',
     includeRemovedDealers: 'Incluir dealers eliminados',
     includeRemovedDealersHelp:
@@ -1818,7 +1828,7 @@ export const es: Messages = {
     by: "Por",
     compareWithToday: "Comparar con hoy",
     compareIntro:
-      "El reporte corrido hoy, con el mismo domingo y los mismos dealers, contra este Excel. Solo aparecen las invoices que cambiaron, con el motivo.",
+      "El reporte corrido hoy, con la misma fecha «As of» y los mismos dealers, contra este Excel. Solo aparecen las invoices que cambiaron, con el motivo.",
     compareNoChanges: "Sin cambios: hoy el reporte da lo mismo que esta foto, invoice por invoice.",
     inSnapshot: "En la foto",
     today: "Hoy",
@@ -1868,6 +1878,7 @@ export const es: Messages = {
     columns: {
       checkNumber: "Cheque #",
       checkDate: "Fecha del cheque",
+      reconciliationDate: "Fecha de conciliación",
       dealer: "Dealer",
       amount: "Monto",
       total: "Total",
@@ -1915,6 +1926,7 @@ export const es: Messages = {
       dealer: "Dealer",
       checkNumber: "Cheque #",
       checkDate: "Fecha del cheque",
+      reconciliationDate: "Fecha de conciliación",
       amount: "Monto",
       notes: "Notas",
       notesPlaceholder: "Opcional",
@@ -2051,7 +2063,7 @@ export const es: Messages = {
       item1:
         'WO con al menos un servicio que todavía se puede facturar con el Invoice Type y los filtros elegidos. Las WO importadas y las eliminadas no aparecen.',
       item2:
-        'Price es el total de la WO, incluidos los servicios que ya tienen invoice. Con un filtro de Services, Price y Total cuentan solo esos servicios.',
+        'WO Total es el total de la WO, con los servicios ya facturados. WO sin facturar suma solo los servicios que todavía no tienen invoice. Con el filtro Services, las dos cuentan solo esos servicios.',
       item3:
         'Sin «Include Zero Value», las WO con total cero no se muestran y los servicios con precio cero no se facturan.',
       item4: 'Con solo «Completed» elegido, las fechas se comparan contra el día en que la WO pasó a Completed.',
@@ -2151,7 +2163,7 @@ export const es: Messages = {
     openInvoices: {
       title: "Qué cuenta este reporte",
       item1:
-        "Las invoices de Work Orders creadas hasta el domingo «As of», y las TTK y Generic con DATE TO hasta ese domingo. Las invoices borradas no entran.",
+        "Las invoices de Work Orders creadas hasta la fecha «As of», y las TTK y Generic con DATE TO hasta esa fecha. La fecha solo decide qué invoices entran: los importes y los días se siguen contando hasta el día en que se corre el reporte. La mayoría de las TTK tienen como DATE TO el domingo en que cierra su semana: con un «As of» en día de semana, las de esa semana todavía no entran. Las invoices borradas no entran.",
       item2:
         "Los importes son lo que falta cobrar en el momento en que se corre el reporte: todo pago cargado en SRS hasta ese momento ya está descontado.",
       item3:

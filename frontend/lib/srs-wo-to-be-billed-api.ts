@@ -110,7 +110,10 @@ export interface WoToBeBilledRow {
   make: string | null
   model: string | null
   color: string | null
+  /** «WO Total» (antes «Price»): el total de la WO, con lo ya facturado. */
   total: number
+  /** «WO Not Invoiced»: lo que todavía no tiene invoice; la misma plata que la tarjeta de Business KPIs. */
+  pending: number
   approved: number | null
   approvedDate: string | null
   approverName: string | null
@@ -140,6 +143,7 @@ export interface WoToBeBilledListResponse {
 export interface WoToBeBilledSummary {
   count: number
   total: number
+  pending: number
 }
 
 export interface WoToBeBilledConfig {

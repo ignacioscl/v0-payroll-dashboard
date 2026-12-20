@@ -74,6 +74,14 @@ export function moneyToCents(value: unknown): number {
   return fixedPointToCents(toFixedPoint(value))
 }
 
+/**
+ * Several DECIMALs from the base added exactly, then rounded once like ROUND(SUM(x), 2) of MySQL: the footer of «WO Not
+ * Invoiced by dealer» gives the same cent as the card (plans/plan-wo-not-invoiced-y-bug-buscador-recurring, code review M3).
+ */
+export function sumMoneyToCents(values: unknown[]): number {
+  return fixedPointToCents(values.reduce<bigint>((acc, v) => acc + toFixedPoint(v), ZERO))
+}
+
 export function centsToMoney(cents: number): number {
   return cents / 100
 }

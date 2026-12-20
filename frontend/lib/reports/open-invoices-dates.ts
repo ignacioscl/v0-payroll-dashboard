@@ -1,6 +1,7 @@
 /**
- * Fechas de Reports › Open Invoices (plans/plan-reporte-javier §4.3): el «As of» es un domingo, no futuro, en hora de
- * Nueva York (la del «Generated» del Excel). Mismo criterio que `lastSundayYmd` del backend (open-invoice-aging.ts).
+ * Fechas de Reports › Open Invoices (plans/plan-reporte-javier §4.3): el «As of» es una fecha, no futura, en hora de
+ * Nueva York (la del «Generated» del Excel). Cualquier día desde el 18/12/2026 (pedido de Tammy, Auto Wax; antes, solo
+ * domingos); por defecto, el último domingo (mismo criterio que `lastSundayYmd` del backend, open-invoice-aging.ts).
  * Siempre `YYYY-MM-DD` armados por componentes, sin `toISOString()` sobre horas locales (regla mysql-date-ranges).
  */
 
@@ -32,11 +33,11 @@ export function lastSundayNyYmd(now: Date = new Date()): string {
   return localDateToYmd(today)
 }
 
-/** Un domingo que no es futuro (el backend valida lo mismo y contesta 400 si no). */
+/** Una fecha real que no es futura (el backend valida lo mismo y contesta 400 si no). */
 export function isValidAsOf(ymd: string, now: Date = new Date()): boolean {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(ymd)) return false
   const d = ymdToLocalDate(ymd)
-  return localDateToYmd(d) === ymd && d.getDay() === 0 && ymd <= todayNyYmd(now)
+  return localDateToYmd(d) === ymd && ymd <= todayNyYmd(now)
 }
 
 /** Instante ISO → «10/01/2026 10:12 AM» en Nueva York, como el «Generated» del Excel. */

@@ -14,7 +14,7 @@ import {
 } from '@/components/billing/reconciliation-filters'
 import { ReconciliationListTable } from '@/components/billing/reconciliation-list-table'
 import { ReconciliationWorkspace, type WorkspaceTab } from '@/components/billing/reconciliation-workspace'
-import { SUMMARY_GRID_CLASS, StatCell } from '@/components/billing/invoice-summary-strip'
+import { SUMMARY_GRID_CLASS, StatCell, StatCellSkeleton } from '@/components/billing/invoice-summary-strip'
 import { ContentSkeleton } from '@/components/layout/content-skeleton'
 import { PageHeading } from '@/components/layout/page-heading'
 import { ReportRulesNotice } from '@/components/shared/report-rules-notice'
@@ -202,7 +202,7 @@ function ReconciliationsPageContent() {
         ) : (
           <div className={SUMMARY_GRID_CLASS}>
             {[0, 1, 2, 3, 4].map((i) => (
-              <div key={i} className="h-[72px] animate-pulse rounded-lg border border-border/40 bg-muted/30" />
+              <StatCellSkeleton key={i} />
             ))}
           </div>
         )

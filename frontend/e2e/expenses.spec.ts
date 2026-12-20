@@ -305,6 +305,34 @@ test.describe.serial('Expenses — full path (F7)', () => {
     await noHorizontalScroll(page)
   })
 
+  test('Recurring: the search finds a rule by its company and its category, and the X brings everything back', async ({ page }) => {
+    // plans/plan-wo-not-invoiced-y-bug-buscador-recurring, parte B (Juan, 09/12: «el search no filtra»). Copia local del
+    // 04/12: «Expenses October 2026» de Auto Wax USA · Chemical y de Romaol · Software (ninguna lo dice en la descripción).
+    await login(page)
+    await page.goto('/expenses/recurring')
+    const input = page.locator('main input[type="search"]').first()
+    await expect(input).toBeVisible()
+    const rows = page.locator('main table tbody tr')
+    await expect(rows.filter({ hasText: 'Romaol' }).first()).toBeVisible()
+    await expect(rows.filter({ hasText: 'Auto Wax USA' }).first()).toBeVisible()
+
+    await input.fill('Romaol')
+    await expect(rows.filter({ hasText: 'Auto Wax USA' })).toHaveCount(0)
+    await expect(rows.filter({ hasText: 'Romaol' }).first()).toBeVisible()
+
+    await input.fill('chemical')
+    await expect(rows.filter({ hasText: 'Romaol' })).toHaveCount(0)
+    await expect(rows.filter({ hasText: 'Chemical' }).first()).toBeVisible()
+
+    const clear = input.locator('xpath=..').getByRole('button', { name: 'Clear search' })
+    await clear.click()
+    await expect(input).toHaveValue('')
+    await expect(input).toBeFocused()
+    await expect(rows.filter({ hasText: 'Romaol' }).first()).toBeVisible()
+    await expect(rows.filter({ hasText: 'Auto Wax USA' }).first()).toBeVisible()
+    await noHorizontalScroll(page)
+  })
+
   test('cleanup: delete the group, restore it from «Show deleted», delete everything', async ({ page }) => {
     await login(page)
     await page.goto('/expenses')

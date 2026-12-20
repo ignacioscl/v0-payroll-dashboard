@@ -28,6 +28,9 @@ function invalidateWoLists(queryClient: QueryClient) {
   void queryClient.invalidateQueries({ queryKey: [WO_TO_BE_BILLED_LIST_KEY] })
   void queryClient.invalidateQueries({ queryKey: [WO_TO_BE_BILLED_SUMMARY_KEY] })
   void queryClient.invalidateQueries({ queryKey: [WO_TO_BE_BILLED_CONFIG_KEY] })
+  // Business KPIs: la tarjeta «WO Not Invoiced», su modal y el clic no quedan viejos al volver con «atrás» después de
+  // facturar o borrar (la caché guarda 60 s; plans/plan-wo-not-invoiced-y-bug-buscador-recurring, A.3).
+  void queryClient.invalidateQueries({ queryKey: ['srs-kpi'] })
 }
 
 /** Generar crea invoices: también cambian las listas de Invoices. */

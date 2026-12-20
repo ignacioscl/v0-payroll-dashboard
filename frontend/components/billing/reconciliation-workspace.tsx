@@ -1,8 +1,9 @@
 'use client'
 
 import * as React from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { zodResolver } from '@hookform/resolvers/zod'
-import { AlertTriangle, Banknote, CheckCircle2, Loader2, MoreHorizontal, Pause, Play, Plus, Save, Trash2 } from 'lucide-react'
+import { AlertTriangle, Banknote, CheckCircle2, FileText, ListChecks, Loader2, MoreHorizontal, Pause, Play, Plus, Save, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { z } from 'zod'
 
@@ -29,8 +30,11 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from '@/components/ui/form'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { PanelTabsList, PanelTabTrigger } from '@/components/shared/panel-tabs'
+import { Tabs, TabsContent } from '@/components/ui/tabs'
 import {
+  RECON_LINES_KEY,
+  RECON_OPEN_KEY,
   useChangeReconciliationItems,
   useCompleteReconciliation,
   useDeleteReconciliation,
@@ -45,6 +49,7 @@ import {
   checkFieldError,
   checkFieldsErrors,
 } from '@/lib/billing/reconciliation-check-rules'
+import { woUsDate } from '@/lib/billing/wo-to-be-billed-format'
 import { useFormWithFocus } from '@/lib/forms/use-form-with-focus'
 import { useTranslation } from '@/lib/i18n/locale-context'
 import { fmtMoney } from '@/lib/kpi-money'
@@ -155,6 +160,7 @@ export function ReconciliationWorkspace({
   const [askDelete, setAskDelete] = React.useState(false)
 
 
+  const queryClient = useQueryClient()
   const start = useStartReconciliation()
   const save = useSaveReconciliation()
   const items = useChangeReconciliationItems()
@@ -164,7 +170,11 @@ export function ReconciliationWorkspace({
   const onceSave = useSingleFlight()
   const onceComplete = useSingleFlight()
   const onceDelete = useSingleFlight()
-  const busy = start.isPending || save.isPending || complete.isPending || remove.isPending
+  // Un tilde en curso (y el detalle del cheque que se vuelve a pedir después) también cuenta: Complete no puede cerrar el
+  // cheque con el Applied de antes de una baja que todavía no llegó (review 2 de GPT, G1 de
+  // plans/plan-wo-not-invoiced-y-bug-buscador-recurring).
+  const busy =
+    start.isPending || save.isPending || complete.isPending || remove.isPending || pending.size > 0 || detailQuery.isFetching
 
   const schema = React.useMemo(
     () =>
@@ -305,16 +315,46 @@ export function ReconciliationWorkspace({
   const onItemsChange = React.useCallback(
     async (change: ItemsChange): Promise<boolean> => {
       if (checkId == null) return false
-      setPending((prev) => new Set([...prev, ...change.keys]))
+      // Las claves quedan pendientes desde el clic: durante la lectura que arma el pedido (`build`) y la escritura.
+      let keys = change.keys
+      setPending((prev) => new Set([...prev, ...keys]))
       try {
+        let add = change.add
+        let remove = change.remove
+        if (change.build) {
+          let built: Awaited<ReturnType<NonNullable<ItemsChange['build']>>>
+          try {
+            built = await change.build()
+          } catch (err) {
+            // La lectura falló: no se manda nada.
+            toast.error(reconciliationErrorText(err, t))
+            return false
+          }
+          if (!built) return false
+          add = built.add
+          remove = built.remove
+          if (built.keys?.length) {
+            const extra = built.keys
+            keys = [...keys, ...extra]
+            setPending((prev) => new Set([...prev, ...extra]))
+          }
+        }
         await items.mutateAsync({
           id: checkId,
-          add: change.add,
-          remove: change.remove,
+          add,
+          remove,
         })
+        if (change.build) {
+          // Pasar una invoice entera a líneas: las casillas siguen pendientes hasta que llegan la fila de la invoice y sus
+          // líneas con los vínculos nuevos, así otro destildado no manda la invoice entera que ya salió (code review, M1).
+          await Promise.all([
+            queryClient.refetchQueries({ queryKey: [RECON_OPEN_KEY], type: 'active' }),
+            queryClient.refetchQueries({ queryKey: [RECON_LINES_KEY], type: 'active' }),
+          ])
+        }
         setRowErrors((prev) => {
           const next = new Map(prev)
-          change.keys.forEach((k) => next.delete(k))
+          keys.forEach((k) => next.delete(k))
           return next
         })
         return true
@@ -336,12 +376,12 @@ export function ReconciliationWorkspace({
       } finally {
         setPending((prev) => {
           const next = new Set(prev)
-          change.keys.forEach((k) => next.delete(k))
+          keys.forEach((k) => next.delete(k))
           return next
         })
       }
     },
-    [checkId, items, t],
+    [checkId, items, queryClient, t],
   )
 
   const onRemoveItems = React.useCallback(
@@ -501,7 +541,13 @@ export function ReconciliationWorkspace({
             id={formId}
             noValidate
             onSubmit={handleSubmit((values) => (loaded ? onSave(values) : onStart(values)))}
-            className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] items-start gap-3 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,2fr)_auto]"
+            className={cn(
+              'grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] items-start gap-3',
+              // Con un cheque cargado la barra suma «Reconciliation Date» (C2): una columna más en compu.
+              detail
+                ? 'lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,2fr)_auto]'
+                : 'lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,2fr)_auto]',
+            )}
           >
             <div className="hidden min-w-0 space-y-2 sm:block">
               <Label htmlFor="recon-check-dealer">{t('reconciliations.modal.dealer')}</Label>
@@ -526,6 +572,19 @@ export function ReconciliationWorkspace({
             {field('checkDate', t('reconciliations.modal.checkDate'), (p) => (
               <Input id="recon-check-date" type="date" {...p} />
             ))}
+            {detail ? (
+              <div className="min-w-0 space-y-2">
+                <Label htmlFor="recon-check-reconciliation-date">{t('reconciliations.modal.reconciliationDate')}</Label>
+                {/* El día en que se apretó Start (`BILLING.fecha_alta`, C2): se graba solo y no se cambia. */}
+                <Input
+                  id="recon-check-reconciliation-date"
+                  value={woUsDate(detail.createdOn)}
+                  readOnly
+                  tabIndex={-1}
+                  className="bg-muted/50"
+                />
+              </div>
+            ) : null}
             {field('amount', t('reconciliations.modal.amount'), (p) => (
               <Input id="recon-check-amount" inputMode="decimal" autoComplete="off" placeholder="0.00" {...p} />
             ))}
@@ -567,19 +626,26 @@ export function ReconciliationWorkspace({
 
       {/* ------------------------------------------------------------ solapas */}
       <Tabs value={tab} onValueChange={(v) => onTabChange(v as WorkspaceTab)} className="mt-4 min-w-0">
-        <TabsList>
-          <TabsTrigger value="open" className="cursor-pointer">
-            {t('reconciliations.modal.tabOpen', { n: openCount ?? '…' })}
-          </TabsTrigger>
-          <TabsTrigger value="items" className="cursor-pointer">
-            {t('reconciliations.modal.tabInCheck', { n: detail?.items ?? 0 })}
-          </TabsTrigger>
-          <TabsTrigger value="checks" className="cursor-pointer">
-            {t('reconciliations.workspace.tabChecks', {
-              n: checksCount ?? '…',
-            })}
-          </TabsTrigger>
-        </TabsList>
+        <PanelTabsList className="grid-cols-3">
+          <PanelTabTrigger
+            value="open"
+            icon={FileText}
+            label={t('reconciliations.modal.tabOpen', { n: openCount ?? '…' })}
+            accent="sky"
+          />
+          <PanelTabTrigger
+            value="items"
+            icon={ListChecks}
+            label={t('reconciliations.modal.tabInCheck', { n: detail?.items ?? 0 })}
+            accent="emerald"
+          />
+          <PanelTabTrigger
+            value="checks"
+            icon={Banknote}
+            label={t('reconciliations.workspace.tabChecks', { n: checksCount ?? '…' })}
+            accent="violet"
+          />
+        </PanelTabsList>
         <TabsContent value="open" forceMount className="mt-3 min-w-0 data-[state=inactive]:hidden">
           {dealerOfCheck != null ? (
             <ReconciliationOpenInvoices

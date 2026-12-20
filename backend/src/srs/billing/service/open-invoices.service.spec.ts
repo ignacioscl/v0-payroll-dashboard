@@ -99,9 +99,11 @@ async function exportToWorkbook(m: Mocks, ctx: SrsContext, query: Record<string,
 
 describe('As of', () => {
   const now = new Date('2026-10-01T15:00:00Z')
-  it('a Sunday not in the future passes; anything else is 400', () => {
-    expect(isValidOpenInvoicesAsOf('2026-09-27', now)).toBe(true)
-    expect(isValidOpenInvoicesAsOf('2026-09-28', now)).toBe(false) // Monday
+  it('any real day not in the future passes (Tammy, 12/18/2026); a future day or a bad date is 400', () => {
+    expect(isValidOpenInvoicesAsOf('2026-09-27', now)).toBe(true) // Sunday
+    expect(isValidOpenInvoicesAsOf('2026-09-30', now)).toBe(true) // Wednesday
+    expect(isValidOpenInvoicesAsOf('2026-10-01', now)).toBe(true) // today in New York
+    expect(isValidOpenInvoicesAsOf('2026-10-02', now)).toBe(false) // future
     expect(isValidOpenInvoicesAsOf('2026-10-04', now)).toBe(false) // future Sunday
     expect(isValidOpenInvoicesAsOf('2026-02-30', now)).toBe(false)
     expect(isValidOpenInvoicesAsOf('27/09/2026', now)).toBe(false)
@@ -109,7 +111,7 @@ describe('As of', () => {
 
   it('the endpoint answers 400 with the field', async () => {
     const m = makeMocks([])
-    await expect(m.service.getReport(ADMIN, { asOf: '2026-09-28', idDealer: '10' } as never)).rejects.toBeInstanceOf(BadRequestException)
+    await expect(m.service.getReport(ADMIN, { asOf: '2026-02-30', idDealer: '10' } as never)).rejects.toBeInstanceOf(BadRequestException)
     expect(m.repository.openRows).not.toHaveBeenCalled()
   })
 })
@@ -189,6 +191,15 @@ describe('export', () => {
     m.srs.query.mockImplementation(async (sql: string) => (sql.includes('COUNT(DISTINCT') ? [{ n: 1 }] : []))
     await expect(m.service.export(RESTRICTED, { asOf: '2026-09-27', idDealer: '10,20' } as never, {} as never)).rejects.toBeInstanceOf(ForbiddenException)
     expect(m.snapshots.save).not.toHaveBeenCalled()
+  })
+
+  it('a weekday «As of» (Tammy, 12/18/2026): the Excel says that day and the rule 1 of the date', async () => {
+    const m = makeMocks(rows)
+    const wb = await exportToWorkbook(m, ADMIN, { asOf: '2026-09-30', idDealer: '10,20' })
+    const infoRows = wb.getWorksheet('Report Info')!.getSheetValues().slice(2).map((r) => (r as unknown[]).slice(1, 3))
+    expect(infoRows).toContainEqual(['As of', '09/30/2026'])
+    expect(infoRows.some((r) => String(r[1]).startsWith('Work Order invoices created on or before the «As of» date'))).toBe(true)
+    expect(m.repository.openRows.mock.calls[0][0]).toMatchObject({ asOf: '2026-09-30' })
   })
 
   it('Report Info first with the snapshot and the 8 rules; Invoices = Summary = screen to the cent', async () => {

@@ -72,6 +72,12 @@ export class BillingKpiService {
     return this.repository.getBillingByWeek(buildSrsKpiFilter(ctx, query))
   }
 
+  /** The modal «WO Not Invoiced by dealer» (A.1): permission 148 and the filter of the card, like getBillingKpis. */
+  async getWoNotInvoicedByDealer(ctx: SrsContext, query: SrsKpiQueryDto) {
+    await this.assertBusinessKpis(ctx)
+    return this.repository.getWoNotInvoicedByDealer(buildSrsKpiFilter(ctx, query))
+  }
+
   async getUnbilledByDealer(ctx: SrsContext, query: SrsKpiQueryDto) {
     await this.assertBusinessKpis(ctx)
     return this.repository.getUnbilledByDealer(buildSrsKpiFilter(ctx, query))

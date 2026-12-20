@@ -3,7 +3,7 @@
 import * as React from 'react'
 import type { ColumnDef, Row } from '@tanstack/react-table'
 import { useQueryClient } from '@tanstack/react-query'
-import { AlertTriangle, ChevronDown, ChevronRight, CheckSquare, FileSearch, Info, Loader2, Trash2 } from 'lucide-react'
+import { AlertTriangle, ChevronDown, ChevronRight, CheckSquare, FileSearch, Info, Loader2 } from 'lucide-react'
 import { toast } from 'sonner'
 
 import { WoNumberFilter } from '@/components/billing/wo-number-filter'
@@ -14,7 +14,6 @@ import { StateBlock } from '@/components/shared/state-block'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
-import { ConfirmActionDialog } from '@/components/ui/confirm-action-dialog'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { RECON_LINES_KEY, useOpenInvoiceLines, useOpenInvoices } from '@/hooks/use-reconciliations'
 import { woUsDate } from '@/lib/billing/wo-to-be-billed-format'
@@ -36,6 +35,12 @@ export type ItemsChange = {
   add?: CheckItemRef[]
   remove?: number[]
   keys: string[]
+  /**
+   * Arma el pedido antes de mandarlo (plans/plan-wo-not-invoiced-y-bug-buscador-recurring, C1): pasar a líneas una invoice
+   * entera con el buscador puesto lee primero todas sus líneas. Las `keys` quedan pendientes desde el clic, durante la
+   * lectura y la escritura, como una sola operación (Complete espera). `null` = no se manda nada.
+   */
+  build?: () => Promise<{ add?: CheckItemRef[]; remove?: number[]; keys?: string[] } | null>
 }
 
 export const invoiceKey = (idStatement: number) => `s:${idStatement}`
@@ -170,20 +175,9 @@ export function ReconciliationOpenInvoices({
   }
   const shownSelectable = rows.filter((r) => shownPart(r) != null).length
 
-  // Destildar algo que ya está en el cheque lo devuelve a impaga: pide confirmación, como «In this check» (review de
-  // código R8). El pedido sale recién al confirmar.
-  const [askRemove, setAskRemove] = React.useState<ItemsChange | null>(null)
-  const [removing, setRemoving] = React.useState(false)
-  const confirmRemove = async () => {
-    if (!askRemove) return
-    setRemoving(true)
-    try {
-      await onChange(askRemove)
-    } finally {
-      setRemoving(false)
-      setAskRemove(null)
-    }
-  }
+  // Destildar algo que ya está en el cheque lo devuelve a impaga al momento, sin cartel, como legacy (pedido de Alex,
+  // Auto Wax, 02/12/2026; decisión de Ignacio del 18/12: plans/plan-wo-not-invoiced-y-bug-buscador-recurring, C1 y D6).
+  // El tacho y «Remove selected» de «In this check» siguen pidiendo confirmación.
   // La casilla del encabezado llama a la versión al día de «Select all shown» sin rehacer las columnas.
   const selectAllRef = React.useRef(selectAllShown)
   React.useEffect(() => {
@@ -255,7 +249,7 @@ export function ReconciliationOpenInvoices({
               onCheckedChange={() => {
                 // Tildada (ya en el cheque): destildarla la quita, como el tacho de «In this check».
                 if (wholeInCheck)
-                  setAskRemove({
+                  void onChange({
                     remove: [r.idBillingWoRel as number],
                     keys: [key],
                   })
@@ -401,7 +395,6 @@ export function ReconciliationOpenInvoices({
         pending={pending}
         rowErrors={rowErrors}
         onChange={onChange}
-        onAskRemove={setAskRemove}
         blockAdd={!includeZero && row.original.total === 0}
       />
     ),
@@ -517,24 +510,6 @@ export function ReconciliationOpenInvoices({
           density="compact"
         />
       }
-      <ConfirmActionDialog
-        open={askRemove != null}
-        onOpenChange={(open) => {
-          if (!open && !removing) setAskRemove(null)
-        }}
-        tone="danger"
-        icon={Trash2}
-        title={t('reconciliations.confirm.removeTitleOne')}
-        description={t('reconciliations.confirm.removeTextOne')}
-        cancelLabel={t('reconciliations.confirm.cancel')}
-        confirmLabel={t('reconciliations.confirm.remove')}
-        confirmIcon={Trash2}
-        pending={removing}
-        pendingLabel={t('reconciliations.confirm.processing')}
-        onConfirm={() => {
-          void confirmRemove()
-        }}
-      />
     </div>
   )
 }
@@ -547,7 +522,6 @@ function OpenInvoiceLines({
   pending,
   rowErrors,
   onChange,
-  onAskRemove,
   blockAdd = false,
 }: {
   invoice: OpenInvoiceRow
@@ -561,8 +535,6 @@ function OpenInvoiceLines({
   pending: ReadonlySet<string>
   rowErrors: ReadonlyMap<string, string>
   onChange: (change: ItemsChange) => Promise<boolean>
-  /** Una baja pide confirmación antes de salir (R8). */
-  onAskRemove: (change: ItemsChange) => void
   /**
    * Invoice de $0 con «Hide $0 invoices» en uso: sigue en la lista solo porque ya está en el cheque. Se puede sacar lo
    * cargado, pero no agregar líneas (review 2 G1 del plan ocultar-invoices-en-cero).
@@ -570,22 +542,47 @@ function OpenInvoiceLines({
   blockAdd?: boolean
 }) {
   const { t } = useTranslation()
+  const queryClient = useQueryClient()
   const query = useOpenInvoiceLines(invoice.idStatement, params)
   const lines = React.useMemo(() => query.data?.results ?? [], [query.data])
   const openLines = lines.filter((l) => l.state === 'open')
+  // Mientras la invoice está pendiente (p. ej. pasándose a líneas), ninguna de sus casillas se toca: dos conversiones con
+  // la misma invoice entera chocarían (review 3 de GPT, M1).
+  const invoicePending = pending.has(invoiceKey(invoice.idStatement))
 
   const toggle = React.useCallback(
     (l: OpenInvoiceLine) => {
       const key = lineKey(l.idStatementInvRel)
-      if (l.state === 'this_check' && l.idBillingWoRel != null) onAskRemove({ remove: [l.idBillingWoRel], keys: [key] })
+      if (l.state === 'this_check' && l.idBillingWoRel != null) void onChange({ remove: [l.idBillingWoRel], keys: [key] })
       else if (l.state === 'this_check' && invoice.inThisCheck === 'whole' && invoice.idBillingWoRel != null) {
         // La invoice está entera en el cheque: sacar una línea es pasarla a líneas. La entera sale y entran las demás,
-        // en un solo pedido (D20, review de código R6): si algo falla, no queda nada a medias.
-        const rest = lines.filter((x) => x.idStatementInvRel !== l.idStatementInvRel && x.state === 'this_check')
-        onAskRemove({
-          remove: [invoice.idBillingWoRel],
-          add: rest.map((x) => ({ idStatementInvRel: x.idStatementInvRel })),
-          keys: [key, invoiceKey(invoice.idStatement), ...rest.map((x) => lineKey(x.idStatementInvRel))],
+        // en un solo pedido (D20, review de código R6): si algo falla, no queda nada a medias. Las demás son **todas** las
+        // de la invoice, no solo las que deja ver el buscador (review 1 de GPT, G1): con filtros se leen sin filtros.
+        const idBillingWoRel = invoice.idBillingWoRel
+        const filtered = params.q.trim() !== '' || params.wos.length > 0
+        const restOf = (all: OpenInvoiceLine[]) =>
+          all.filter((x) => x.idStatementInvRel !== l.idStatementInvRel && x.state === 'this_check')
+        void onChange({
+          keys: [key, invoiceKey(invoice.idStatement)],
+          build: async () => {
+            let all = lines
+            if (filtered) {
+              const unfiltered = { ...params, q: '', wos: [] as string[] }
+              // Siempre al servidor (`staleTime: 0`): el pedido se arma con las líneas de ahora, no con una copia guardada.
+              const res = await queryClient.fetchQuery({
+                queryKey: [RECON_LINES_KEY, invoice.idStatement, unfiltered],
+                queryFn: () => fetchOpenInvoiceLines(invoice.idStatement, unfiltered),
+                staleTime: 0,
+              })
+              all = res.results
+            }
+            const rest = restOf(all)
+            return {
+              remove: [idBillingWoRel],
+              add: rest.map((x) => ({ idStatementInvRel: x.idStatementInvRel })),
+              keys: rest.map((x) => lineKey(x.idStatementInvRel)),
+            }
+          },
         })
       } else if (l.state === 'open' && !blockAdd)
         void onChange({
@@ -593,7 +590,7 @@ function OpenInvoiceLines({
           keys: [key],
         })
     },
-    [onChange, onAskRemove, invoice, lines, blockAdd],
+    [onChange, invoice, lines, blockAdd, params, queryClient],
   )
 
   const columns = React.useMemo<ColumnDef<OpenInvoiceLine>[]>(
@@ -611,7 +608,7 @@ function OpenInvoiceLines({
           return (
             <Checkbox
               checked={l.state !== 'open'}
-              disabled={disabled || l.state === 'other_check' || (blockAdd && l.state === 'open')}
+              disabled={disabled || invoicePending || l.state === 'other_check' || (blockAdd && l.state === 'open')}
               onCheckedChange={() => toggle(l)}
               aria-label={t('reconciliations.open.selectLine', {
                 w: l.woNumber ?? '',

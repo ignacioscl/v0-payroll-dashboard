@@ -45,3 +45,25 @@ describe('WO to be Billed — encabezado al entrar', () => {
     expect(readWoHeaderMemory(storage)).toBeNull()
   })
 })
+
+describe('el pase desde «WO Not Invoiced» de Business KPIs (plans/plan-wo-not-invoiced-y-bug-buscador-recurring, A.4)', () => {
+  const memory = () => {
+    const store = new Map<string, string>()
+    return { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) }
+  }
+  it('el dealer como texto se guarda y vuelve al entrar con dos o más dealers elegidos en las otras pantallas', () => {
+    const storage = memory()
+    const now = Date.now()
+    writeWoHeaderMemory(storage, { dealer: String(720), from: '2026-11-01', to: '2026-11-30' }, now, WO_HEADER_MEMORY_KEY)
+    expect(woHeaderOnEntry(['720', '880'], readWoHeaderMemory(storage), now + 1000)).toEqual({
+      dealer: '720',
+      from: '2026-11-01',
+      to: '2026-11-30',
+    })
+  })
+  it('un dealer como número se pierde: por eso el pase lo guarda como texto (review 1 de GPT, G4)', () => {
+    const storage = memory()
+    storage.setItem(WO_HEADER_MEMORY_KEY, JSON.stringify({ dealer: 720, from: '2026-11-01', to: '2026-11-30', at: Date.now() }))
+    expect(readWoHeaderMemory(storage)?.dealer).toBeNull()
+  })
+})

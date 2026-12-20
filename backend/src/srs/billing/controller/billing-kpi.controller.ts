@@ -27,6 +27,7 @@ import {
   RemovedDealersAvailableQueryDto,
   UnbilledAgingBucketDto,
   UnbilledDealerRowDto,
+  WoNotInvoicedByDealerDto,
 } from '../dto/billing-kpi.dto'
 @Controller('/srs/kpis/billing')
 @ApiTags('SRS KPIs - Billing')
@@ -63,6 +64,16 @@ export class BillingKpiController {
     @Query() query: SrsKpiQueryDto,
   ): Promise<BillingWeekRowDto[]> {
     return this.service.getBillingByWeek(request.srsContext, query)
+  }
+
+  /** Business KPIs › the modal «WO Not Invoiced by dealer» (plans/plan-wo-not-invoiced-y-bug-buscador-recurring, A.1). */
+  @Get('/wo-not-invoiced-by-dealer')
+  @ApiOkResponse({ type: WoNotInvoicedByDealerDto })
+  async getWoNotInvoicedByDealer(
+    @Req() request: any,
+    @Query() query: SrsKpiQueryDto,
+  ): Promise<WoNotInvoicedByDealerDto> {
+    return this.service.getWoNotInvoicedByDealer(request.srsContext, query)
   }
 
   @Get('/unbilled-by-dealer')
@@ -119,7 +130,7 @@ export class BillingKpiController {
     return this.service.getPeriodCollectionKpis(request.srsContext, query)
   }
 
-  /** Reports › Open Invoices (plans/plan-reporte-javier T4): dealer × department by age, As of a Sunday. */
+  /** Reports › Open Invoices (plans/plan-reporte-javier T4): dealer × department by age, As of a date. */
   @Get('/open-invoices')
   @ApiOkResponse({ type: OpenInvoicesDto })
   async getOpenInvoices(@Req() request: any, @Query() query: OpenInvoicesQueryDto): Promise<OpenInvoicesDto> {

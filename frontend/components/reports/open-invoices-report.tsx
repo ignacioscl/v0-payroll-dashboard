@@ -38,14 +38,14 @@ const MONEY_KEYS = ['current', 'd15', 'd30', 'd60', 'd90', 'total'] as const
 
 /**
  * Reports › Open Invoices (plans/plan-reporte-javier §1.2, §4.3): por dealer y departamento, lo que falta cobrar del
- * trabajo hecho hasta un domingo, por antigüedad. Armada como Monthly Closing: `PageHeading` con el cartel, el switch de
+ * trabajo hecho hasta una fecha (por defecto, el último domingo), por antigüedad. Armada como Monthly Closing: `PageHeading` con el cartel, el switch de
  * dealers eliminados, el `DataTable` compartido con los totales al pie y el Excel de Nest (que guarda la foto).
  */
 export function OpenInvoicesReport() {
   const { t } = useTranslation()
   const isMobile = useIsMobile()
   const queryClient = useQueryClient()
-  // «As of» viene del header (SundayFilter), como el mes de Monthly Closing.
+  // «As of» viene del header (AsOfFilter), como el mes de Monthly Closing.
   const { selectedDealers, filtersHydrated, openInvoicesAsOf: asOf } = useFilters()
   const [snapshotsOpen, setSnapshotsOpen] = React.useState(false)
   const [sorting, setSorting] = React.useState<SortingState>([{ id: 'dealer', desc: false }])

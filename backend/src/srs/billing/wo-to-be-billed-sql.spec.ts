@@ -3,7 +3,10 @@ import {
   buildWoToBeBilledWhere,
   isCompletedOnly,
   isEmptyByDefinition,
+  pendingTotalExpr,
   totalExpr,
+  WO_PENDING_LINE_JOIN,
+  WO_PENDING_LINE_WHERE,
   WoToBeBilledFilter,
 } from './wo-to-be-billed-sql'
 import { buildWoInvoicePlan } from './wo-invoice-plan'
@@ -142,6 +145,26 @@ const line = (idInvoice: number, idServiceInvoice: number, serviceDepartment = 4
   serviceDepartment,
   serviceName: `S${idServiceInvoice}`,
   useQty: 0,
+})
+
+describe('pendingTotalExpr («WO Not Invoiced», plans/plan-wo-not-invoiced-y-bug-buscador-recurring A.2)', () => {
+  it('precio × cantidad de las líneas sin invoice activa, con la misma línea sin invoice que el EXISTS de la lista', () => {
+    const p = pendingTotalExpr(base)
+    expect(p.sql).toContain('SUM(isr.price * IFNULL(isr.qty, 1))')
+    expect(p.sql).toContain(WO_PENDING_LINE_JOIN)
+    expect(p.sql).toContain(`AND ${WO_PENDING_LINE_WHERE}`)
+    expect(p.sql).toContain('isr.id_invoice = i.id')
+    expect(where({}).sql).toContain(WO_PENDING_LINE_JOIN)
+  })
+  it('con la línea facturable de pendingLines: sin ceros no suma las de $0; con Services, solo esos y con su parámetro', () => {
+    expect(pendingTotalExpr(base).sql).toContain(billableLineSql(base).sql)
+    expect(pendingTotalExpr(base).params).toEqual([])
+    const withServices = { ...base, services: [11, 12] }
+    const p = pendingTotalExpr(withServices)
+    expect(p.sql).toContain('isr.id_service_invoice IN (?,?)')
+    expect(p.params).toEqual([11, 12])
+    expect(marks(p.sql)).toBe(p.params.length)
+  })
 })
 
 describe('buildWoInvoicePlan (tabla de T3)', () => {

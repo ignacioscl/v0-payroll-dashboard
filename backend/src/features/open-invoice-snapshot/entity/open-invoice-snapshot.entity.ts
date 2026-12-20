@@ -23,7 +23,7 @@ export class OpenInvoiceSnapshot extends EntityBase {
   @Column({ name: 'generated_at', type: 'datetime', transformer: utcDateTimeTransformer })
   generatedAt!: string
 
-  /** The «As of» Sunday, `YYYY-MM-DD`. */
+  /** The «As of» date (any day, not in the future), `YYYY-MM-DD`. */
   @Column({ name: 'as_of', type: 'date' })
   asOf!: string
 
