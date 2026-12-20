@@ -54,11 +54,14 @@ export function WoNotInvoicedDialog({
   onDealerNavigate: (dealerId: number) => void
 }) {
   const { t } = useTranslation()
-  // Cada apertura, su pedido.
-  const [opening, setOpening] = React.useState(0)
-  React.useEffect(() => {
+  // Cada apertura, su pedido: el número sube al pasar de cerrado a abierto (ajuste de estado durante el render, el
+  // patrón que React recomienda en lugar de un efecto).
+  const [opening, setOpening] = React.useState(open ? 1 : 0)
+  const [wasOpen, setWasOpen] = React.useState(open)
+  if (open !== wasOpen) {
+    setWasOpen(open)
     if (open) setOpening((n) => n + 1)
-  }, [open])
+  }
   const query = useQuery({
     queryKey: ['srs-kpi', 'wo-not-invoiced-by-dealer', params, opening],
     queryFn: () => fetchWoNotInvoicedByDealer(params!),

@@ -3,7 +3,7 @@
 import * as React from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { zodResolver } from '@hookform/resolvers/zod'
-import { AlertTriangle, Banknote, CheckCircle2, Loader2, MoreHorizontal, Pause, Play, Plus, Save, Trash2 } from 'lucide-react'
+import { AlertTriangle, Banknote, CheckCircle2, FileText, ListChecks, Loader2, MoreHorizontal, Pause, Play, Plus, Save, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { z } from 'zod'
 
@@ -30,7 +30,8 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from '@/components/ui/form'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { PanelTabsList, PanelTabTrigger } from '@/components/shared/panel-tabs'
+import { Tabs, TabsContent } from '@/components/ui/tabs'
 import {
   RECON_LINES_KEY,
   RECON_OPEN_KEY,
@@ -625,19 +626,26 @@ export function ReconciliationWorkspace({
 
       {/* ------------------------------------------------------------ solapas */}
       <Tabs value={tab} onValueChange={(v) => onTabChange(v as WorkspaceTab)} className="mt-4 min-w-0">
-        <TabsList>
-          <TabsTrigger value="open" className="cursor-pointer">
-            {t('reconciliations.modal.tabOpen', { n: openCount ?? '…' })}
-          </TabsTrigger>
-          <TabsTrigger value="items" className="cursor-pointer">
-            {t('reconciliations.modal.tabInCheck', { n: detail?.items ?? 0 })}
-          </TabsTrigger>
-          <TabsTrigger value="checks" className="cursor-pointer">
-            {t('reconciliations.workspace.tabChecks', {
-              n: checksCount ?? '…',
-            })}
-          </TabsTrigger>
-        </TabsList>
+        <PanelTabsList className="grid-cols-3">
+          <PanelTabTrigger
+            value="open"
+            icon={FileText}
+            label={t('reconciliations.modal.tabOpen', { n: openCount ?? '…' })}
+            accent="sky"
+          />
+          <PanelTabTrigger
+            value="items"
+            icon={ListChecks}
+            label={t('reconciliations.modal.tabInCheck', { n: detail?.items ?? 0 })}
+            accent="emerald"
+          />
+          <PanelTabTrigger
+            value="checks"
+            icon={Banknote}
+            label={t('reconciliations.workspace.tabChecks', { n: checksCount ?? '…' })}
+            accent="violet"
+          />
+        </PanelTabsList>
         <TabsContent value="open" forceMount className="mt-3 min-w-0 data-[state=inactive]:hidden">
           {dealerOfCheck != null ? (
             <ReconciliationOpenInvoices
