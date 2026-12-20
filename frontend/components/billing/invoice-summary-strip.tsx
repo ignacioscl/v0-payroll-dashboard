@@ -39,7 +39,7 @@ export function StatCell({
 }) {
   const { t } = useTranslation()
   return (
-    <div className="min-w-0 rounded-lg border border-border/60 bg-muted/20 px-3 py-3 sm:px-4">
+    <div className="min-w-0 rounded-[14px] border border-border bg-card px-3 py-3 shadow-sm sm:px-4">
       <div className="flex min-w-0 items-center gap-1">
         <p className="truncate text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
           {label}
@@ -80,6 +80,11 @@ export function StatCell({
       )}
     </div>
   )
+}
+
+/** El esqueleto de una tarjeta mientras llegan los totales: mismo panel que la tarjeta, vacío. */
+export function StatCellSkeleton() {
+  return <div className="h-[72px] animate-pulse rounded-[14px] border border-border bg-card shadow-sm" />
 }
 
 /** La grilla de las tarjetas: dos columnas en el celular; desde sm, las que entren (mobile-first-responsive). */
@@ -125,10 +130,7 @@ export function InvoiceSummaryStrip({
     return (
       <div className={gridCols}>
         {Array.from({ length: cards }).map((_, i) => (
-          <div
-            key={i}
-            className="h-[72px] animate-pulse rounded-lg border border-border/40 bg-muted/30"
-          />
+          <StatCellSkeleton key={i} />
         ))}
       </div>
     )

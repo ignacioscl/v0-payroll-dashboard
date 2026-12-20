@@ -16,7 +16,7 @@ import {
   WoToBeBilledFilters,
   type WoFilterState,
 } from '@/components/billing/wo-to-be-billed-filters'
-import { SUMMARY_GRID_CLASS, StatCell } from '@/components/billing/invoice-summary-strip'
+import { SUMMARY_GRID_CLASS, StatCell, StatCellSkeleton } from '@/components/billing/invoice-summary-strip'
 import { WoToBeBilledTable } from '@/components/billing/wo-to-be-billed-table'
 import { PageHeading } from '@/components/layout/page-heading'
 import { AppLink } from '@/components/shared/app-link'
@@ -119,6 +119,8 @@ export default function WoToBeBilledPage() {
   React.useEffect(() => {
     if (!woHeaderReady || !woFiltersOnce) return
     if (woFiltersOnce.dealer === oneDealer) {
+      // Va en un efecto a propósito: el mismo paso limpia el aviso del contexto, y eso no se puede hacer durante el render.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setFilterState({
         dealer: oneDealer,
         value: { ...EMPTY_WO_FILTERS, status: woFiltersOnce.status, includeZero: woFiltersOnce.includeZero },
@@ -376,7 +378,7 @@ export default function WoToBeBilledPage() {
         ) : (
           <div className={SUMMARY_GRID_CLASS}>
             {[0, 1, 2].map((i) => (
-              <div key={i} className="h-[72px] animate-pulse rounded-lg border border-border/40 bg-muted/30" />
+              <StatCellSkeleton key={i} />
             ))}
           </div>
         )
