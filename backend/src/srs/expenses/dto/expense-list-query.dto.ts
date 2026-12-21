@@ -81,11 +81,14 @@ export class ExpenseListQueryDto {
   @IsIn(['pending', 'approved', 'rejected'])
   status?: 'pending' | 'approved' | 'rejected'
 
-  /** Tarjetas All / Regular / Piecework de Expenses List (Ignacio, 22/11). Sin él, los dos tipos. */
-  @ApiPropertyOptional({ enum: ['regular', 'piecework'] })
+  /**
+   * Tipo de Expenses List: All / Regular / Piecework (Ignacio, 22/11) / Payroll deduction
+   * (plans/plan-expense-payroll-descuento). Sin él, todos.
+   */
+  @ApiPropertyOptional({ enum: ['regular', 'piecework', 'payrollDeduction'] })
   @IsOptional()
-  @IsIn(['regular', 'piecework'])
-  type?: 'regular' | 'piecework'
+  @IsIn(['regular', 'piecework', 'payrollDeduction'])
+  type?: 'regular' | 'piecework' | 'payrollDeduction'
 
   @ApiPropertyOptional()
   @IsOptional()

@@ -26,6 +26,7 @@ import { ExpensePieceworkRecalcService } from './service/expense-piecework-recal
 import { ExpenseCatalogAdminService } from './service/expense-catalog-admin.service'
 import { ExpenseFacadeService } from './service/expense-facade.service'
 import { ExpenseService } from './service/expense.service'
+import { ExpensePayrollDeductionService } from './service/expense-payroll-deduction.service'
 import { RecurringPastPeriodsService } from './service/recurring-past-periods.service'
 
 /**
@@ -60,6 +61,7 @@ import { RecurringPastPeriodsService } from './service/recurring-past-periods.se
     ExpensePieceworkService,
     ExpensePieceworkWoHistoryRepository,
     ExpensePieceworkRecalcService,
+    ExpensePayrollDeductionService,
   ],
   // ExpensePieceworkRecalcService: lo usa el job del snapshot de Payroll (T5b).
   exports: [ExpenseService, ExpenseFacadeService, ExpensePieceworkRecalcService],

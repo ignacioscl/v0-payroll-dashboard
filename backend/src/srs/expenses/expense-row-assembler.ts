@@ -31,6 +31,8 @@ export interface RawExpenseRow {
   hasAttachment: unknown
   isPiecework: unknown
   isPieceworkChanged?: unknown
+  idEmployeeDeduction?: unknown
+  deductionEmployeeName?: unknown
   groupSplitType: unknown
   groupAttachmentExpense: unknown
   inScope: unknown
@@ -95,6 +97,10 @@ export function toSingle(r: RawExpenseRow): SingleWithMeta {
     hasAttachment: Number(r.hasAttachment) === 1,
     piecework: Number(r.isPiecework) === 1,
     pieceworkChanged: Number(r.isPieceworkChanged) === 1,
+    payrollDeduction:
+      r.idEmployeeDeduction === null || r.idEmployeeDeduction === undefined
+        ? null
+        : { id: Number(r.idEmployeeDeduction), name: text(r.deductionEmployeeName) },
     groupId: r.idExpGroup === null || r.idExpGroup === undefined ? null : Number(r.idExpGroup),
   }
   if (idAuthorApproved > 0) {

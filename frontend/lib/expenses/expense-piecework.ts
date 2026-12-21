@@ -25,12 +25,13 @@ export function selectedDealerIds(selected: readonly number[], available: readon
 
 
 /**
- * Las tarjetas Regular / Piecework de Add Expense (Ignacio, 22/11): una vez que se cargó algo de un tipo, no se pasa
- * al otro. Regular: un dealer, dealers o montos/porcentajes. Piecework: el vendor o alguna WO. Si se borra todo, se
- * vuelve a poder cambiar.
+ * Las tarjetas Regular / Piecework / Payroll deduction de Add Expense (Ignacio, 22/11): una vez que se cargó algo de un
+ * tipo, no se pasa a otro. Regular: un dealer, dealers o montos/porcentajes. Piecework: el vendor o alguna WO. Payroll
+ * deduction: el dealer, el monto o el empleado. Si se borra todo, se vuelve a poder cambiar.
  */
 export function expenseKindLocked(values: {
-  kind: 'regular' | 'piecework'
+  kind: 'regular' | 'piecework' | 'payrollDeduction'
+  payrollEmployeeId?: number | null
   idDealer: string
   branchIds: string[]
   totalAmount: string
@@ -39,6 +40,9 @@ export function expenseKindLocked(values: {
   invoiceIds: number[]
 }): boolean {
   if (values.kind === 'piecework') return values.pieceworkVendorId != null || values.invoiceIds.length > 0
+  if (values.kind === 'payrollDeduction') {
+    return Boolean(values.idDealer) || values.totalAmount.trim() !== '' || values.payrollEmployeeId != null
+  }
   const anyBranchValue = Object.values(values.branches ?? {}).some(
     (b) => (b?.percentage ?? '').trim() !== '' || (b?.amount ?? '').trim() !== '',
   )

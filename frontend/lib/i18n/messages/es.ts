@@ -1466,6 +1466,7 @@ export const es: Messages = {
     hoursOver40One: '1 empleado con más de 40 h',
     totalPayrollWithoutDealer: 'Incluye {amount} de salario de {employees} empleados sin dealer',
     totalPayrollWithoutDealerOne: 'Incluye {amount} de salario de 1 empleado sin dealer',
+    totalPayrollDeductions: 'Descuentos de payroll: −{amount}',
     pieceworkWorkOrders: 'Órdenes de trabajo: {amount}',
     pieceworkDifference: 'Diferencia: {amount} · Ver detalle',
     activeEmployeesHourlyRate: 'tarifa prom. Hourly {rate}/h',
@@ -1558,7 +1559,7 @@ export const es: Messages = {
     correctionDelay: 'Días promedio desde la ponchada hasta su corrección.',
     deleted: 'Ponchadas eliminadas en el período.',
     totalPayroll:
-      'Nómina total de las fechas y los dealers seleccionados: todos los tipos de pago (por hora, por día, salario, comisión, piecework y el resto), incluidos los impuestos de nómina. El gráfico de abajo la muestra por tipo de pago.',
+      'Nómina total de las fechas y los dealers seleccionados: todos los tipos de pago (por hora, por día, salario, comisión, piecework y el resto), incluidos los impuestos de nómina. Una expense Descuento de payroll se resta de lo que cobra el empleado en el período de pago de su fecha, sin payroll tax. El gráfico de abajo la muestra por tipo de pago.',
     overtime:
       'Horas extra pagadas en el período: horas sobre 40 en la semana a 1,5× el valor hora, más las horas extra cargadas a mano.',
     overtimeHours:
@@ -1623,6 +1624,7 @@ export const es: Messages = {
     payrollColAmount: 'Monto',
     payrollTypeOvertimeAuto: 'Horas extra (más de 40 h)',
     payrollTypeOvertimeManual: 'Horas extra (manual)',
+    payrollDeductionsRow: 'Descuentos de payroll',
     payrollTaxesRow: 'Impuestos de nómina',
     payrollTotalRow: 'Total',
     payrollNote1:
@@ -2096,6 +2098,7 @@ export const es: Messages = {
         'Cada período de pago se reparte por día: solo cuentan los días dentro de las fechas elegidas.',
       item2:
         'Nómina total incluye todos los tipos de pago y los impuestos de nómina. Con todas las sucursales elegidas, también incluye los salarios sin sucursal.',
+      item3: 'Las expenses Descuento de payroll se restan en su fecha.',
     },
     productionVsGoal: {
       title: 'Qué cuenta Valor de producción',
@@ -2135,8 +2138,8 @@ export const es: Messages = {
       item1:
         'Income: igual que el Closing Report (Work Orders por fecha de creación, invoices TTK y Generic, con descuento, sin tax).',
       item2:
-        'Payroll: los períodos de pago que terminan en el mes. El piecework de las WO que están en una expense Piecework no cuenta acá: cuenta en Expenses. Los sueldos sin dealer van en la fila «Without dealer» y están incluidos en el Total.',
-      item3: 'Expenses: todos los gastos con fecha en el mes, aprobados o no; los borrados no cuentan.',
+        'Payroll: los períodos de pago que terminan en el mes. El piecework de las WO que están en una expense Piecework no cuenta acá: cuenta en Expenses. Los sueldos sin dealer van en la fila «Without dealer» y están incluidos en el Total. Una expense Descuento de payroll se resta de lo que cobra el empleado en el período de pago de su fecha, sin payroll tax.',
+      item3: 'Expenses: todos los gastos con fecha en el mes, aprobados o no; los borrados no cuentan. Una expense Descuento de payroll cuenta en el período de pago en que se descuenta.',
       item4:
         'By service (en el detalle de cada dealer): una fila por servicio de las WO, con sus vehículos (la suma de su Qty, incluidos los servicios de $0), y una fila por descripción de las líneas de las invoices Generic, sin vehículos. Las invoices TTK y las ponchadas de las invoices Generic van en una fila cada una, sin vehículos. El total es el Income del dealer.',
       item5:
@@ -2150,9 +2153,9 @@ export const es: Messages = {
       item3:
         'Income: solo los servicios con «tint» en el nombre, de las WO del mes asignadas a un tintero (un empleado con un rol que tiene «tint» en el nombre), por fecha de creación, facturadas o no. Con el descuento de la invoice, sin tax. Las líneas de invoices Generic con «tint» en la descripción también cuentan. Las invoices TTK no cuentan.',
       item4:
-        'Payroll: lo que SRS les paga en el dealer a los tinteros (empleados con un rol que tiene «tint» en el nombre), con todos los tipos de pago, en los períodos de pago que terminan en el mes, sin el piecework de los servicios que no tienen «tint» en el nombre. Lo que se paga fuera de SRS no cuenta. El piecework de las WO que están en una expense Piecework no cuenta acá: cuenta en Expenses. Los sueldos de tinteros sin dealer van en la fila «Without dealer» y están incluidos en el Total.',
+        'Payroll: lo que SRS les paga en el dealer a los tinteros (empleados con un rol que tiene «tint» en el nombre), con todos los tipos de pago, en los períodos de pago que terminan en el mes, sin el piecework de los servicios que no tienen «tint» en el nombre. Lo que se paga fuera de SRS no cuenta. El piecework de las WO que están en una expense Piecework no cuenta acá: cuenta en Expenses. Los sueldos de tinteros sin dealer van en la fila «Without dealer» y están incluidos en el Total. Una expense Descuento de payroll se resta de lo que cobra el empleado en el período de pago de su fecha, sin payroll tax.',
       item5:
-        'Expenses: los gastos del dealer de la categoría «Window Tint Film», con fecha en el mes, aprobados o no, y de las expenses Piecework de los tinteros, la parte de los servicios con «tint» en el nombre. Los borrados no cuentan.',
+        'Expenses: los gastos del dealer de la categoría «Window Tint Film», con fecha en el mes, aprobados o no, y de las expenses Piecework de los tinteros, la parte de los servicios con «tint» en el nombre. Los borrados no cuentan. Una expense Descuento de payroll cuenta en el período de pago en que se descuenta.',
       item6: 'Profit/Loss: Income − Payroll − Expenses.',
       item7: '%: Profit/Loss dividido por Income. Muestra «—» cuando el Income es $0.',
       item8:
@@ -2365,6 +2368,7 @@ export const es: Messages = {
     colBranch: 'Sucursal',
     colAmount: 'Monto',
     colAssignedTo: 'Asignado a',
+    colDeductedFrom: 'Se descuenta a',
     colCreatedBy: 'Creado por',
     colStatus: 'Estado',
     colDescription: 'Descripción',
@@ -2554,6 +2558,15 @@ export const es: Messages = {
     errChooseWorkOrders: 'Marcá al menos una WO.',
     typeLockedRegular: 'Para pasar a Piecework, primero sacá los dealers y el monto.',
     typeLockedPiecework: 'Para pasar a Común, primero sacá el vendor.',
+    // Payroll deduction (plans/plan-expense-payroll-descuento §1.5).
+    typePayrollDeduction: 'Descuento de payroll',
+    typePayrollDeductionHint: 'Un gasto que paga la empresa y se le descuenta al empleado en el período de pago de su fecha.',
+    payrollEmployee: 'Empleado',
+    errChooseEmployee: 'Elegí el empleado.',
+    typeLockedRegularAny: 'Para cambiar el tipo, primero sacá los dealers y el monto.',
+    typeLockedPieceworkAny: 'Para cambiar el tipo, primero sacá el vendor.',
+    typeLockedPayrollDeduction: 'Para cambiar el tipo, primero sacá el dealer, el empleado y el monto.',
+    payrollDeductionMoneyLocked: 'Para cambiar el dealer, el empleado, la fecha o el monto de un descuento de payroll hace falta el permiso «Add Payroll deduction expense».',
     pastPeriodsAbout:
       'Un gasto recurrente crea sus gastos cada día de corrida de hoy en adelante. Si su fecha de inicio es anterior, los días de corrida que ya pasaron quedan sin gasto: esta pantalla los crea, uno por dealer, hasta ayer (el de hoy se crea solo). Un día de corrida que ya tiene un gasto de este gasto recurrente no se vuelve a crear.',
     pastPeriodsNone: 'No hay períodos pasados sin un gasto de este gasto recurrente.',

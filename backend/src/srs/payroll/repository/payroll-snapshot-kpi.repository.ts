@@ -544,4 +544,17 @@ export class PayrollSnapshotKpiRepository {
     )
     return any[0]?.at ? String(any[0].at) : null
   }
+
+  /**
+   * Payroll deduction (plans/plan-expense-payroll-descuento, regla 6): los empleados con pago calculado en ese dealer
+   * en la quincena que empieza en `periodoDesde`. Entran al combo aunque no estén asignados por rol al dealer.
+   */
+  async employeesPaidInPeriod(idContratista: number, idDealer: number, periodoDesde: string): Promise<number[]> {
+    const rows: { id: unknown }[] = await this.srs.query(
+      `SELECT DISTINCT p.id_usuario AS id FROM PAYROLL_SNAPSHOT_DAY p
+        WHERE p.id_contratista = ? AND p.id_dealer = ? AND p.periodo_desde = ? AND p.monto > 0`,
+      [idContratista, idDealer, periodoDesde],
+    )
+    return rows.map((r) => Number(r.id))
+  }
 }

@@ -97,7 +97,7 @@ async function compileClosingModule(): Promise<TestingModule> {
   })
     // El permiso 140 se prueba aparte (Admin Company pasa siempre); acá, empresa, alcance y plata.
     .overrideProvider(SrsPermissionRepository)
-    .useValue({ userHasRolAccion: async () => true, assertRolAccion: async () => undefined })
+    .useValue({ userHasRolAccion: async () => true, assertRolAccion: async () => undefined, isExternalSession: async () => false })
     .compile()
 }
 

@@ -221,6 +221,20 @@ export function ExpensesDataTable({ filters, canApprove, canEdit, canAdd }: Expe
         cell: ({ row }) => <span className={cn('block', wrap)}>{row.original.author?.name ?? '—'}</span>,
         meta: { label: t('expenses.colAssignedTo'), sortKey: 'author' } satisfies DataTableColumnMeta<ExpenseRow>,
       },
+      // Payroll deduction (plans/plan-expense-payroll-descuento): a quién se le descuenta; vacío en las demás.
+      {
+        id: 'deductedFrom',
+        accessorFn: (r) => (r.kind === 'single' ? (r.payrollDeduction?.name ?? '') : ''),
+        size: 160,
+        enableSorting: false,
+        header: ({ column }) => <DataTableColumnHeader column={column} title={t('expenses.colDeductedFrom')} />,
+        cell: ({ row }) => {
+          const r = row.original
+          const name = r.kind === 'single' ? r.payrollDeduction?.name : undefined
+          return <span className={cn('block', wrap)}>{name ?? '—'}</span>
+        },
+        meta: { label: t('expenses.colDeductedFrom') } satisfies DataTableColumnMeta<ExpenseRow>,
+      },
       {
         id: 'createdBy',
         accessorFn: (r) => r.createdBy?.name ?? '',
@@ -342,9 +356,10 @@ export function ExpensesDataTable({ filters, canApprove, canEdit, canAdd }: Expe
                     <Paperclip className="size-4" />
                     {t('expenses.attachment')}
                   </DropdownMenuItem>
-                  {canAdd && !r.piecework ? (
+                  {canAdd && !r.piecework && !(r.kind === 'single' && r.payrollDeduction) ? (
                     // Un grupo que se ve solo en parte no se copia: faltarían los dealers que no se ven. Una expense
-                    // Piecework tampoco: sus WO no se pueden repetir (tema 9 de plan-reunion-juan-18-11).
+                    // Piecework tampoco: sus WO no se pueden repetir (tema 9 de plan-reunion-juan-18-11). Un Payroll
+                    // deduction tampoco: se carga con su tope y su quincena (plans/plan-expense-payroll-descuento).
                     <DropdownMenuItem
                       className="cursor-pointer"
                       disabled={readOnly}

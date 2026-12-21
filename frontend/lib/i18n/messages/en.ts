@@ -1462,6 +1462,7 @@ export const en: Messages = {
     hoursOver40One: '1 employee over 40 h',
     totalPayrollWithoutDealer: 'Includes {amount} salary of {employees} employees without dealer',
     totalPayrollWithoutDealerOne: 'Includes {amount} salary of 1 employee without dealer',
+    totalPayrollDeductions: 'Payroll deductions: −{amount}',
     pieceworkWorkOrders: 'Work orders: {amount}',
     pieceworkDifference: 'Difference: {amount} · See detail',
     activeEmployeesHourlyRate: 'avg Hourly rate {rate}/h',
@@ -1554,7 +1555,7 @@ export const en: Messages = {
     correctionDelay: 'Average days from punch to correction.',
     deleted: 'Punches deleted in the period.',
     totalPayroll:
-      'Total payroll for the selected dates and dealers: every payment type (hourly, daily rate, salary, commission, piecework and the rest), including payroll taxes. The chart below shows it by payment type.',
+      'Total payroll for the selected dates and dealers: every payment type (hourly, daily rate, salary, commission, piecework and the rest), including payroll taxes. A Payroll deduction expense is subtracted from the employee\'s pay in the pay period of its date, without payroll tax. The chart below shows it by payment type.',
     overtime:
       'Overtime paid in the period: hours over 40 in a week at 1.5× the hourly rate, plus manual overtime entries.',
     overtimeHours:
@@ -1619,6 +1620,7 @@ export const en: Messages = {
     payrollColAmount: 'Amount',
     payrollTypeOvertimeAuto: 'Overtime (over 40 h)',
     payrollTypeOvertimeManual: 'Overtime (manual)',
+    payrollDeductionsRow: 'Payroll deductions',
     payrollTaxesRow: 'Payroll taxes',
     payrollTotalRow: 'Total',
     payrollNote1:
@@ -2087,6 +2089,8 @@ export const en: Messages = {
         'Each pay period is spread by day: only the days inside the selected dates count.',
       item2:
         'Total Payroll includes every payment type and payroll taxes. With all dealers selected, it also includes salaries with no dealer.',
+      // plans/plan-expense-payroll-descuento (P4).
+      item3: 'Payroll deduction expenses are subtracted on their date.',
     },
     productionVsGoal: {
       title: 'What Production Value counts',
@@ -2126,8 +2130,8 @@ export const en: Messages = {
       item1:
         'Income: same as the Closing Report (Work Orders by creation date, TTK and Generic invoices, discount included, no tax).',
       item2:
-        'Payroll: the pay periods that end in the month. The piecework of the work orders that are in a Piecework expense does not count here: it counts in Expenses. Salaries without dealer go in the «Without dealer» row and are included in the Total.',
-      item3: 'Expenses: every expense dated in the month, approved or not; deleted expenses do not count.',
+        'Payroll: the pay periods that end in the month. The piecework of the work orders that are in a Piecework expense does not count here: it counts in Expenses. Salaries without dealer go in the «Without dealer» row and are included in the Total. A Payroll deduction expense is subtracted from the employee\'s pay in the pay period of its date, without payroll tax.',
+      item3: 'Expenses: every expense dated in the month, approved or not; deleted expenses do not count. A Payroll deduction expense counts in the pay period where it is subtracted.',
       // PAIR of backend/src/srs/monthly-closing/monthly-closing-by-service-rule.ts (Report Info «By service» of the
       // Excel; D7b of plans/plan-wtc-by-service-tinteros); monthly-closing-by-service-rule.spec.ts compares them.
       item4:
@@ -2147,9 +2151,9 @@ export const en: Messages = {
       item3:
         "Income: only the services with «tint» in their name, of the month's work orders assigned to a tinter (an employee with a role that has «tint» in its name), by creation date, invoiced or not. With the invoice discount, without tax. Lines of Generic invoices with «tint» in their description also count. TTK invoices do not count.",
       item4:
-        'Payroll: what SRS pays at the dealer to tinters (employees with a role that has «tint» in its name), with every payment type, in the pay periods that end in the month, without the piecework of services that do not have «tint» in their name. What is paid outside SRS does not count. The piecework of the work orders that are in a Piecework expense does not count here: it counts in Expenses. Salaries of tinters without dealer go in the «Without dealer» row and are included in the Total.',
+        'Payroll: what SRS pays at the dealer to tinters (employees with a role that has «tint» in its name), with every payment type, in the pay periods that end in the month, without the piecework of services that do not have «tint» in their name. What is paid outside SRS does not count. The piecework of the work orders that are in a Piecework expense does not count here: it counts in Expenses. Salaries of tinters without dealer go in the «Without dealer» row and are included in the Total. A Payroll deduction expense is subtracted from the employee\'s pay in the pay period of its date, without payroll tax.',
       item5:
-        "Expenses: the dealer's expenses in the «Window Tint Film» category, dated in the month, approved or not, and the part of the services with «tint» in their name of the tinters' Piecework expenses. Deleted expenses do not count.",
+        "Expenses: the dealer's expenses in the «Window Tint Film» category, dated in the month, approved or not, and the part of the services with «tint» in their name of the tinters' Piecework expenses. Deleted expenses do not count. A Payroll deduction expense counts in the pay period where it is subtracted.",
       item6: 'Profit/Loss: Income − Payroll − Expenses.',
       item7: '%: Profit/Loss divided by Income. Shows «—» when Income is $0.',
       // PAIR of backend/src/srs/monthly-closing/monthly-closing-pay-period-rule.ts (Report Info «By pay period» of the
@@ -2364,6 +2368,7 @@ export const en: Messages = {
     colBranch: 'Dealer',
     colAmount: 'Amount',
     colAssignedTo: 'Assigned to',
+    colDeductedFrom: 'Deducted from',
     colCreatedBy: 'Created by',
     colStatus: 'Status',
     colDescription: 'Description',
@@ -2553,6 +2558,15 @@ export const en: Messages = {
     errChooseWorkOrders: 'Choose at least one work order.',
     typeLockedRegular: 'To use Piecework, first clear the dealers and the amount.',
     typeLockedPiecework: 'To use Regular, first clear the vendor.',
+    // Payroll deduction (plans/plan-expense-payroll-descuento §1.5).
+    typePayrollDeduction: 'Payroll deduction',
+    typePayrollDeductionHint: "An expense the company pays and takes out of the employee's pay in the pay period of its date.",
+    payrollEmployee: 'Employee',
+    errChooseEmployee: 'Choose the employee.',
+    typeLockedRegularAny: 'To change the type, first clear the dealers and the amount.',
+    typeLockedPieceworkAny: 'To change the type, first clear the vendor.',
+    typeLockedPayrollDeduction: 'To change the type, first clear the dealer, the employee and the amount.',
+    payrollDeductionMoneyLocked: 'Changing the dealer, the employee, the date or the amount of a payroll deduction needs the «Add Payroll deduction expense» permission.',
     pastPeriodsAbout:
       "A recurring expense creates its expenses on each run day from today on. If its start date is earlier, the run days that already passed are left without an expense: this screen creates them, one per dealer, up to yesterday (today's is created automatically). A run day that already has an expense of this recurring expense is not created again.",
     pastPeriodsNone: 'There are no past periods without an expense of this recurring expense.',

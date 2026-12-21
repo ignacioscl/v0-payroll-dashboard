@@ -15,6 +15,7 @@ import {
 
 import { cn } from '@/lib/utils'
 import { Label } from '@/components/ui/label'
+import { useTranslation } from '@/lib/i18n/locale-context'
 
 const Form = FormProvider
 
@@ -87,11 +88,18 @@ function FormItem({ className, ...props }: React.ComponentProps<'div'>) {
   )
 }
 
+/**
+ * `required`: the red asterisk next to the label, with accessible text (global rule «Todo campo requerido lleva el
+ * asterisco rojo»). Every required field of a form passes it here, never screen by screen.
+ */
 function FormLabel({
   className,
+  required = false,
+  children,
   ...props
-}: React.ComponentProps<typeof LabelPrimitive.Root>) {
+}: React.ComponentProps<typeof LabelPrimitive.Root> & { required?: boolean }) {
   const { error, formItemId } = useFormField()
+  const { t } = useTranslation()
 
   return (
     <Label
@@ -100,7 +108,15 @@ function FormLabel({
       className={cn('data-[error=true]:text-destructive', className)}
       htmlFor={formItemId}
       {...props}
-    />
+    >
+      {children}
+      {required ? (
+        <span data-slot="required-mark" className="-ml-1 text-destructive">
+          <span aria-hidden="true">*</span>
+          <span className="sr-only">{t('common.required')}</span>
+        </span>
+      ) : null}
+    </Label>
   )
 }
 

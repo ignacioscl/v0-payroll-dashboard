@@ -49,6 +49,13 @@ export const PIECEWORK_CHANGED_SQL = `EXISTS (SELECT 1 FROM EXP_EXPENSE_PIECEWOR
     JOIN EXP_EXPENSE he ON he.id = h.id_expense
    WHERE he.id = e.id OR (e.id_exp_group IS NOT NULL AND he.id_exp_group = e.id_exp_group))`
 
+/**
+ * Payroll deduction (migration 044, plans/plan-expense-payroll-descuento): la fila tiene empleado a descontar. Es el
+ * marcador de tipo (las borradas también se listan con su filtro); «qué descuento cuenta» en los cierres y en legacy es
+ * la vista `V_EXP_PAYROLL_DEDUCTION` (activas). Con el CHECK de la base, ninguna fila de grupo es un descuento.
+ */
+export const IS_PAYROLL_DEDUCTION_SQL = 'e.id_employee_deduction IS NOT NULL'
+
 export function expenseIdentity(alias = 'e'): string {
   return EXPENSE_IDENTITY_SQL.replace(/e\./g, `${alias}.`)
 }
@@ -151,8 +158,13 @@ export class ExpenseReportRepository {
     }
     // All / Regular / Piecework (Ignacio, 22/11): una expense Piecework tiene o tuvo filas en EXP_EXPENSE_PIECEWORK_WO
     // (T5b, review R3: sigue siendo Piecework aunque se le hayan sacado todas las WO).
+    // Payroll deduction (plans/plan-expense-payroll-descuento): un tercer tipo; «Regular» no es ni Piecework ni descuento.
     if (filter.type === 'piecework') sql += ` AND ${IS_PIECEWORK_SQL}`
-    else if (filter.type === 'regular') sql += ` AND NOT ${IS_PIECEWORK_SQL}`
+    else if (filter.type === 'regular') sql += ` AND NOT ${IS_PIECEWORK_SQL} AND NOT (${IS_PAYROLL_DEDUCTION_SQL})`
+    else if (filter.type === 'payrollDeduction') sql += ` AND ${IS_PAYROLL_DEDUCTION_SQL}`
+    // Monthly Closing por mes: los descuentos entran por su quincena (§2.4), no por esta lectura; las Piecework sí.
+    // Sesión externa: nunca ve un descuento (regla 10 del plan).
+    if (filter.excludePayrollDeduction || filter.hidePayrollDeductions) sql += ` AND NOT (${IS_PAYROLL_DEDUCTION_SQL})`
     if (filter.changed) sql += ` AND ${PIECEWORK_CHANGED_SQL}`
     if (filter.status === 'pending') sql += ' AND e.is_approved IS NULL'
     else if (filter.status === 'approved') sql += ' AND e.is_approved = 1'
@@ -178,6 +190,7 @@ export class ExpenseReportRepository {
         LEFT JOIN usuarios ua ON ua.id_usuario = e.id_author
         LEFT JOIN usuarios uc ON uc.id_usuario = e.id_created_by
         LEFT JOIN usuarios uap ON uap.id_usuario = e.id_author_approved
+        LEFT JOIN usuarios ud ON ud.id_usuario = e.id_employee_deduction
         LEFT JOIN EXP_EXPENSE_GROUP g ON g.id = e.id_exp_group`,
       params: [scope.idDealerProvider, scope.idDealerProvider],
     }
@@ -207,6 +220,7 @@ export class ExpenseReportRepository {
           EXISTS (SELECT 1 FROM LOG_GENERIC lg WHERE lg.id_expense = e.id AND lg.description LIKE 'Attachment %') AS hasAttachment,
           ${IS_PIECEWORK_SQL} AS isPiecework,
           ${PIECEWORK_CHANGED_SQL} AS isPieceworkChanged,
+          e.id_employee_deduction AS idEmployeeDeduction, ud.nombre AS deductionEmployeeName,
           g.split_type AS groupSplitType, g.id_attachment_expense AS groupAttachmentExpense,
           ${inScope.sql} AS inScope` + from.sql,
       params: [scope.idDealerProvider, ...inScope.params, ...from.params],
@@ -774,4 +788,179 @@ export class ExpenseReportRepository {
     for (const r of rows) out.set(Number(r.id), String(r.name ?? ''))
     return out
   }
+
+  // ---------------------------------------------------------------- Payroll deduction (plans/plan-expense-payroll-descuento)
+
+  /**
+   * Candado del descuento (regla 7 del plan): las filas de DEALER_REL de esos dealers de la empresa, `FOR UPDATE`, en
+   * orden de id. Es el mismo candado que usa la facturación (`billing-dealer-lock.ts`) y el Approve de horas de legacy:
+   * se suelta solo con el commit o el rollback. Va **antes de cualquier lectura común de la transacción**: con
+   * REPEATABLE READ la foto se fija en la primera lectura común, y así lo que se lee después es lo último grabado.
+   * Devuelve los dealers que encontró (un dealer que no es de la empresa no tiene fila).
+   */
+  async lockDealerRels(idDealerProvider: number, dealerIds: readonly number[]): Promise<Set<number>> {
+    const ids = [...new Set(dealerIds.map(Number).filter((n) => n > 0))].sort((a, b) => a - b)
+    if (!ids.length) return new Set()
+    const rows: { idDealer: unknown }[] = await this.db.query(
+      `SELECT dr.id_dealer_customer AS idDealer FROM DEALER_REL dr
+        WHERE dr.id_dealer_provider = ? AND dr.id_dealer_customer IN (${ids.map(() => '?').join(',')})
+        ORDER BY dr.id FOR UPDATE`,
+      [idDealerProvider, ...ids],
+    )
+    return new Set(rows.map((r) => Number(r.idDealer)))
+  }
+
+  /** La fila de la expense con candado (`FOR UPDATE`, ve lo último grabado y no fija la foto de la transacción). */
+  async lockExpenseHead(
+    id: number,
+    idDealerProvider: number,
+  ): Promise<{ id: number; idDealer: number; ticketDate: string; idEmployeeDeduction: number | null; amount: string; estado: number } | null> {
+    const rows: { id: unknown; idDealer: unknown; ticketDate: unknown; idEmployeeDeduction: unknown; amount: unknown; estado: unknown }[] =
+      await this.db.query(
+        `SELECT e.id, e.id_dealer AS idDealer, DATE_FORMAT(e.ticket_date, '%Y-%m-%d') AS ticketDate,
+                e.id_employee_deduction AS idEmployeeDeduction, e.amount, e.estado
+           FROM EXP_EXPENSE e WHERE e.id = ? AND e.id_detailer = ? FOR UPDATE`,
+        [id, idDealerProvider],
+      )
+    const r = rows[0]
+    if (!r) return null
+    return {
+      id: Number(r.id),
+      idDealer: Number(r.idDealer),
+      ticketDate: String(r.ticketDate),
+      idEmployeeDeduction: r.idEmployeeDeduction === null || r.idEmployeeDeduction === undefined ? null : Number(r.idEmployeeDeduction),
+      amount: money(r.amount),
+      estado: Number(r.estado),
+    }
+  }
+
+  /**
+   * Los otros descuentos que cuentan (la vista `V_EXP_PAYROLL_DEDUCTION`) de ese empleado en ese dealer y esa quincena,
+   * sin la expense `excludeId`.
+   */
+  async payrollDeductionSum(
+    idDealerProvider: number,
+    idDealer: number,
+    idEmployee: number,
+    desde: string,
+    hasta: string,
+    excludeId: number | null,
+  ): Promise<string> {
+    const rows: { total: unknown }[] = await this.db.query(
+      `SELECT COALESCE(SUM(v.amount), 0) AS total FROM V_EXP_PAYROLL_DEDUCTION v
+        WHERE v.id_provider = ? AND v.id_dealer = ? AND v.id_employee = ? AND v.ticket_date BETWEEN ? AND ?
+          AND v.id_expense <> ?`,
+      [idDealerProvider, idDealer, idEmployee, desde, hasta, excludeId ?? 0],
+    )
+    return money(rows[0]?.total ?? 0)
+  }
+
+  /** `GET_PAYROLL_EARNED` (migration 044): lo que cobra, sin tax y sin su piecework en expenses Piecework. */
+  async payrollEarned(idDealerProvider: number, idDealer: number, idEmployee: number, desde: string, hasta: string | null): Promise<string> {
+    const rows: { earned: unknown }[] = await this.db.query('SELECT GET_PAYROLL_EARNED(?, ?, ?, ?, ?) AS earned', [
+      idDealerProvider,
+      idDealer,
+      idEmployee,
+      desde,
+      hasta,
+    ])
+    return money(rows[0]?.earned ?? 0)
+  }
+
+  /** `IS_PAYROLL_PERIOD_APPROVED` (migration 044, pareja de `TTKEmployeeDao::payrollApprovedExistsExpr`). */
+  async isPayrollPeriodApproved(idDealerProvider: number, idDealer: number, day: string): Promise<boolean> {
+    const rows: { ok: unknown }[] = await this.db.query('SELECT IS_PAYROLL_PERIOD_APPROVED(?, ?, ?) AS ok', [
+      idDealerProvider,
+      idDealer,
+      day,
+    ])
+    return Number(rows[0]?.ok) === 1
+  }
+
+  /**
+   * Monthly Closing, Window Tint Closing y Payroll Spend: los descuentos que cuentan (la vista) con fecha en [desde,
+   * hasta], con la restricción de dealers de la sesión. Una fila por expense: dealer, empleado, fecha, monto y si su
+   * categoría es «Accident» (la columna Accident del resumen). Las lee solo una sesión interna (regla 10 del plan).
+   */
+  async payrollDeductionRows(
+    filter: Pick<ExpenseListFilter, 'idDealerProvider' | 'idUsuario' | 'skipDealerRestriction' | 'dealerIds' | 'includeRemovedDealers'>,
+    desde: string,
+    hasta: string,
+    employeeIds?: readonly number[] | null,
+  ): Promise<PayrollDeductionRow[]> {
+    if (employeeIds && !employeeIds.length) return []
+    const dealers = buildDealerRestrictionClause(
+      filter.idUsuario,
+      filter.dealerIds,
+      filter.skipDealerRestriction,
+      removedDealersProvider(filter),
+    )
+    const emp = employeeIds ? ` AND v.id_employee IN (${employeeIds.map(() => '?').join(',')})` : ''
+    const rows: {
+      id: unknown
+      ticketDate: unknown
+      idDealer: unknown
+      dealer: unknown
+      idEmployee: unknown
+      employee: unknown
+      vendor: unknown
+      category: unknown
+      amount: unknown
+      notes: unknown
+      isAccident: unknown
+    }[] = await this.db.query(
+      `SELECT v.id_expense AS id, DATE_FORMAT(v.ticket_date, '%Y-%m-%d') AS ticketDate, v.id_dealer AS idDealer,
+              GET_DEALER_NAME_BY_PROVIDER(?, c.id) AS dealer, v.id_employee AS idEmployee, TRIM(u.nombre) AS employee,
+              gco.name AS vendor, gca.name AS category, v.amount, e.notes,
+              (gca.id_categoria = ? AND LOWER(TRIM(gca.name)) = ?) AS isAccident
+         FROM V_EXP_PAYROLL_DEDUCTION v
+         JOIN EXP_EXPENSE e ON e.id = v.id_expense
+         JOIN CONTRATISTA c ON c.id = v.id_dealer
+         JOIN usuarios u ON u.id_usuario = v.id_employee
+         LEFT JOIN GENERIC_DATA gco ON gco.id = e.id_company AND gco.id_dealer_provider = ?
+         LEFT JOIN GENERIC_DATA gca ON gca.id = e.id_category AND gca.id_dealer_provider = ?
+        WHERE v.id_provider = ? AND v.ticket_date BETWEEN ? AND ?${dealers.and}${emp}
+        ORDER BY v.ticket_date, v.id_expense`,
+      [
+        filter.idDealerProvider,
+        EXPENSES_CATEGORY_CATEGORY,
+        ACCIDENT_EXPENSE_CATEGORY,
+        filter.idDealerProvider,
+        filter.idDealerProvider,
+        filter.idDealerProvider,
+        desde,
+        hasta,
+        ...dealers.params,
+        ...(employeeIds ?? []),
+      ],
+    )
+    return rows.map((r) => ({
+      id: Number(r.id),
+      ticketDate: String(r.ticketDate),
+      dealerId: Number(r.idDealer),
+      dealer: String(r.dealer ?? ''),
+      idEmployee: Number(r.idEmployee),
+      employee: String(r.employee ?? ''),
+      vendor: String(r.vendor ?? ''),
+      category: String(r.category ?? ''),
+      amount: money(r.amount),
+      notes: String(r.notes ?? ''),
+      isAccident: Number(r.isAccident) === 1,
+    }))
+  }
+}
+
+/** Un descuento que cuenta, con lo que necesitan los cierres y Payroll Spend. */
+export interface PayrollDeductionRow {
+  id: number
+  ticketDate: string
+  dealerId: number
+  dealer: string
+  idEmployee: number
+  employee: string
+  vendor: string
+  category: string
+  amount: string
+  notes: string
+  isAccident: boolean
 }

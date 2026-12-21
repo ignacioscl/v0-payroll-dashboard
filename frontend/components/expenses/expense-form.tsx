@@ -2,7 +2,7 @@
 
 import * as React from 'react'
 import { zodResolver } from '@hookform/resolvers/zod'
-import { AlertTriangle, Building2, Copy, Equal, Hammer, Loader2, Percent, Receipt, Repeat, Save, Sigma, Split, Tags, Upload, X } from 'lucide-react'
+import { AlertTriangle, Building2, Copy, Equal, Hammer, Loader2, Percent, Receipt, Repeat, Save, Sigma, Split, Tags, Upload, UserMinus, X } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useWatch } from 'react-hook-form'
 import { toast } from 'sonner'
@@ -14,6 +14,7 @@ import { DealerCombobox } from '@/components/expenses/dealer-combobox'
 import { ExpenseEmployeeCombobox } from '@/components/expenses/expense-employee-combobox'
 import { ExpensePieceworkEdit, expensePieceworkWorkOrdersKey, type PieceworkEditState } from '@/components/expenses/expense-piecework-edit'
 import { ExpensePieceworkFields } from '@/components/expenses/expense-piecework-fields'
+import { PayrollDeductionEmployeeCombobox } from '@/components/expenses/payroll-deduction-employee-combobox'
 import { expenseKindLocked, selectedDealerIds } from '@/lib/expenses/expense-piecework'
 import { ExpenseSplitTable } from '@/components/expenses/expense-split-table'
 import { DealerMultiSelect } from '@/components/filters/dealer-multi-select'
@@ -24,6 +25,7 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from '@/components/ui/form'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
+import { cn } from '@/lib/utils'
 import { useCreateExpense, useUpdateExpense } from '@/hooks/use-expenses-list'
 import { useSrsDealers } from '@/hooks/use-srs-dealers'
 import { FormDialog, FormSection } from '@/components/layout/form-dialog'
@@ -70,6 +72,11 @@ export type ExpenseFormProps = {
   canAssign: boolean
   /** Permiso 147 (temas 3 y 4 de plan-reunion-juan-18-11): el campo «Type» con Piecework, solo en el alta. */
   canPiecework?: boolean
+  /**
+   * Permiso 154 (plans/plan-expense-payroll-descuento): en el alta, el tipo Payroll deduction; en Edit de un descuento,
+   * monto, empleado, fecha y dealer (sin él quedan de solo lectura).
+   */
+  canPayrollDeduction?: boolean
   /** Nombre del usuario que carga (sin 117 el gasto queda a su nombre). */
   userName?: string | null
 }
@@ -83,6 +90,7 @@ function mapServerField(field: string): string {
   if (field === 'idAuthor') return 'author'
   if (field === 'branches') return 'branchIds'
   if (field === 'invoiceIds' || field === 'pieceworkVendorId') return field
+  if (field === 'payrollEmployeeId') return 'payrollEmployee'
   const m = /^branches\[(\d+)\]\.(percentage|amount)$/.exec(field) ?? /^branches\.(\d+)\.(percentage|amount)$/.exec(field)
   if (m) return `branches.${m[1]}.${m[2]}`
   return field
@@ -97,6 +105,7 @@ export function ExpenseForm({
   duplicateOf,
   canAssign,
   canPiecework = false,
+  canPayrollDeduction = false,
   userName,
 }: ExpenseFormProps) {
   const { t } = useTranslation()
@@ -134,6 +143,7 @@ export function ExpenseForm({
           errUpTo: t('expenses.errUpTo'),
           errChooseVendor: t('expenses.errChooseVendor'),
           errChooseWorkOrders: t('expenses.errChooseWorkOrders'),
+          errChooseEmployee: t('expenses.errChooseEmployee'),
         },
       ),
     [t, todayNy, textOnly],
@@ -154,6 +164,9 @@ export function ExpenseForm({
   const mode = useWatch({ control: form.control, name: 'mode' })
   const kind = useWatch({ control: form.control, name: 'kind' })
   const isPiecework = kind === 'piecework'
+  const isDeduction = kind === 'payrollDeduction'
+  // Edit de un descuento sin el permiso 154: monto, empleado, fecha y dealer de solo lectura (los textos sí cambian).
+  const deductionMoneyLocked = isEdit && isDeduction && !canPayrollDeduction
   const watched = useWatch({ control: form.control })
   const kindLocked = expenseKindLocked({
     kind: kind ?? 'regular',
@@ -163,12 +176,17 @@ export function ExpenseForm({
     branches: (watched.branches ?? {}) as Record<string, { percentage?: string; amount?: string }>,
     pieceworkVendorId: watched.pieceworkVendorId ?? null,
     invoiceIds: (watched.invoiceIds ?? []).filter((x): x is number => typeof x === 'number'),
+    payrollEmployeeId: watched.payrollEmployee?.id ?? null,
   })
-  const setKind = (next: 'regular' | 'piecework') => {
+  const setKind = (next: 'regular' | 'piecework' | 'payrollDeduction') => {
     if (next === kind || kindLocked) return
     form.setValue('kind', next, { shouldDirty: true })
+    // El descuento va a un solo dealer.
+    if (next === 'payrollDeduction') form.setValue('mode', 'single')
     form.clearErrors()
   }
+  /** Cuántos tipos se ofrecen en el alta (Regular siempre). */
+  const typeCount = 1 + (canPiecework ? 1 : 0) + (canPayrollDeduction ? 1 : 0)
   /** Edit Piecework (D18): con qué WO abrió y si se pueden cambiar. */
   const [pieceworkEdit, setPieceworkEdit] = React.useState<PieceworkEditState | null>(null)
   const queryClient = useQueryClient()
@@ -421,34 +439,63 @@ export function ExpenseForm({
           </Alert>
         ) : null}
 
-        {canPiecework && !isEdit ? (
+        {typeCount > 1 && !isEdit ? (
           <FormSection title={t('expenses.type')} icon={Tags} className="space-y-2">
-            {/* Dos opciones: tarjetas, como Single / Multiple dealers (no un combo). Con datos cargados de un tipo, el
-                otro queda deshabilitado (Ignacio, 22/11). */}
-            <div className="grid gap-1.5 sm:grid-cols-2">
+            {/* Dos o tres opciones: tarjetas, como Single / Multiple dealers (no un combo). Con datos cargados de un
+                tipo, los otros quedan deshabilitados (Ignacio, 22/11). En celular, una debajo de la otra. */}
+            <div className={cn('grid gap-1.5', typeCount === 3 ? 'sm:grid-cols-3' : 'sm:grid-cols-2')}>
               <OptionTile
                 dataField="kind"
-                selected={!isPiecework}
+                selected={kind === 'regular'}
                 onSelect={() => setKind('regular')}
                 title={t('expenses.typeRegular')}
                 description={t('expenses.typeRegularHint')}
                 icon={Receipt}
-                disabled={busy || (isPiecework && kindLocked)}
+                disabled={busy || (kind !== 'regular' && kindLocked)}
               />
-              <OptionTile
-                selected={isPiecework}
-                onSelect={() => setKind('piecework')}
-                title={t('expenses.typePiecework')}
-                description={t('expenses.typePieceworkHint')}
-                icon={Hammer}
-                disabled={busy || (!isPiecework && kindLocked)}
-              />
+              {canPiecework ? (
+                <OptionTile
+                  selected={isPiecework}
+                  onSelect={() => setKind('piecework')}
+                  title={t('expenses.typePiecework')}
+                  description={t('expenses.typePieceworkHint')}
+                  icon={Hammer}
+                  disabled={busy || (!isPiecework && kindLocked)}
+                />
+              ) : null}
+              {canPayrollDeduction ? (
+                <OptionTile
+                  selected={isDeduction}
+                  onSelect={() => setKind('payrollDeduction')}
+                  title={t('expenses.typePayrollDeduction')}
+                  description={t('expenses.typePayrollDeductionHint')}
+                  icon={UserMinus}
+                  disabled={busy || (!isDeduction && kindLocked)}
+                />
+              ) : null}
             </div>
             {kindLocked ? (
               <p className="text-xs text-muted-foreground">
-                {isPiecework ? t('expenses.typeLockedPiecework') : t('expenses.typeLockedRegular')}
+                {isPiecework
+                  ? t(typeCount === 3 ? 'expenses.typeLockedPieceworkAny' : 'expenses.typeLockedPiecework')
+                  : isDeduction
+                    ? t('expenses.typeLockedPayrollDeduction')
+                    : t(typeCount === 3 ? 'expenses.typeLockedRegularAny' : canPiecework ? 'expenses.typeLockedRegular' : 'expenses.typeLockedRegularAny')}
               </p>
             ) : null}
+          </FormSection>
+        ) : isEdit && isDeduction ? (
+          <FormSection title={t('expenses.type')} icon={Tags} className="space-y-2">
+            {/* En Edit el tipo no cambia: la tarjeta del descuento, fija. */}
+            <OptionTile
+              dataField="kind"
+              selected
+              onSelect={() => undefined}
+              title={t('expenses.typePayrollDeduction')}
+              description={t('expenses.typePayrollDeductionHint')}
+              icon={UserMinus}
+              disabled
+            />
           </FormSection>
         ) : null}
 
@@ -473,6 +520,87 @@ export function ExpenseForm({
         ) : isPiecework ? (
           <FormSection title={t('expenses.typePiecework')} icon={Hammer} className="space-y-3">
             <ExpensePieceworkFields disabled={busy} todayNy={todayNy} onWorkOrders={setPieceworkWorkOrders} />
+          </FormSection>
+        ) : isDeduction ? (
+          // Payroll deduction (plans/plan-expense-payroll-descuento): un dealer, el empleado y el monto; sin «Multiple
+          // dealers» ni «Assign to employee».
+          <FormSection title={t('expenses.typePayrollDeduction')} icon={UserMinus} className="space-y-3">
+            <div className="grid grid-cols-1 items-start gap-4 md:grid-cols-2">
+              <FormField
+                control={form.control}
+                name="idDealer"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel required>{t('expenses.branch')}</FormLabel>
+                    <FormControl>
+                      <DealerCombobox
+                        dataField="idDealer"
+                        value={field.value}
+                        onChange={(next) => {
+                          field.onChange(next)
+                          // La lista de empleados es la del dealer: el elegido se suelta al cambiarlo.
+                          if (next !== field.value) form.setValue('payrollEmployee', null)
+                        }}
+                        disabled={busy || locked || branchLocked || deductionMoneyLocked}
+                      />
+                    </FormControl>
+                    {branchLocked ? (
+                      <p className="text-xs text-muted-foreground">{t('expenses.attachmentsLockBranch')}</p>
+                    ) : null}
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+              <FormField
+                control={form.control}
+                name="payrollEmployee"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel required>{t('expenses.payrollEmployee')}</FormLabel>
+                    <FormControl>
+                      <PayrollDeductionEmployeeCombobox
+                        dataField="payrollEmployee"
+                        value={field.value}
+                        onChange={field.onChange}
+                        idDealer={idDealer ?? ''}
+                        ticketDate={watched.ticketDate ?? ''}
+                        disabled={busy || locked || deductionMoneyLocked}
+                        placeholder={t('expenses.selectEmployee')}
+                      />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+              <FormField
+                control={form.control}
+                name="totalAmount"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel htmlFor="exp-total" required>
+                      {t('expenses.totalAmount')}
+                    </FormLabel>
+                    <FormControl>
+                      <Input
+                        id="exp-total"
+                        inputMode="decimal"
+                        disabled={busy || locked || deductionMoneyLocked}
+                        className="tabular-nums"
+                        {...field}
+                        onBlur={() => {
+                          field.onChange(amountOnBlur(field.value ?? ''))
+                          field.onBlur()
+                        }}
+                      />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+            </div>
+            {deductionMoneyLocked ? (
+              <p className="text-xs text-muted-foreground">{t('expenses.payrollDeductionMoneyLocked')}</p>
+            ) : null}
           </FormSection>
         ) : (
         <FormSection title={t('expenses.branches')} icon={Building2} className="space-y-3">
@@ -503,7 +631,7 @@ export function ExpenseForm({
                 name="idDealer"
                 render={({ field }) => (
                   <FormItem>
-                    <FormLabel>{t('expenses.branch')}</FormLabel>
+                    <FormLabel required>{t('expenses.branch')}</FormLabel>
                     <FormControl>
                       <DealerCombobox
                         dataField="idDealer"
@@ -525,7 +653,9 @@ export function ExpenseForm({
                 name="totalAmount"
                 render={({ field }) => (
                   <FormItem>
-                    <FormLabel htmlFor="exp-total">{t('expenses.totalAmount')}</FormLabel>
+                    <FormLabel htmlFor="exp-total" required>
+                      {t('expenses.totalAmount')}
+                    </FormLabel>
                     <FormControl>
                       <Input
                         id="exp-total"
@@ -579,7 +709,7 @@ export function ExpenseForm({
                   name="branchIds"
                   render={({ field }) => (
                     <FormItem>
-                      <FormLabel>{t('expenses.branches')}</FormLabel>
+                      <FormLabel required>{t('expenses.branches')}</FormLabel>
                       <FormControl>
                         <div data-field="branchIds" className="min-w-0">
                           <DealerMultiSelect
@@ -612,7 +742,9 @@ export function ExpenseForm({
                     name="totalAmount"
                     render={({ field }) => (
                       <FormItem>
-                        <FormLabel htmlFor="exp-total">{t('expenses.totalAmount')}</FormLabel>
+                        <FormLabel htmlFor="exp-total" required>
+                          {t('expenses.totalAmount')}
+                        </FormLabel>
                         <FormControl>
                           <Input
                             id="exp-total"
@@ -649,9 +781,17 @@ export function ExpenseForm({
             name="ticketDate"
             render={({ field }) => (
               <FormItem>
-                <FormLabel htmlFor="exp-date">{t('expenses.receiptDate')}</FormLabel>
+                <FormLabel htmlFor="exp-date" required>
+                  {t('expenses.receiptDate')}
+                </FormLabel>
                 <FormControl>
-                  <Input id="exp-date" type="date" max={todayNy} disabled={busy || locked || textOnly} {...field} />
+                  <Input
+                    id="exp-date"
+                    type="date"
+                    max={todayNy}
+                    disabled={busy || locked || textOnly || deductionMoneyLocked}
+                    {...field}
+                  />
                 </FormControl>
                 <FormMessage />
               </FormItem>
@@ -662,7 +802,7 @@ export function ExpenseForm({
             name="company"
             render={({ field }) => (
               <FormItem>
-                <FormLabel>{t('expenses.company')}</FormLabel>
+                <FormLabel required>{t('expenses.company')}</FormLabel>
                 <FormControl>
                   <CatalogCombobox
                     dataField="company"
@@ -688,7 +828,7 @@ export function ExpenseForm({
             name="category"
             render={({ field }) => (
               <FormItem>
-                <FormLabel>{t('expenses.category')}</FormLabel>
+                <FormLabel required>{t('expenses.category')}</FormLabel>
                 <FormControl>
                   <CatalogCombobox
                     dataField="category"

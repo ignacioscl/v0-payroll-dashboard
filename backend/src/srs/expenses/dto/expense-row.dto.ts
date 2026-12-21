@@ -35,6 +35,11 @@ export interface ExpenseSingleRow {
   piecework: boolean
   /** T5b: algún cambio en su histórico (la noche o Edit) después del alta. */
   pieceworkChanged: boolean
+  /**
+   * Payroll deduction (migration 044): el empleado al que se le descuenta en la quincena de la fecha, en el dealer de
+   * la fila. `null` en las demás expenses.
+   */
+  payrollDeduction: NamedRef | null
   idExpRepetitive?: number
   /**
    * Solo en las filas de un grupo By percentage: el porcentaje de la fila sobre el total del grupo (todas sus filas

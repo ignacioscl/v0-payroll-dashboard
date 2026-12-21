@@ -113,6 +113,13 @@ export const ROL_ACCION_EXPENSES_EDIT = 118
 export const ROL_ACCION_EXPENSES_PIECEWORK = 147
 
 /**
+ * Expenses > Add Payroll deduction expense (migration 044, plans/plan-expense-payroll-descuento): el tipo Payroll
+ * deduction de Add Expense y cambiar el dinero (monto, empleado, fecha, dealer), borrar o restaurar un descuento.
+ * Interno; sin roles asignados al salir; los admins pasan siempre.
+ */
+export const ROL_ACCION_EXPENSES_PAYROLL_DEDUCTION = 154
+
+/**
  * Port parcial de `PayrollPermissionService::userHasRolAccion` /
  * `getPermissionIds` → `loadAssignedRolAccionesForRole` → `RolDao::loadRolAccion`
  * con `idRolLeftJoin` + `existe === 1`.

@@ -65,9 +65,14 @@ export interface ExpenseFormValues {
    * «Type» (temas 3 y 4 de plan-reunion-juan-18-11): `piecework` = las WO de un vendor; sin dealers, compañía ni
    * categoría (las pone el Nest) y el monto es la suma del piecework de las WO marcadas.
    */
-  kind: 'regular' | 'piecework'
+  kind: 'regular' | 'piecework' | 'payrollDeduction'
   pieceworkVendorId: number | null
   invoiceIds: number[]
+  /**
+   * Payroll deduction (plans/plan-expense-payroll-descuento): el empleado al que se le descuenta. Un solo dealer, sin
+   * «Assign to employee» (queda a nombre de quien la carga).
+   */
+  payrollEmployee: TtkEmployeeOption | null
 }
 
 export interface ExpenseFormMessages {
@@ -84,6 +89,7 @@ export interface ExpenseFormMessages {
   errUpTo: string
   errChooseVendor?: string
   errChooseWorkOrders?: string
+  errChooseEmployee?: string
 }
 
 export interface ExpenseFormContext {
@@ -128,9 +134,10 @@ export function createExpenseFormSchema(ctx: ExpenseFormContext, m: ExpenseFormM
       // campo que no está en pantalla y Save no hace nada (Ignacio, 03/11/2026).
       branches: z.record(z.string(), z.object({ percentage: z.string().catch(''), amount: z.string().catch('') })),
       idExpRepetitive: z.number().nullable(),
-      kind: z.enum(['regular', 'piecework']).catch('regular'),
+      kind: z.enum(['regular', 'piecework', 'payrollDeduction']).catch('regular'),
       pieceworkVendorId: z.number().nullable().catch(null),
       invoiceIds: z.array(z.number()).catch([]),
+      payrollEmployee: z.custom<TtkEmployeeOption | null>(() => true).catch(null),
     })
     .superRefine((data, refine) => {
       const issue = (path: (string | number)[], message: string) =>
@@ -168,6 +175,18 @@ export function createExpenseFormSchema(ctx: ExpenseFormContext, m: ExpenseFormM
       if (!data.category || !data.category.name.trim()) issue(['category'], m.errChooseCategory)
       else if (data.category.name.trim().length > EXPENSE_LIMITS.catalogName) {
         issue(['category'], fill(m.errUpTo, { n: EXPENSE_LIMITS.catalogName }))
+      }
+
+      // Payroll deduction: un solo dealer y el empleado (pareja de createPayrollDeduction en el Nest).
+      if (data.kind === 'payrollDeduction') {
+        try {
+          validateAmount(data.totalAmount)
+        } catch {
+          issue(['totalAmount'], m.errAmount)
+        }
+        if (!data.idDealer) issue(['idDealer'], m.errChooseBranch)
+        if (!data.payrollEmployee) issue(['payrollEmployee'], m.errChooseEmployee ?? m.errChooseBranch)
+        return
       }
 
       const needsTotal = data.mode === 'single' || data.mode === 'equal' || data.mode === 'percent'
@@ -239,6 +258,7 @@ export const emptyExpenseFormValues = (todayNy: string): ExpenseFormValues => ({
   kind: 'regular',
   pieceworkVendorId: null,
   invoiceIds: [],
+  payrollEmployee: null,
 })
 
 type SplitInput = Pick<ExpenseFormValues, 'mode' | 'totalAmount' | 'branchIds' | 'branches'>
@@ -343,7 +363,15 @@ export function expenseFormValuesFromDetail(detail: ExpenseDetail, todayNy: stri
     idExpRepetitive: detail.idExpRepetitive ?? null,
   }
   if (detail.kind === 'single') {
-    return { ...base, ...common, mode: 'single', idDealer: String(detail.dealer.id), totalAmount: detail.amount }
+    const single = { ...base, ...common, mode: 'single' as const, idDealer: String(detail.dealer.id), totalAmount: detail.amount }
+    if (detail.payrollDeduction) {
+      return {
+        ...single,
+        kind: 'payrollDeduction',
+        payrollEmployee: { id: detail.payrollDeduction.id, nombre: detail.payrollDeduction.name },
+      }
+    }
+    return single
   }
   const branches: Record<string, BranchInputValue> = {}
   for (const r of detail.rows) {
@@ -435,6 +463,22 @@ export function expenseFormValuesToPayload(
       pieceworkVendorId: values.pieceworkVendorId ?? undefined,
       invoiceIds: [...values.invoiceIds],
     }
+  }
+  // Payroll deduction: un dealer, el monto y el empleado; sin «Assign to employee».
+  if (values.kind === 'payrollDeduction') {
+    const deduction: CreateExpensePayload = {
+      ticketDate: values.ticketDate,
+      ...expenseFormValuesToTextOnlyPayload(values),
+      mode: 'single',
+      idDealer: Number(values.idDealer),
+      totalAmount: values.totalAmount.trim(),
+      payrollEmployeeId: values.payrollEmployee?.id,
+    }
+    if (values.company?.id != null) deduction.idCompany = values.company.id
+    else if (values.company) deduction.newCompanyName = values.company.name.trim()
+    if (values.category?.id != null) deduction.idCategory = values.category.id
+    else if (values.category) deduction.newCategoryName = values.category.name.trim()
+    return deduction
   }
   const payload: CreateExpensePayload = {
     ticketDate: values.ticketDate,

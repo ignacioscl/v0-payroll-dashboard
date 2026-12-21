@@ -454,6 +454,8 @@ export interface PayrollSpendTypeRow {
 
 /** Tab Payroll Spend: snapshot diario de payroll con las fechas y los dealers del header. */
 export interface PayrollSpendKpi {
+  /** Payroll deduction (plans/plan-expense-payroll-descuento, P4): en positivo; `totalPayroll` ya los resta. */
+  payrollDeductions: number
   /** 1 semanal, 2 quincenal, 3 mensual; null = sin período de pago configurado. */
   paymentMethod: number | null
   periodo: { desde: string; hasta: string }

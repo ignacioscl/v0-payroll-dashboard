@@ -196,6 +196,17 @@ export class CreateExpenseDto {
   @Min(1, { message: 'Choose a vendor.' })
   pieceworkVendorId?: number
 
+  /**
+   * Payroll deduction (plans/plan-expense-payroll-descuento): el empleado al que se le descuenta. Con él, un solo dealer
+   * (`mode: 'single'`) y sin «Assign to employee»: el gasto queda a nombre de quien lo carga.
+   */
+  @ApiPropertyOptional()
+  @IsOptional()
+  @Transform(toOptionalInt)
+  @IsInt()
+  @Min(1, { message: 'Choose the employee.' })
+  payrollEmployeeId?: number
+
   /** Expense Piecework: las WO marcadas. */
   @ApiPropertyOptional({ type: [Number] })
   @IsOptional()

@@ -116,6 +116,16 @@ describe('Tarjetas Regular / Piecework: con datos cargados no se cambia (Ignacio
     // Lo de Regular no cuenta estando en Piecework.
     expect(expenseKindLocked({ ...pw, totalAmount: '10' })).toBe(false)
   })
+
+  it('Payroll deduction vacío se puede cambiar; con dealer, monto o empleado, no (plans/plan-expense-payroll-descuento)', () => {
+    const pd = { ...base, kind: 'payrollDeduction' as const, payrollEmployeeId: null }
+    expect(expenseKindLocked(pd)).toBe(false)
+    expect(expenseKindLocked({ ...pd, idDealer: '627' })).toBe(true)
+    expect(expenseKindLocked({ ...pd, totalAmount: '10' })).toBe(true)
+    expect(expenseKindLocked({ ...pd, payrollEmployeeId: 4321 })).toBe(true)
+    // El vendor de Piecework no cuenta estando en Payroll deduction.
+    expect(expenseKindLocked({ ...pd, pieceworkVendorId: 6985 })).toBe(false)
+  })
 })
 
 describe('Texto de arriba de la tabla de WO: un solo rango (Ignacio, 22/11)', () => {

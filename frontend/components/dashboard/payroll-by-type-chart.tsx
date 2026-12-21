@@ -14,7 +14,10 @@ const money = (n: number) =>
   n.toLocaleString('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 2 })
 const num2 = (n: number) => n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 
-type ChartRow = { key: string; label: string; qty: string; amount: number; color: string }
+const DEDUCTION_COLOR = '#0ea5e9'
+
+/** `amount` es el largo de la barra (siempre positivo); `shown` es lo que dice el número (los descuentos, en negativo). */
+type ChartRow = { key: string; label: string; qty: string; amount: number; shown: number; color: string }
 
 function typeLabel(row: PayrollSpendTypeRow, t: TranslateFn): string {
   if (row.kind === 'overtime_auto') return t('businessKpis.payrollTypeOvertimeAuto')
@@ -49,10 +52,29 @@ export function PayrollByTypeChart({ data, loading, rangeLabel, dealerCount }: P
     label: typeLabel(r, t),
     qty: qtyLabel(r),
     amount: r.amount,
+    shown: r.amount,
     color: BAR_COLOR,
   }))
   if (data && data.payrollTaxes !== 0) {
-    rows.push({ key: 'taxes', label: t('businessKpis.payrollTaxesRow'), qty: '—', amount: data.payrollTaxes, color: TAX_COLOR })
+    rows.push({
+      key: 'taxes',
+      label: t('businessKpis.payrollTaxesRow'),
+      qty: '—',
+      amount: data.payrollTaxes,
+      shown: data.payrollTaxes,
+      color: TAX_COLOR,
+    })
+  }
+  // Payroll deduction (plans/plan-expense-payroll-descuento, P4): resta del total, en su fila.
+  if (data && data.payrollDeductions) {
+    rows.push({
+      key: 'deductions',
+      label: t('businessKpis.payrollDeductionsRow'),
+      qty: '—',
+      amount: data.payrollDeductions,
+      shown: -data.payrollDeductions,
+      color: DEDUCTION_COLOR,
+    })
   }
   const byKey = new Map(rows.map((r) => [r.key, r]))
 
@@ -121,7 +143,7 @@ export function PayrollByTypeChart({ data, loading, rangeLabel, dealerCount }: P
                       </p>
                       <p className="flex justify-between gap-4 text-muted-foreground">
                         <span>{t('businessKpis.payrollColAmount')}</span>
-                        <span className="tabular-nums text-foreground">{money(row.amount)}</span>
+                        <span className="tabular-nums text-foreground">{money(row.shown)}</span>
                       </p>
                     </div>
                   )
@@ -132,7 +154,7 @@ export function PayrollByTypeChart({ data, loading, rangeLabel, dealerCount }: P
                   <Cell key={r.key} fill={r.color} />
                 ))}
                 <LabelList
-                  dataKey="amount"
+                  dataKey="shown"
                   position="right"
                   className="fill-foreground tabular-nums"
                   fontSize={12}

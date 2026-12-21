@@ -782,7 +782,8 @@ export default function BusinessKpisPage() {
                   icon={<HandCoins className="h-5 w-5" />}
                   variant="success"
                   // Con todos los dealers el total incluye los salarios sin dealer: se dice cuánto y de cuántos.
-                  subtitle={
+                  // Si hay descuentos de payroll (plan-expense-payroll-descuento), el total ya los resta: se dice cuánto.
+                  subtitle={[
                     s?.allDealers && s.withoutDealer && s.withoutDealer.amount !== 0
                       ? t(
                           s.withoutDealer.employees === 1
@@ -790,8 +791,13 @@ export default function BusinessKpisPage() {
                             : 'mockKpis.totalPayrollWithoutDealer',
                           { amount: fmtCents(s.withoutDealer.amount), employees: s.withoutDealer.employees },
                         )
-                      : ''
-                  }
+                      : '',
+                    s?.payrollDeductions
+                      ? t('mockKpis.totalPayrollDeductions', { amount: fmtCents(s.payrollDeductions) })
+                      : '',
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
                 />
                 <KPICard
                   inline
