@@ -10,6 +10,8 @@ import {
   currentSplitAmounts,
   duplicateExpenseFormValues,
   emptyExpenseFormValues,
+  expenseFormValuesFromDetail,
+  expenseFormValuesToPayload,
   type ExpenseFormValues,
 } from './expense-form-schema'
 import type { ExpenseSingleRow } from '@/lib/srs-expenses-api'
@@ -24,6 +26,7 @@ const m = {
   errChooseCompany: 'company',
   errChooseCategory: 'category',
   errUpTo: 'upto {n}',
+  errChooseEmployee: 'employee',
 }
 
 const schema = createExpenseFormSchema({ todayNy: '2026-11-03', textOnly: false }, m)
@@ -204,5 +207,49 @@ describe('duplicateExpenseFormValues: «Duplicate» (tema 9, D12)', () => {
 
   it('sin elegir la fecha no se puede grabar', () => {
     expect(issues(duplicateExpenseFormValues(original, '2026-11-03'))).toEqual(['ticketDate: date'])
+  })
+})
+
+describe('Payroll deduction (plans/plan-expense-payroll-descuento)', () => {
+  const deduction = (over: Partial<ExpenseFormValues> = {}) =>
+    base({ kind: 'payrollDeduction', idDealer: '627', totalAmount: '120.00', payrollEmployee: { id: 4321, nombre: 'Yoandris J Gomez' }, ...over })
+
+  it('pide el empleado, el dealer y el monto, cada error en su campo', () => {
+    expect(issues(deduction())).toEqual([])
+    expect(issues(deduction({ payrollEmployee: null }))).toEqual(['payrollEmployee: employee'])
+    expect(issues(deduction({ idDealer: '' }))).toEqual(['idDealer: branch'])
+    expect(issues(deduction({ totalAmount: '' }))).toEqual(['totalAmount: amount'])
+  })
+
+  it('manda un solo dealer, el monto y el empleado, sin «Assign to employee»', () => {
+    const payload = expenseFormValuesToPayload(deduction({ author: { id: 9, nombre: 'Otro' } }), { canAssign: true })
+    expect(payload).toMatchObject({ mode: 'single', idDealer: 627, totalAmount: '120.00', payrollEmployeeId: 4321, idCompany: 1, idCategory: 1 })
+    expect(payload.idAuthor).toBeUndefined()
+    expect(payload.branches).toBeUndefined()
+  })
+
+  it('Edit de un descuento abre con el tipo y el empleado', () => {
+    const detail = {
+      kind: 'single',
+      id: 7,
+      ticketDate: '2026-11-03',
+      company: { id: 1, name: '441 Auto Rental' },
+      category: { id: 1, name: 'Accident' },
+      dealer: { id: 627, name: 'D627' },
+      amount: '120.00',
+      author: { id: 2, name: 'Admin' },
+      createdBy: { id: 2, name: 'Admin' },
+      status: 'pending',
+      description: '',
+      receiptNumber: '',
+      notes: '',
+      deleted: false,
+      hasLog: false,
+      hasAttachment: false,
+      payrollDeduction: { id: 4321, name: 'Yoandris J Gomez' },
+    } as unknown as ExpenseSingleRow
+    const values = expenseFormValuesFromDetail(detail, '2026-11-03')
+    expect(values.kind).toBe('payrollDeduction')
+    expect(values.payrollEmployee).toEqual({ id: 4321, nombre: 'Yoandris J Gomez' })
   })
 })

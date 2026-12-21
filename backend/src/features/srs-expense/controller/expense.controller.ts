@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Delete,
@@ -49,6 +50,20 @@ export class ExpenseController {
     @Query('month') month: string,
   ) {
     return this.piecework.workOrders(request.srsContext, vendorId, month)
+  }
+
+  /**
+   * Payroll deduction (plans/plan-expense-payroll-descuento, regla 6): el combo «Employee», con foto. Los asignados al
+   * dealer y los que cobran en él en la quincena de `ticketDate` (YYYY-MM-DD). Permiso nuevo y sesión interna.
+   */
+  @Get('payroll-deduction-employees')
+  payrollDeductionEmployees(
+    @Req() request: any,
+    @Query('idDealer', ParseIntPipe) idDealer: number,
+    @Query('ticketDate') ticketDate: string,
+  ) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(ticketDate ?? ''))) throw new BadRequestException('Choose a valid date.')
+    return this.service.payrollDeductionEmployees(request.srsContext, idDealer, ticketDate)
   }
 
   /** Edit de una expense Piecework (T5b, D18): sus WO, las libres del mismo vendor y mes, y el histórico de cambios. */

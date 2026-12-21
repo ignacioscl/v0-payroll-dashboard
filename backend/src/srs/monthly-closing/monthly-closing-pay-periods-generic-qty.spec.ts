@@ -39,7 +39,7 @@ function genericLine(f: SrsKpiFilter) {
 function build() {
   const none = async () => []
   const service = new MonthlyClosingService(
-    { assertRolAccion: async () => undefined } as never,
+    { assertRolAccion: async () => undefined, isExternalSession: async () => false } as never,
     { incomeLinesForRange: async (f: SrsKpiFilter) => genericLine(f), removedDealersOfProvider: none } as never,
     {
       amountsByDealerPeriodType: none,
@@ -58,6 +58,7 @@ function build() {
       pieceworkServiceLines: none,
       pieceworkLinesByWorkDate: none,
       pieceworkInExpenses: none,
+      payrollDeductionRows: none,
     } as never,
     { idsWithRoleNameLike: async () => [5439], employeeCardsByIds: none } as never,
     { assertCompanyModule: async () => undefined } as never,

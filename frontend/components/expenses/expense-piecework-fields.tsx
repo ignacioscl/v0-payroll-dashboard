@@ -94,7 +94,7 @@ export function ExpensePieceworkFields({
           name="pieceworkVendorId"
           render={({ field }) => (
             <FormItem>
-              <FormLabel>{t('expenses.vendor')}</FormLabel>
+              <FormLabel required>{t('expenses.vendor')}</FormLabel>
               <FormControl>
                 <div data-field="pieceworkVendorId" className="min-w-0">
                   <EmployeeCombobox
@@ -125,7 +125,9 @@ export function ExpensePieceworkFields({
           name="ticketDate"
           render={({ field }) => (
             <FormItem>
-              <FormLabel htmlFor="exp-date">{t('expenses.receiptDate')}</FormLabel>
+              <FormLabel htmlFor="exp-date" required>
+                {t('expenses.receiptDate')}
+              </FormLabel>
               <FormControl>
                 <Input id="exp-date" type="date" max={todayNy} disabled={disabled} {...field} />
               </FormControl>

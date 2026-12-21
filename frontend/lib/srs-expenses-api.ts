@@ -39,6 +39,11 @@ export interface ExpenseSingleRow {
   piecework?: boolean
   /** T5b: algún cambio en su histórico (la noche o Edit) después del alta. */
   pieceworkChanged?: boolean
+  /**
+   * Payroll deduction (plans/plan-expense-payroll-descuento): el empleado al que se le descuenta en la quincena de la
+   * fecha, en el dealer de la fila; null en las demás.
+   */
+  payrollDeduction?: NamedRef | null
   idExpRepetitive?: number | null
   /** Fila de un grupo: el id del grupo (lo manda el Nest en las hijas). */
   groupId?: number | null
@@ -98,8 +103,8 @@ export interface ExpenseListFilters {
   idAuthor?: number
   idCreatedBy?: number
   status?: ExpenseStatus | ''
-  /** Tarjetas All / Regular / Piecework (Ignacio, 22/11); sin él, los dos tipos. */
-  type?: 'regular' | 'piecework'
+  /** All / Regular / Piecework (Ignacio, 22/11) / Payroll deduction; sin él, todos. */
+  type?: 'regular' | 'piecework' | 'payrollDeduction'
   amountMin?: string
   amountMax?: string
   deleted?: 0 | 1
@@ -147,6 +152,8 @@ export interface CreateExpensePayload {
   /** Expense Piecework (temas 3 y 4 de plan-reunion-juan-18-11): el vendor y las WO marcadas. */
   pieceworkVendorId?: number
   invoiceIds?: number[]
+  /** Payroll deduction (plans/plan-expense-payroll-descuento): el empleado a descontar; un solo dealer. */
+  payrollEmployeeId?: number
 }
 
 /**
@@ -495,6 +502,22 @@ export interface PieceworkWorkOrders {
   /** Los pay periods que terminan en el mes (los del Payroll de Monthly Closing de ese mes). */
   periods: { desde: string; hasta: string }[]
   workOrders: PieceworkWorkOrder[]
+}
+
+/** Combo «Employee» del Payroll deduction: los asignados al dealer y los que cobran en él en la quincena de la fecha. */
+export interface PayrollDeductionEmployee {
+  id: number
+  name: string
+  thumbnailUuid: string | null
+  logoImg: string | null
+}
+
+export function fetchPayrollDeductionEmployees(idDealer: number, ticketDate: string): Promise<PayrollDeductionEmployee[]> {
+  return requestJson(
+    `${EXPENSES_BASE_URL}/payroll-deduction-employees${qs({ idDealer: String(idDealer), ticketDate })}`,
+    { method: 'GET' },
+    'Failed to load the employees',
+  )
 }
 
 export function fetchPieceworkVendors(): Promise<{ data: PieceworkVendor[] }> {

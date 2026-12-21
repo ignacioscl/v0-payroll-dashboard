@@ -73,7 +73,7 @@ function compileClosingModule(): Promise<TestingModule> {
       ],
     })
       .overrideProvider(SrsPermissionRepository)
-      .useValue({ userHasRolAccion: async () => true, assertRolAccion: async () => undefined })
+      .useValue({ userHasRolAccion: async () => true, assertRolAccion: async () => undefined, isExternalSession: async () => false })
       .compile()
   })()
   return sharedModule

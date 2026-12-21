@@ -1453,6 +1453,7 @@ export interface Messages {
     hoursOver40One: string
     totalPayrollWithoutDealer: string
     totalPayrollWithoutDealerOne: string
+    totalPayrollDeductions: string
     pieceworkWorkOrders: string
     pieceworkDifference: string
     activeEmployeesHourlyRate: string
@@ -1578,6 +1579,7 @@ export interface Messages {
     payrollColAmount: string
     payrollTypeOvertimeAuto: string
     payrollTypeOvertimeManual: string
+    payrollDeductionsRow: string
     payrollTaxesRow: string
     payrollTotalRow: string
     payrollNote1: string
@@ -2018,6 +2020,7 @@ export interface Messages {
       title: string
       item1: string
       item2: string
+      item3: string
     }
     productionVsGoal: {
       title: string
@@ -2255,6 +2258,7 @@ export interface Messages {
     colBranch: string
     colAmount: string
     colAssignedTo: string
+    colDeductedFrom: string
     colCreatedBy: string
     colStatus: string
     colDescription: string
@@ -2448,6 +2452,14 @@ export interface Messages {
     errChooseWorkOrders: string
     typeLockedRegular: string
     typeLockedPiecework: string
+    typePayrollDeduction: string
+    typePayrollDeductionHint: string
+    payrollEmployee: string
+    errChooseEmployee: string
+    typeLockedRegularAny: string
+    typeLockedPieceworkAny: string
+    typeLockedPayrollDeduction: string
+    payrollDeductionMoneyLocked: string
     pastPeriodsAbout: string
     pastPeriodsNone: string
     pastPeriodsProblem: string

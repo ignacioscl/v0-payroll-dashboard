@@ -10,6 +10,11 @@ export const ROL_ACCION_EXPENSES_ON_BEHALF = 117
 export const ROL_ACCION_EXPENSES_EDIT = 118
 /** `Expenses > Add Piecework expense` (migration 032): the Piecework type of Add Expense. */
 export const ROL_ACCION_EXPENSES_PIECEWORK = 147
+/**
+ * `Expenses > Add Payroll deduction expense` (migration 044, plans/plan-expense-payroll-descuento): the Payroll deduction
+ * type and changing its money (amount, employee, date, dealer), deleting or restoring one.
+ */
+export const ROL_ACCION_EXPENSES_PAYROLL_DEDUCTION = 154
 
 type HasPermission = (id: number) => boolean
 
@@ -48,6 +53,11 @@ export function canEditExpenses(hasPermission: HasPermission, isSystemAdmin?: bo
  */
 export function canAddPieceworkExpenses(hasPermission: HasPermission, isSystemAdmin?: boolean): boolean {
   return Boolean(isSystemAdmin) || hasPermission(ROL_ACCION_EXPENSES_PIECEWORK)
+}
+
+/** «Type: Payroll deduction» in Add Expense and its money fields in Edit (154). The Nest checks it too. */
+export function canAddPayrollDeductionExpenses(hasPermission: HasPermission, isSystemAdmin?: boolean): boolean {
+  return Boolean(isSystemAdmin) || hasPermission(ROL_ACCION_EXPENSES_PAYROLL_DEDUCTION)
 }
 
 /** «Assign to employee» combo (117). */

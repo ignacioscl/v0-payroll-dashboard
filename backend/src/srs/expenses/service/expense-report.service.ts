@@ -44,9 +44,19 @@ export class ExpenseReportService {
     @InjectDataSource() private readonly db: DataSource,
   ) {}
 
+  /**
+   * El filtro de la sesión + el pedido; una sesión externa nunca ve un Payroll deduction (plans/plan-expense-payroll-
+   * descuento, regla 10): lista, tarjetas, export y Analytics pasan todos por acá.
+   */
+  private async filterFor(ctx: SrsContext, query: ExpenseListQueryDto): Promise<ExpenseListFilter> {
+    const filter = buildExpenseListFilter(ctx, query)
+    if (await this.permissions.isExternalSession(ctx)) filter.hidePayrollDeductions = true
+    return filter
+  }
+
   async list(ctx: SrsContext, query: ExpenseListQueryDto): Promise<ExpenseListResponse> {
     await this.permissions.assertRolAccion(ctx, ROL_ACCION_EXPENSES_APPROVE)
-    const filter = buildExpenseListFilter(ctx, query)
+    const filter = await this.filterFor(ctx, query)
     const { page, pageSize } = pageOf(query)
     const { rows, total } = await this.report.list(filter, page - 1, pageSize, query.sort ?? 'date', query.dir ?? 'desc')
     return { data: rows, total, page, pageSize }
@@ -54,12 +64,12 @@ export class ExpenseReportService {
 
   async summary(ctx: SrsContext, query: ExpenseListQueryDto): Promise<ExpenseSummaryResponse> {
     await this.permissions.assertRolAccion(ctx, ROL_ACCION_EXPENSES_APPROVE)
-    return this.report.summary(buildExpenseListFilter(ctx, query))
+    return this.report.summary(await this.filterFor(ctx, query))
   }
 
   async analytics(ctx: SrsContext, query: ExpenseAnalyticsQueryDto): Promise<AnalyticsResponse> {
     await this.permissions.assertRolAccion(ctx, ROL_ACCION_EXPENSES_APPROVE)
-    return this.report.amountsBy(buildExpenseListFilter(ctx, query), query.groupBy)
+    return this.report.amountsBy(await this.filterFor(ctx, query), query.groupBy)
   }
 
   /** Combo «Assign to employee» (con dealers) y filtros Assigned to / Created by (sin dealers). */
@@ -145,7 +155,7 @@ export class ExpenseReportService {
   /** Expenses List › Export: una fila por EXP_EXPENSE con las columnas de la grilla (regla xls-export-report-info). */
   async exportList(ctx: SrsContext, query: ExpenseListQueryDto, res: Response): Promise<void> {
     await this.permissions.assertRolAccion(ctx, ROL_ACCION_EXPENSES_APPROVE)
-    const filter = buildExpenseListFilter(ctx, query)
+    const filter = await this.filterFor(ctx, query)
     const generatedAt = new Date()
     const locale = await resolveLocale(this.db, ctx)
     const labels = expenseExportLabels(locale)
@@ -178,6 +188,7 @@ export class ExpenseReportService {
       },
       { header: labels.colAmount, width: 14, kind: 'money', value: (r) => Number(r.amount) },
       { header: labels.colAssignedTo, width: 24, kind: 'text', value: (r) => r.author.name },
+      { header: labels.colDeductedFrom, width: 24, kind: 'text', value: (r) => r.payrollDeduction?.name ?? '' },
       { header: labels.colCreatedBy, width: 24, kind: 'text', value: (r) => r.createdBy.name },
       {
         header: labels.colStatus,
@@ -204,7 +215,7 @@ export class ExpenseReportService {
   /** Analytics › Export: la tabla de la solapa (Category / Company / Branch) con Report Info. */
   async exportAnalytics(ctx: SrsContext, query: ExpenseAnalyticsQueryDto, res: Response): Promise<void> {
     await this.permissions.assertRolAccion(ctx, ROL_ACCION_EXPENSES_APPROVE)
-    const filter = buildExpenseListFilter(ctx, query)
+    const filter = await this.filterFor(ctx, query)
     const generatedAt = new Date()
     const locale = await resolveLocale(this.db, ctx)
     const labels = expenseExportLabels(locale)

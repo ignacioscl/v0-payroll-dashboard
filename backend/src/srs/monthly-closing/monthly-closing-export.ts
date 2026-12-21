@@ -12,6 +12,7 @@ import type { ClosingPeriodDto, ClosingRowDto, ClosingScope, MonthlyClosingDto }
 import { type ClosingByServiceRow, fromCents, groupClosingByService } from './monthly-closing-math'
 import { MONTHLY_CLOSING_BY_SERVICE_RULE } from './monthly-closing-by-service-rule'
 import { MONTHLY_CLOSING_PAY_PERIOD_RULE } from './monthly-closing-pay-period-rule'
+import { PAYROLL_DEDUCTION_EXPENSES_RULE, PAYROLL_DEDUCTION_PAYROLL_RULE } from './monthly-closing-payroll-deduction-rule'
 import { arePayPeriodsConsecutive } from './dto/monthly-closing-pay-periods'
 import { TINT_CLOSING_COLUMN_NOTES } from './tint-closing-column-notes'
 
@@ -151,6 +152,8 @@ export function buildClosingReportInfo(input: ClosingWorkbookInput): ReportInfoR
         : 'No',
     },
     { field: 'Pay periods', value: input.periods.map(closingPeriodLabel).join(', ') || '—' },
+    // PAIR of the last sentence of the cartel's Payroll and Expenses items (plans/plan-expense-payroll-descuento).
+    { field: 'Payroll deduction', value: `${PAYROLL_DEDUCTION_PAYROLL_RULE} ${PAYROLL_DEDUCTION_EXPENSES_RULE}` },
     ...(input.scope === 'tint'
       ? [
           {

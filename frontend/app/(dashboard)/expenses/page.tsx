@@ -62,8 +62,8 @@ function ExpensesListPage() {
   const [author, setAuthor] = React.useState<TtkEmployeeOption | null>(null)
   const [createdBy, setCreatedBy] = React.useState<TtkEmployeeOption | null>(null)
   const [status, setStatus] = React.useState<StatusFilter>('all')
-  /** All / Regular / Piecework (Ignacio, 22/11): tarjetas, no un combo. */
-  const [kind, setKind] = React.useState<'all' | 'regular' | 'piecework'>('all')
+  /** All / Regular / Piecework (Ignacio, 22/11) / Payroll deduction: tarjetas, no un combo. */
+  const [kind, setKind] = React.useState<'all' | 'regular' | 'piecework' | 'payrollDeduction'>('all')
   const [amountMin, setAmountMin] = React.useState('')
   const [amountMax, setAmountMax] = React.useState('')
   const [showDeleted, setShowDeleted] = React.useState(false)
@@ -164,7 +164,18 @@ function ExpensesListPage() {
       ? [{ key: 'status', label: statusOptions.find((o) => o.value === status)?.label ?? status, onRemove: () => setStatus('all') }]
       : []),
     ...(kind !== 'all'
-      ? [{ key: 'type', label: kind === 'piecework' ? t('expenses.typePiecework') : t('expenses.typeRegular'), onRemove: () => setKind('all') }]
+      ? [
+          {
+            key: 'type',
+            label:
+              kind === 'piecework'
+                ? t('expenses.typePiecework')
+                : kind === 'payrollDeduction'
+                  ? t('expenses.typePayrollDeduction')
+                  : t('expenses.typeRegular'),
+            onRemove: () => setKind('all'),
+          },
+        ]
       : []),
     ...(amountMin.trim() ? [{ key: 'amountMin', label: `${t('expenses.amountFrom')}: ${amountMin.trim()}`, onRemove: () => setAmountMin('') }] : []),
     ...(amountMax.trim() ? [{ key: 'amountMax', label: `${t('expenses.amountTo')}: ${amountMax.trim()}`, onRemove: () => setAmountMax('') }] : []),
@@ -267,6 +278,7 @@ function ExpensesListPage() {
                 { value: 'all', label: t('expenses.all') },
                 { value: 'regular', label: t('expenses.typeRegular') },
                 { value: 'piecework', label: t('expenses.typePiecework') },
+                { value: 'payrollDeduction', label: t('expenses.typePayrollDeduction') },
               ]}
               aria-label={t('expenses.type')}
               data-testid="expense-type-filter"

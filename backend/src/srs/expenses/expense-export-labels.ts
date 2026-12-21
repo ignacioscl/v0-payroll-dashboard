@@ -24,7 +24,8 @@ export type ExpenseExportLabels = {
   status: string
   /** Tarjetas All / Regular / Piecework de Expenses List (Ignacio, 22/11). */
   type: string
-  typeLabels: Record<'regular' | 'piecework', string>
+  typeLabels: Record<'regular' | 'piecework' | 'payrollDeduction', string>
+  colDeductedFrom: string
   /** Switch «Piecework con cambios» (T5b). */
   changedOnly: string
   amountFrom: string
@@ -98,7 +99,8 @@ const EN: ExpenseExportLabels = {
   createdBy: 'Created by',
   status: 'Status',
   type: 'Type',
-  typeLabels: { regular: 'Regular', piecework: 'Piecework' },
+  typeLabels: { regular: 'Regular', piecework: 'Piecework', payrollDeduction: 'Payroll deduction' },
+  colDeductedFrom: 'Deducted from',
   changedOnly: 'Piecework with changes',
   amountFrom: 'Amount from',
   amountTo: 'Amount to',
@@ -172,7 +174,8 @@ const ES: ExpenseExportLabels = {
   createdBy: 'Creado por',
   status: 'Estado',
   type: 'Tipo',
-  typeLabels: { regular: 'Común', piecework: 'Piecework' },
+  typeLabels: { regular: 'Común', piecework: 'Piecework', payrollDeduction: 'Descuento de payroll' },
+  colDeductedFrom: 'Se descuenta a',
   changedOnly: 'Piecework con cambios',
   amountFrom: 'Monto desde',
   amountTo: 'Monto hasta',

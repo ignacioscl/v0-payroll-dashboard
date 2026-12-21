@@ -72,6 +72,12 @@ export class PayrollSpendDto {
   /** `pieceworkWorkOrders` distinto de `piecework`: la tarjeta abre el detalle. */
   @ApiProperty() pieceworkHasDifference!: boolean
   @ApiProperty({ type: [PayrollSpendTypeRowDto] }) byType!: PayrollSpendTypeRowDto[]
+  /**
+   * Payroll deduction (plans/plan-expense-payroll-descuento, P4): la suma de los descuentos con fecha en el rango, en
+   * los dealers del filtro, en positivo. `totalPayroll` ya los resta; el cuadro los muestra en una fila propia. 0 para
+   * una sesión externa.
+   */
+  @ApiProperty({ example: 120 }) payrollDeductions!: number
   @ApiProperty({ example: 812 }) employees!: number
   /** Salarios sin dealer; null para usuarios restringidos a dealers. */
   @ApiProperty({ type: PayrollSpendWithoutDealerDto, nullable: true }) withoutDealer!: PayrollSpendWithoutDealerDto | null

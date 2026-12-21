@@ -6,7 +6,11 @@ import { ExpenseForm } from '@/components/expenses/expense-form'
 import { FormDialog } from '@/components/layout/form-dialog'
 import { useExpenseDetail } from '@/hooks/use-expenses-list'
 import { useRecurringRule } from '@/hooks/use-recurring-rules'
-import { canAddPieceworkExpenses, canAssignExpenseToEmployee } from '@/lib/auth/expenses-permissions'
+import {
+  canAddPayrollDeductionExpenses,
+  canAddPieceworkExpenses,
+  canAssignExpenseToEmployee,
+} from '@/lib/auth/expenses-permissions'
 import { useSrsMe } from '@/lib/auth/use-srs-me'
 import { fmtAmount, fmtYmd, rowAmount } from '@/lib/expenses/expense-format'
 import { useTranslation } from '@/lib/i18n/locale-context'
@@ -25,6 +29,7 @@ export function ExpenseFormDialog({ target, onClose }: { target: ExpenseFormTarg
   const { user, hasPermission } = useSrsMe()
   const canAssign = canAssignExpenseToEmployee(hasPermission, user?.isSystemAdmin)
   const canPiecework = canAddPieceworkExpenses(hasPermission, user?.isSystemAdmin)
+  const canPayrollDeduction = canAddPayrollDeductionExpenses(hasPermission, user?.isSystemAdmin)
   const editId = target?.kind === 'edit' ? target.id : target?.kind === 'new' ? target.fromExpenseId ?? null : null
   const ruleId = target?.kind === 'new' ? target.fromRuleId ?? null : null
   const detail = useExpenseDetail(editId)
@@ -60,6 +65,7 @@ export function ExpenseFormDialog({ target, onClose }: { target: ExpenseFormTarg
         canAssign={canAssign}
         // Duplicate y «Generate expense from this recurring expense» son gastos comunes: sin el tipo Piecework.
         canPiecework={canPiecework && !target.fromExpenseId && !target.fromRuleId}
+        canPayrollDeduction={canPayrollDeduction && !target.fromExpenseId && !target.fromRuleId}
         userName={user?.nombre}
         onClose={onClose}
       />
@@ -76,6 +82,7 @@ export function ExpenseFormDialog({ target, onClose }: { target: ExpenseFormTarg
       detail={detail.data}
       canAssign={canAssign}
       canPiecework={false}
+      canPayrollDeduction={canPayrollDeduction}
       userName={user?.nombre}
       onClose={onClose}
     />

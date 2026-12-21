@@ -120,6 +120,8 @@ function build() {
     dealerNames: jest.fn().mockResolvedValue(new Map()),
     userNames: jest.fn().mockResolvedValue(new Map()),
     logRows: jest.fn().mockResolvedValue([]),
+    // Payroll deduction: ninguna fila de estas pruebas es un descuento.
+    lockExpenseHead: jest.fn().mockResolvedValue(null),
   }
   const permissions = { assertRolAccion: jest.fn().mockResolvedValue(undefined), userHasRolAccion: jest.fn().mockResolvedValue(false) }
   const piecework = {
@@ -141,6 +143,7 @@ function build() {
     piecework as any,
     { applyEdit: jest.fn() } as any,
     history as any,
+    { isExternal: jest.fn().mockResolvedValue(false) } as any,
   )
   return { facade, expense, expenses, groups, catalog, logs, dealers, report, permissions, piecework, history }
 }

@@ -6,6 +6,7 @@ import { PayrollKpiDto, PayrollPieceworkDiffRowDto, PayrollSpendDto, PayrollSpen
 import { SrsContext } from '../../auth/srs-auth-context.service'
 import { ROL_ACCION_REPORT_BUSINESS_KPIS, SrsPermissionRepository } from '../../auth/srs-permission.repository'
 import { SrsKpiQueryDto } from '../../shared/kpi/srs-kpi-query.dto'
+import { ExpenseReportRepository } from '../../expenses/repository/expense-report.repository'
 import { buildSrsKpiFilter } from '../../shared/kpi/srs-kpi-filter'
 import { PAYMENT_TYPE_IDS, PIECEWORK_TYPE_IDS, proratedDayId } from '../snapshot/payment-type-ids'
 import {
@@ -103,6 +104,7 @@ export class PayrollKpiService {
     @Inject(PayrollKpiRepository) private readonly repository: PayrollKpiRepository,
     @Inject(PayrollSnapshotKpiRepository) private readonly snapshot: PayrollSnapshotKpiRepository,
     @Inject(SrsPermissionRepository) private readonly permissions: SrsPermissionRepository,
+    @Inject(ExpenseReportRepository) private readonly expenses: ExpenseReportRepository,
   ) {}
 
   /**
@@ -154,6 +156,7 @@ export class PayrollKpiService {
         pieceworkWorkOrders: 0,
         pieceworkHasDifference: false,
         byType: [],
+        payrollDeductions: 0,
         employees: 0,
         withoutDealer: null,
         allDealers: false,
@@ -195,7 +198,16 @@ export class PayrollKpiService {
       amount: round2(amountByKey.get(`${row.id}|${row.concepto}`) ?? row.amount),
     }))
     const payrollTaxes = round2([...taxByDealer.values()].reduce((a, t) => a + round2(t), 0))
-    const totalPayroll = round2(byType.reduce((a, r) => a + r.amount, 0) + payrollTaxes)
+    // Payroll deduction (P4): se restan en el día de su fecha, en los dealers del filtro; una sesión externa no los ve.
+    const payrollDeductions = (await this.permissions.isExternalSession(ctx))
+      ? 0
+      : round2(
+          (await this.expenses.payrollDeductionRows(filter, filter.fechaDesde, filter.fechaHasta)).reduce(
+            (a, r) => a + Number(r.amount),
+            0,
+          ),
+        )
+    const totalPayroll = round2(byType.reduce((a, r) => a + r.amount, 0) + payrollTaxes - payrollDeductions)
 
     const sumWhere = (pred: (r: { idPaymentType: number; concepto: string }) => boolean) =>
       round2(perDealer.filter((r) => r.idDealer !== null && pred(r)).reduce((acc, r) => acc + round2(r.monto), 0))
@@ -230,6 +242,7 @@ export class PayrollKpiService {
       pieceworkWorkOrders,
       pieceworkHasDifference: pieceworkWorkOrders !== piecework,
       byType,
+      payrollDeductions,
       employees: await this.snapshot.countEmployees(filter, showWithoutDealer && allDealers),
       withoutDealer,
       allDealers,

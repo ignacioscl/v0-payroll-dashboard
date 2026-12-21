@@ -30,8 +30,15 @@ export interface ExpenseListFilter {
   idAuthor?: number
   idCreatedBy?: number
   status?: ExpenseStatusFilter
-  /** Expense Piecework (con filas en EXP_EXPENSE_PIECEWORK_WO) o común; sin él, las dos. */
-  type?: 'regular' | 'piecework'
+  /**
+   * Expense Piecework (con filas en EXP_EXPENSE_PIECEWORK_WO), Payroll deduction (con `id_employee_deduction`) o común
+   * (ni una ni otra); sin él, todas.
+   */
+  type?: 'regular' | 'piecework' | 'payrollDeduction'
+  /** Saca solo los descuentos y deja las Piecework (Monthly Closing por mes: los descuentos van por su quincena). */
+  excludePayrollDeduction?: boolean
+  /** Sesión externa: ninguna lectura de expenses trae un descuento (plans/plan-expense-payroll-descuento, regla 10). */
+  hidePayrollDeductions?: boolean
   /** «Piecework con cambios» (T5b): con alguna fila en EXP_EXPENSE_PIECEWORK_WO_HISTORY (la suya o de su grupo). */
   changed?: boolean
   amountMin?: string

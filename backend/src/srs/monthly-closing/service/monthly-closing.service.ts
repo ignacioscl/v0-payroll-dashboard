@@ -18,7 +18,11 @@ import { PayrollSnapshotKpiRepository } from '../../payroll/repository/payroll-s
 import { PayrollSourceRepository } from '../../payroll/snapshot/payroll-source.repository'
 import { periodsEndingInMonth } from '../../payroll/snapshot/payroll-month-periods'
 import type { PayrollPeriod } from '../../payroll/snapshot/payroll-snapshot.types'
-import { ExpenseReportRepository, type ExpenseLineRow } from '../../expenses/repository/expense-report.repository'
+import {
+  ExpenseReportRepository,
+  type ExpenseLineRow,
+  type PayrollDeductionRow,
+} from '../../expenses/repository/expense-report.repository'
 import type { ExpenseListFilter } from '../../expenses/expense-list-filter'
 import { SrsKpiFilter, buildSrsKpiFilter } from '../../shared/kpi/srs-kpi-filter'
 import { removedDealersProvider } from '../../shared/kpi/srs-kpi-dealer-filter'
@@ -88,15 +92,52 @@ export interface ClosingContext {
    */
   employeeIds: number[] | null
   showWithoutDealer: boolean
+  /**
+   * Payroll deduction (plans/plan-expense-payroll-descuento): solo una sesión interna los ve (regla 10). Con una externa
+   * el reporte sale como antes, sin restarlos ni sumarlos.
+   */
+  withPayrollDeductions: boolean
 }
 
 export interface PayrollEmployeeLine {
   idDealer: number | null
+  /** El empleado (para restarle su Payroll deduction); no va al DTO. */
+  idUsuario: number
   periodoDesde: string
   periodoHasta: string
   employee: string
   position: string
   cents: number
+}
+
+/**
+ * Un Payroll deduction ya en su quincena, con los centavos que cuenta en este reporte: en Monthly Closing, el monto
+ * entero; en Window Tint Closing, hasta lo que le queda al tintero ahí (P3 del plan, un tope por tintero, dealer y
+ * quincena, repartido entre sus expenses por fecha e id).
+ */
+export interface AppliedPayrollDeduction extends PayrollDeductionRow {
+  periodoDesde: string
+  periodoHasta: string
+  cents: number
+}
+
+/**
+ * Window Tint Closing (P3): reparte el tope de cada tintero, dealer y quincena entre sus descuentos, en orden de fecha e
+ * id. `available` da los centavos que le quedan a cada clave `dealer|período|empleado`.
+ */
+export function capPayrollDeductions(
+  rows: readonly Omit<AppliedPayrollDeduction, 'cents'>[],
+  available: (key: string) => number,
+): AppliedPayrollDeduction[] {
+  const left = new Map<string, number>()
+  const sorted = [...rows].sort((a, b) => a.ticketDate.localeCompare(b.ticketDate) || a.id - b.id)
+  return sorted.map((r) => {
+    const key = `${payrollKey(r.dealerId, r.periodoDesde)}|${r.idEmployee}`
+    const rest = left.has(key) ? (left.get(key) as number) : Math.max(0, available(key))
+    const cents = Math.min(toCents(Number(r.amount)), rest)
+    left.set(key, rest - cents)
+    return { ...r, cents }
+  })
 }
 
 export interface IncomeLine extends ClosingLineDto {
@@ -425,11 +466,14 @@ export class MonthlyClosingService {
         from: firstDay,
         to: lastDay,
         deleted: false,
+        // Payroll deduction: no entran por esta lectura sino por su quincena (payrollDeductions); las Piecework sí.
+        excludePayrollDeduction: true,
         ...(scope === 'tint' ? { categoryNameIs: TINT_EXPENSE_CATEGORY } : {}),
       },
       periods,
       employeeIds,
       showWithoutDealer: filter.skipDealerRestriction,
+      withPayrollDeductions: !(await this.permissions.isExternalSession(ctx)),
     }
   }
 
@@ -508,6 +552,49 @@ export class MonthlyClosingService {
     return mergeDeductions(deductionOf(nonTint, taxPct), deductionOf(pieceworkRows, taxPct))
   }
 
+  private readonly payrollDeductionCache = new WeakMap<ClosingContext, Promise<AppliedPayrollDeduction[]>>()
+
+  /**
+   * Payroll deduction (plans/plan-expense-payroll-descuento): los descuentos que cuentan, cada uno en la quincena de
+   * `cc.periods` que contiene su fecha (P2: cuentan en la quincena en que se descuentan, también en Expenses), esté o
+   * no calculada por el snapshot. Se restan del Payroll después de los pisos de hoy, enteros (regla 8: nunca
+   * se reparten en otros empleados ni se pierden), y suman en Expenses. En Window Tint Closing, solo los de los tinteros
+   * y hasta lo que le queda a cada uno (P3). Una vez por pedido.
+   */
+  private payrollDeductions(cc: ClosingContext): Promise<AppliedPayrollDeduction[]> {
+    if (!cc.withPayrollDeductions || !cc.periods.length) return Promise.resolve([])
+    let pending = this.payrollDeductionCache.get(cc)
+    if (!pending) {
+      pending = this.computePayrollDeductions(cc)
+      this.payrollDeductionCache.set(cc, pending)
+    }
+    return pending
+  }
+
+  private async computePayrollDeductions(cc: ClosingContext): Promise<AppliedPayrollDeduction[]> {
+    const tint = cc.scope === 'tint'
+    if (tint && !cc.employeeIds?.length) return []
+    const desde = cc.periods.reduce((m, p) => (p.desde < m ? p.desde : m), cc.periods[0].desde)
+    const hasta = cc.periods.reduce((m, p) => (p.hasta > m ? p.hasta : m), cc.periods[0].hasta)
+    const rows = await this.expenses.payrollDeductionRows(cc.expenseFilter, desde, hasta, tint ? cc.employeeIds : null)
+    // Toda quincena elegida, calculada o no (regla 8: un descuento nunca se pierde; review de código, G5): sin snapshot,
+    // el renglón del empleado queda negativo. En Window Tint Closing el tope del tintero lo deja en 0.
+    const placed: Omit<AppliedPayrollDeduction, 'cents'>[] = []
+    for (const r of rows) {
+      const p = cc.periods.find((x) => r.ticketDate >= x.desde && r.ticketDate <= x.hasta)
+      if (!p) continue
+      placed.push({ ...r, periodoDesde: p.desde, periodoHasta: p.hasta })
+    }
+    if (!tint) return placed.map((r) => ({ ...r, cents: toCents(Number(r.amount)) }))
+    const base = await this.basePayrollLines(cc, 'all')
+    const left = new Map<string, number>()
+    for (const l of base) {
+      const key = `${payrollKey(l.idDealer, l.periodoDesde)}|${l.idUsuario}`
+      left.set(key, (left.get(key) ?? 0) + l.cents)
+    }
+    return capPayrollDeductions(placed, (key) => left.get(key) ?? 0)
+  }
+
   /** Un dealer se abre solo si es de la empresa y, para un usuario restringido, RESTRICTION_DEALER_V2 lo deja ver. */
   private async assertDealerInScope(filter: SrsKpiFilter, idDealer: number): Promise<void> {
     await this.assertDealersInScope({ ...filter, dealerIds: [idDealer] })
@@ -525,7 +612,7 @@ export class MonthlyClosingService {
     const byPayPeriod = cc.payPeriods !== null
     // Con «By pay period», Income y Expenses se piden una vez por quincena y se suman (§2.1.2); con el mes, un solo
     // rango: las mismas consultas de siempre.
-    const [incomeByDealer, tintLines, payrollRows, expenseRows, coverage, deduction, pieceworkTint] = await Promise.all([
+    const [incomeByDealer, tintLines, payrollRows, expenseRows, coverage, deduction, pieceworkTint, payrollDeductions] = await Promise.all([
       tint ? Promise.resolve(null) : this.perRange(cc, (r) => this.billing.incomeByDealerForRange(r.filter)),
       tint ? this.incomeLines(cc) : Promise.resolve(null),
       this.payroll.amountsByDealerPeriodType(cc.filter, periodDesdes, cc.showWithoutDealer, cc.employeeIds),
@@ -537,6 +624,7 @@ export class MonthlyClosingService {
       this.payrollDeduction(cc),
       // Con quincenas, la expense Piecework va por la fecha y el dealer de sus WO (D3), en los dos cierres.
       byPayPeriod ? this.pieceworkExpenseLinesByWorkDate(cc) : this.pieceworkTintExpenseLines(cc),
+      this.payrollDeductions(cc),
     ])
 
     type Acc = { income: number; payroll: number; expenses: number; accident: number; vehicles: number }
@@ -574,6 +662,15 @@ export class MonthlyClosingService {
     // Window Tint Closing (tema 4): de las expenses Piecework de los tinteros, la parte de servicios «tint». Con
     // quincenas, en los dos cierres: las expenses Piecework por sus WO (en tint, solo la parte «tint» de los tinteros).
     for (const l of pieceworkTint) at(l.dealerId).expenses += toCents(Number(l.amount))
+    // Payroll deduction (plans/plan-expense-payroll-descuento): resta del Payroll del dealer (después de los pisos, aunque
+    // no tenga payroll en esa quincena) y suma lo mismo en Expenses: el Profit no cambia. La columna Accident, si su
+    // categoría es Accident (como amountsByDealer).
+    for (const d of payrollDeductions) {
+      const a = at(d.dealerId)
+      a.payroll -= d.cents
+      a.expenses += d.cents
+      if (d.isAccident) a.accident += d.cents
+    }
 
     const ids = [...acc.keys()].filter((id) => {
       const a = acc.get(id) as Acc
@@ -691,6 +788,46 @@ export class MonthlyClosingService {
    * `dealer`: un id, 'all' (los del filtro) o 'none' (sin dealer).
    */
   async payrollLines(cc: ClosingContext, dealer: number | 'all' | 'none'): Promise<PayrollEmployeeLine[]> {
+    const [base, deductions] = await Promise.all([
+      this.basePayrollLines(cc, dealer),
+      dealer === 'none' ? Promise.resolve([] as AppliedPayrollDeduction[]) : this.payrollDeductions(cc),
+    ])
+    if (!deductions.length) return base
+    // Payroll deduction: a cada empleado se le resta el suyo, entero; si no tiene línea en ese dealer y quincena
+    // (se le corrigieron las ponchadas después de cargarlo), aparece con su línea negativa (regla 8 del plan).
+    const out = base.map((l) => ({ ...l }))
+    const index = new Map(out.map((l) => [`${payrollKey(l.idDealer, l.periodoDesde)}|${l.idUsuario}`, l]))
+    for (const d of deductions) {
+      if (typeof dealer === 'number' && d.dealerId !== dealer) continue
+      if (!d.cents) continue
+      const key = `${payrollKey(d.dealerId, d.periodoDesde)}|${d.idEmployee}`
+      const line = index.get(key)
+      if (line) {
+        line.cents -= d.cents
+      } else {
+        const created: PayrollEmployeeLine = {
+          idDealer: d.dealerId,
+          idUsuario: d.idEmployee,
+          periodoDesde: d.periodoDesde,
+          periodoHasta: d.periodoHasta,
+          employee: d.employee,
+          position: '',
+          cents: -d.cents,
+        }
+        out.push(created)
+        index.set(key, created)
+      }
+    }
+    return out.sort(
+      (a, b) =>
+        (a.idDealer ?? 0) - (b.idDealer ?? 0) ||
+        a.periodoDesde.localeCompare(b.periodoDesde) ||
+        a.employee.localeCompare(b.employee),
+    )
+  }
+
+  /** Las líneas del Payroll antes de los Payroll deduction (lo de siempre: pisos y mayor resto). */
+  private async basePayrollLines(cc: ClosingContext, dealer: number | 'all' | 'none'): Promise<PayrollEmployeeLine[]> {
     const periodDesdes = cc.periods.map((p) => p.desde)
     const filter = typeof dealer === 'number' ? { ...cc.filter, dealerIds: [dealer] } : cc.filter
     const [rawEmployees, typeRows, deduction] = await Promise.all([
@@ -720,6 +857,7 @@ export class MonthlyClosingService {
         if (r.cents === 0 && r.amount === 0) continue
         out.push({
           idDealer: r.idDealer,
+          idUsuario: r.idUsuario,
           periodoDesde: r.periodoDesde,
           periodoHasta: r.periodoHasta,
           employee: r.employee,
@@ -783,6 +921,22 @@ export class MonthlyClosingService {
     } else {
       const [regular, piecework] = await Promise.all([this.expenses.linesForRange(cc.expenseFilter), this.pieceworkTintExpenseLines(cc)])
       rows = [...regular, ...piecework].map((l) => ({ ...l, periodDesde: null, periodHasta: null }))
+    }
+    // Payroll deduction: cada uno en su quincena (P2), con lo que cuenta en este reporte.
+    for (const d of await this.payrollDeductions(cc)) {
+      if (!d.cents) continue
+      rows.push({
+        id: d.id,
+        ticketDate: d.ticketDate,
+        dealerId: d.dealerId,
+        dealer: d.dealer,
+        vendor: d.vendor,
+        category: d.category,
+        amount: (d.cents / 100).toFixed(2),
+        notes: d.notes,
+        periodDesde: cc.payPeriods ? d.periodoDesde : null,
+        periodHasta: cc.payPeriods ? d.periodoHasta : null,
+      })
     }
     return rows
       .map((r) => ({

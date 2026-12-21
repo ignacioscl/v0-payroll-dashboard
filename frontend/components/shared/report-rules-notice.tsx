@@ -11,7 +11,8 @@ type ReportRulesScreen = keyof Messages['reportRules']
 const ITEM_COUNT: Record<ReportRulesScreen, number> = {
   billing: 6,
   collections: 2,
-  payroll: 2,
+  // item3 = Payroll deduction (plans/plan-expense-payroll-descuento, P4).
+  payroll: 3,
   productionVsGoal: 5,
   invoices: 2,
   // item5 = Qty and Vehicles of the services (D4 of plans/plan-income-by-dealer-por-servicio).

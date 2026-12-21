@@ -66,6 +66,8 @@ import type { PieceworkUnitKey } from '../repository/expense-piecework-wo.reposi
 import { ExpensePieceworkRecalcService } from './expense-piecework-recalc.service'
 import { ExpensePieceworkService, PieceworkVendorDto, PieceworkWorkOrderDto } from './expense-piecework.service'
 import { ExpenseService } from './expense.service'
+import { ExpensePayrollDeductionService } from './expense-payroll-deduction.service'
+import { MSG_DEDUCTION_SINGLE_DEALER, MSG_DEDUCTION_TYPE_LOCKED } from '../rules/expense-payroll-deduction'
 
 /** Lo común a todas las filas de un gasto (suelto o grupo). */
 interface CommonFields {
@@ -138,6 +140,7 @@ export class ExpenseFacadeService {
     @Inject(ExpensePieceworkService) private readonly piecework: ExpensePieceworkService,
     @Inject(ExpensePieceworkRecalcService) private readonly pieceworkRecalc: ExpensePieceworkRecalcService,
     @Inject(ExpensePieceworkWoHistoryRepository) private readonly pieceworkHistory: ExpensePieceworkWoHistoryRepository,
+    @Inject(ExpensePayrollDeductionService) private readonly deductions: ExpensePayrollDeductionService,
   ) {}
 
   private scope(ctx: SrsContext): ExpenseScope {
@@ -148,7 +151,23 @@ export class ExpenseFacadeService {
 
   async get(ctx: SrsContext, id: number): Promise<ExpenseDetail> {
     await this.permissions.assertRolAccion(ctx, ROL_ACCION_EXPENSES_APPROVE)
+    await this.assertNotHiddenDeduction(ctx, id)
     return this.detailByExpenseId(ctx, id)
+  }
+
+  /**
+   * Payroll deduction (plans/plan-expense-payroll-descuento, regla 10): una sesión externa no ve un descuento, tampoco
+   * por id (detalle, log). 404 como si no existiera.
+   */
+  private async assertNotHiddenDeduction(ctx: SrsContext, id: number): Promise<void> {
+    if (!(await this.deductions.isExternal(ctx))) return
+    const [meta] = await this.report.rowsByIds([id], this.scope(ctx))
+    if (meta?.row.payrollDeduction) throw new NotFoundException('Expense not found')
+  }
+
+  /** La fila ya leída: si es un descuento y la sesión es externa, 404. */
+  private async assertDeductionVisible(ctx: SrsContext, meta: SingleWithMeta): Promise<void> {
+    if (meta.row.payrollDeduction && (await this.deductions.isExternal(ctx))) throw new NotFoundException('Expense not found')
   }
 
   /**
@@ -157,6 +176,7 @@ export class ExpenseFacadeService {
    */
   async log(ctx: SrsContext, id: number): Promise<{ data: ExpenseLogEntry[]; pieceworkHistory: PieceworkHistoryEntry[] }> {
     await this.permissions.assertRolAccion(ctx, ROL_ACCION_EXPENSES_APPROVE)
+    await this.assertNotHiddenDeduction(ctx, id)
     const meta = await this.requireVisible(ctx, id)
     const groupId = meta.row.groupId ?? null
     const [data, history] = await Promise.all([
@@ -210,6 +230,7 @@ export class ExpenseFacadeService {
   private async requireVisible(ctx: SrsContext, id: number): Promise<SingleWithMeta> {
     const [meta] = await this.report.rowsByIds([id], this.scope(ctx))
     if (!meta) throw new NotFoundException('Expense not found')
+    await this.assertDeductionVisible(ctx, meta)
     if (meta.inScope) return meta
     if (meta.row.groupId) {
       const rows = await this.report.rowsByGroup(meta.row.groupId, meta.row.deleted ? 0 : 1, this.scope(ctx))
@@ -231,6 +252,9 @@ export class ExpenseFacadeService {
     if (!expense) throw new NotFoundException('Expense not found')
     const [meta] = await this.report.rowsByIds([id], this.scope(ctx))
     if (!meta) throw new NotFoundException('Expense not found')
+    // Payroll deduction (regla 10): una sesión externa no lo ve ni lo toca por ninguna operación por id (aprobar,
+    // adjuntar, borrar, restaurar, editar): 404 como si no existiera.
+    await this.assertDeductionVisible(ctx, meta)
     if (expense.idExpGroup) {
       await this.assertGroupWritable(ctx, expense.idExpGroup, expense.estado)
     } else if (!meta.inScope) {
@@ -408,6 +432,7 @@ export class ExpenseFacadeService {
   @Transactional()
   async create(ctx: SrsContext, body: CreateExpenseDto): Promise<ExpenseDetail> {
     await this.permissions.assertRolAccion(ctx, ROL_ACCION_EXPENSES_ADD)
+    if (body.payrollEmployeeId !== undefined) return this.createPayrollDeduction(ctx, body)
     if (body.pieceworkVendorId !== undefined || body.invoiceIds !== undefined) return this.createPiecework(ctx, body)
     const common = await this.resolveCommon(ctx, body)
     const split = await this.resolveSplit(ctx, body)
@@ -489,6 +514,33 @@ export class ExpenseFacadeService {
       `Piecework expense created (${resolved.vendor.name}, ${workOrders} work orders, ${resolved.byDealer.length} dealers)`,
     )
     return this.groupDetail(ctx, group.id as number, 1)
+  }
+
+  /**
+   * Payroll deduction (plans/plan-expense-payroll-descuento): una expense común de un solo dealer con el empleado al que
+   * se le descuenta. Queda a nombre de quien la carga (como Piecework). El candado del dealer va **antes de cualquier
+   * lectura común** de la transacción (regla 7): así la quincena aprobada y los otros descuentos se leen al día.
+   */
+  private async createPayrollDeduction(ctx: SrsContext, body: CreateExpenseDto): Promise<ExpenseDetail> {
+    await this.deductions.assertCanManage(ctx)
+    if (body.mode !== 'single') throw fieldError('mode', MSG_DEDUCTION_SINGLE_DEALER)
+    if (!body.idDealer) throw fieldError('idDealer', MSG_CHOOSE_BRANCH)
+    await this.deductions.lockDealers(ctx.idDealerProvider, [body.idDealer])
+    const common = await this.resolveCommon(ctx, body)
+    const split = await this.resolveSplit(ctx, { ...body, mode: 'single' })
+    const row = split.rows[0]
+    const idEmployee = Number(body.payrollEmployeeId)
+    await this.deductions.validateTarget(ctx, { idEmployee, idDealer: row.idDealer, ticketDate: common.ticketDate, amount: row.amount }, null)
+    const created = await this.insertRow(ctx, common, row, ctx.idUsuario, null, null, 'Payroll deduction created', idEmployee)
+    const names = await this.report.userNames(ctx.idDealerProvider, [idEmployee])
+    await this.logs.logExpense(created.id, ctx.idUsuario, `Payroll deduction: ${names.get(idEmployee) ?? idEmployee}`)
+    await this.catalog.setLastCategory(ctx, common.idCompany, common.idCategory)
+    return this.detailByExpenseId(ctx, created.id)
+  }
+
+  /** Combo «Employee» del descuento (regla 6): asignados al dealer y los que cobran en él en la quincena de la fecha. */
+  payrollDeductionEmployees(ctx: SrsContext, idDealer: number, ticketDate: string) {
+    return this.deductions.employees(ctx, idDealer, ticketDate)
   }
 
   // ---------------------------------------------------------------- expense Piecework: sus WO (T5b, D18)
@@ -584,8 +636,10 @@ export class ExpenseFacadeService {
     idExpRepetitive: number | null,
     idExpGroup: number | null,
     logLabel = 'Expense created',
+    idEmployeeDeduction: number | null = null,
   ): Promise<Expense> {
     const created = await this.expenses.create({
+      idEmployeeDeduction,
       idDetailer: ctx.idDealerProvider,
       idDealer: row.idDealer,
       idAuthor,
@@ -612,15 +666,73 @@ export class ExpenseFacadeService {
   @Transactional()
   async update(ctx: SrsContext, id: number, body: UpdateExpenseDto): Promise<ExpenseDetail> {
     await this.permissions.assertRolAccion(ctx, ROL_ACCION_EXPENSES_EDIT)
-    if (body.kind === 'group') return this.updateGroup(ctx, id, body)
+    if (body.kind === 'group') {
+      if (body.payrollEmployeeId !== undefined) throw fieldError('payrollEmployeeId', MSG_DEDUCTION_TYPE_LOCKED)
+      return this.updateGroup(ctx, id, body)
+    }
+    // La fila con candado (no fija la foto de la transacción): si es un descuento, sus candados van antes de leer nada.
+    const head = await this.report.lockExpenseHead(id, ctx.idDealerProvider)
+    if (head?.idEmployeeDeduction) return this.updatePayrollDeduction(ctx, head, body)
+    if (body.payrollEmployeeId !== undefined) throw fieldError('payrollEmployeeId', MSG_DEDUCTION_TYPE_LOCKED)
     const expense = await this.expenses.findOwned(id, ctx.idDealerProvider)
     if (!expense) throw new NotFoundException('Expense not found')
     if (expense.idExpGroup) return this.updateGroup(ctx, expense.idExpGroup, body)
     return this.updateSingle(ctx, expense, body)
   }
 
+  /**
+   * Edit de un Payroll deduction (reglas 7, 9 y 10 del plan): cambiar monto, empleado, fecha o dealer pide el permiso
+   * nuevo, la quincena vieja abierta y la nueva validada entera (abierta, empleado elegible, tope sin contar este mismo
+   * descuento). Los textos se editan aunque la quincena esté aprobada. Sigue siendo un descuento de un solo dealer.
+   */
+  private async updatePayrollDeduction(
+    ctx: SrsContext,
+    head: { id: number; idDealer: number; ticketDate: string; idEmployeeDeduction: number | null; amount: string },
+    body: UpdateExpenseDto,
+  ): Promise<ExpenseDetail> {
+    await this.permissions.assertInternalSession(ctx)
+    if (body.mode !== undefined && body.mode !== 'single') throw fieldError('mode', MSG_DEDUCTION_SINGLE_DEALER)
+    const newDealer = body.idDealer ?? head.idDealer
+    let newDate: string
+    try {
+      newDate = validateReceiptDate(body.ticketDate ?? head.ticketDate, todayNy())
+    } catch (e) {
+      throw fieldError('ticketDate', (e as Error).message)
+    }
+    const newAmount = body.totalAmount !== undefined ? this.amount(body.totalAmount, 'totalAmount') : head.amount
+    const newEmployee = Number(body.payrollEmployeeId ?? head.idEmployeeDeduction)
+    const moneyChanged =
+      newDealer !== head.idDealer ||
+      newDate !== head.ticketDate ||
+      toCents(newAmount) !== toCents(head.amount) ||
+      newEmployee !== head.idEmployeeDeduction
+    if (moneyChanged) await this.deductions.assertCanManage(ctx)
+    await this.deductions.lockDealers(ctx.idDealerProvider, [head.idDealer, newDealer])
+    await this.deductions.assertHeadUnchanged(head.id, ctx.idDealerProvider, head)
+    // El alcance antes de leer nada del payroll (review de código, G1): la fila tiene que estar en los dealers del
+    // usuario y el dealer nuevo también; si no, ni el tope ni el estado de la quincena se calculan.
+    const { expense } = await this.requireWritable(ctx, head.id)
+    if (newDealer !== head.idDealer) await assertDealersInScope(this.dealers, this.report, ctx, [newDealer], () => 'idDealer')
+    if (Number(expense.isApproved) === 1) throw new ConflictException(MSG_RECEIPT_APPROVED)
+    if (moneyChanged) {
+      await this.deductions.assertPeriodOpen(ctx, head.idDealer, await this.deductions.periodOf(ctx.idDealerProvider, head.ticketDate))
+      await this.deductions.validateTarget(
+        ctx,
+        { idEmployee: newEmployee, idDealer: newDealer, ticketDate: newDate, amount: newAmount },
+        head.id,
+      )
+    }
+    return this.updateSingle(ctx, expense, { ...body, mode: 'single', idDealer: newDealer, ticketDate: newDate }, newEmployee)
+  }
+
   /** Gasto suelto: como el `save` legacy (aprobado → 409); con adjunto la Branch no cambia. */
-  private async updateSingle(ctx: SrsContext, expense: Expense, body: UpdateExpenseDto): Promise<ExpenseDetail> {
+  private async updateSingle(
+    ctx: SrsContext,
+    expense: Expense,
+    body: UpdateExpenseDto,
+    /** Payroll deduction: el empleado a descontar (ya validado por `updatePayrollDeduction`). */
+    deductionEmployee: number | null = null,
+  ): Promise<ExpenseDetail> {
     const { meta } = await this.requireWritable(ctx, expense.id)
     if (Number(expense.isApproved) === 1) throw new ConflictException(MSG_RECEIPT_APPROVED)
     if (meta.row.piecework) {
@@ -637,7 +749,8 @@ export class ExpenseFacadeService {
       await this.assertDealersInScope(ctx, [idDealer], () => 'idDealer')
     }
     const amount = body.totalAmount !== undefined ? this.amount(body.totalAmount, 'totalAmount') : fromCents(toCents(expense.amount))
-    const idAuthor = await this.resolveAuthorChange(ctx, body.idAuthor, expense.idAuthor, [idDealer])
+    // Un descuento queda a nombre de quien lo cargó: «Assign to employee» no aplica.
+    const idAuthor = deductionEmployee ? expense.idAuthor : await this.resolveAuthorChange(ctx, body.idAuthor, expense.idAuthor, [idDealer])
     const idExpRepetitive = body.idExpRepetitive !== undefined ? await this.resolveRule(ctx, body.idExpRepetitive) : expense.idExpRepetitive ?? null
 
     const changes = await this.describeChanges(ctx, meta.row, {
@@ -651,6 +764,12 @@ export class ExpenseFacadeService {
       receiptNumber: common.receiptNumber,
       notes: common.notes,
     })
+    if (deductionEmployee && deductionEmployee !== expense.idEmployeeDeduction) {
+      const names = await this.report.userNames(ctx.idDealerProvider, [Number(expense.idEmployeeDeduction), deductionEmployee])
+      changes.push(
+        `Payroll deduction: ${names.get(Number(expense.idEmployeeDeduction)) ?? expense.idEmployeeDeduction} -> ${names.get(deductionEmployee) ?? deductionEmployee}`,
+      )
+    }
     await this.expenses.updateById(expense.id, {
       ticketDate: common.ticketDate,
       idCompany: common.idCompany,
@@ -658,6 +777,7 @@ export class ExpenseFacadeService {
       idDealer,
       amount,
       idAuthor,
+      ...(deductionEmployee ? { idEmployeeDeduction: deductionEmployee } : {}),
       idExpRepetitive,
       description: common.description || null,
       receiptNumber: common.receiptNumber || null,
@@ -893,6 +1013,7 @@ export class ExpenseFacadeService {
   @Transactional()
   async remove(ctx: SrsContext, id: number): Promise<void> {
     await this.permissions.assertRolAccion(ctx, ROL_ACCION_EXPENSES_EDIT)
+    await this.guardPayrollDeductionChange(ctx, id, false)
     const { expense } = await this.requireWritable(ctx, id)
     if (Number(expense.estado) !== 1) throw new NotFoundException('Expense not found')
     await this.softDelete(ctx, id)
@@ -938,6 +1059,8 @@ export class ExpenseFacadeService {
   @Transactional()
   async restore(ctx: SrsContext, id: number): Promise<ExpenseDetail> {
     await this.permissions.assertRolAccion(ctx, ROL_ACCION_EXPENSES_EDIT)
+    await this.assertNotHiddenDeduction(ctx, id)
+    await this.guardPayrollDeductionChange(ctx, id, true)
     const { expense } = await this.requireWritable(ctx, id)
     if (Number(expense.estado) === 1) return this.detailByExpenseId(ctx, id)
     // Expense Piecework: sus WO no pueden estar ya en otra expense activa (D4).
@@ -973,6 +1096,30 @@ export class ExpenseFacadeService {
     await this.logs.logGroup(groupId, ctx.idUsuario, text)
     await this.groups.setDeleted(groupId, false)
     return this.groupDetail(ctx, groupId, 1)
+  }
+
+  /**
+   * Borrar o restaurar un Payroll deduction (reglas 7, 9 y 10): permiso nuevo y sesión interna, el candado del dealer
+   * antes de leer nada, la quincena abierta y, al restaurar, el tope (vuelve a descontar). Para otra expense no hace nada.
+   */
+  private async guardPayrollDeductionChange(ctx: SrsContext, id: number, restoring: boolean): Promise<void> {
+    const head = await this.report.lockExpenseHead(id, ctx.idDealerProvider)
+    if (!head?.idEmployeeDeduction) return
+    if (restoring && head.estado === 1) return
+    await this.deductions.assertCanManage(ctx)
+    await this.deductions.lockDealers(ctx.idDealerProvider, [head.idDealer])
+    // El alcance antes de leer nada del payroll (review de código, G1).
+    await this.requireWritable(ctx, id)
+    const period = await this.deductions.periodOf(ctx.idDealerProvider, head.ticketDate)
+    await this.deductions.assertPeriodOpen(ctx, head.idDealer, period)
+    if (restoring) {
+      await this.deductions.assertWithinEarned(
+        ctx,
+        { idEmployee: head.idEmployeeDeduction, idDealer: head.idDealer, ticketDate: head.ticketDate, amount: head.amount },
+        period,
+        head.id,
+      )
+    }
   }
 
   /** `estado = 1` y sin rastro de la baja (quién y cuándo), en la fila y en el grupo. */

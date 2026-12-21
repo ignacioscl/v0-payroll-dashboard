@@ -51,6 +51,7 @@ function build() {
       f.type === 'regular' || f.categoryNameIs || !inRange(TICKET, f.from, f.to) ? [] : [line],
     pieceworkServiceLines: async (f: ExpenseListFilter) => (inRange(TICKET, f.from, f.to) ? [line] : []),
     pieceworkLinesByWorkDate: async (f: ExpenseListFilter) => (inRange(WORK, f.from, f.to) ? [line] : []),
+    payrollDeductionRows: async () => [],
     pieceworkInExpenses: async (_p: number, desde: string, hasta: string) =>
       inRange(WORK, desde, hasta) ? [{ idDealer: DEALER, idUsuario: TINTER, workDate: WORK, amount: AMOUNT, payrollTax: 0 }] : [],
   }
@@ -74,7 +75,7 @@ function build() {
     removedDealersOfProvider: async () => [],
   }
   const usuarios = { idsWithRoleNameLike: async () => [TINTER], employeeCardsByIds: async () => [] }
-  const ok = { assertRolAccion: async () => undefined, assertCompanyModule: async () => undefined }
+  const ok = { assertRolAccion: async () => undefined, isExternalSession: async () => false, assertCompanyModule: async () => undefined }
   return new MonthlyClosingService(
     ok as never,
     billing as never,

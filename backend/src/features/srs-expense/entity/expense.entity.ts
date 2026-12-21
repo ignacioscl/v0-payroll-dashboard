@@ -19,6 +19,13 @@ export class Expense extends SrsEntityBase {
   @Column({ name: 'id_author', type: 'int' })
   idAuthor!: number
 
+  /**
+   * Migration 044 (plans/plan-expense-payroll-descuento): el empleado al que se le descuenta («Payroll deduction»).
+   * NULL = no es un descuento. Nunca en una fila de grupo (CHECK de la base).
+   */
+  @Column({ name: 'id_employee_deduction', type: 'int', nullable: true })
+  idEmployeeDeduction?: number | null
+
   @Column({ name: 'id_created_by', type: 'int' })
   idCreatedBy!: number
 
