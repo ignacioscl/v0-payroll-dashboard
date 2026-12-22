@@ -121,7 +121,7 @@ export type RoleUserRow = {
 export type RoleUsersResponse = {
   idRol: number
   users: RoleUserRow[]
-  /** Permiso 25 «Users > Create User» o administrador: muestra el tacho. */
+  /** «Users > Create User» y «Users > Remove Role / Dealer», o administrador: muestra el tacho. */
   canRemove: boolean
 }
 
