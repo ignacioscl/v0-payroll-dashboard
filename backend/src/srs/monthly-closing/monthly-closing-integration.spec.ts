@@ -269,8 +269,8 @@ describeIf('Monthly Closing — integración contra la copia local (solo lectura
     }, 300000)
   })
 
-  // El check se llama «Closing reports» desde D17 de plans/plan-reunion-juan-18-11 (misma columna) y abre los dos.
-  describe('Check «Closing reports» de la empresa (plans/plan-checks-expenses-tint, migration 021)', () => {
+  // Un check por reporte desde plans/plan-closing-check-por-reporte (migration 048). GC no tiene ninguno en la copia.
+  describe('Checks «Monthly Closing» y «Window Tint Closing» de la empresa', () => {
     const gcAdmin: SrsContext = { ...admin, idUsuario: 1, idDealerProvider: GC_PROVIDER }
     let gcDealers: string
 

@@ -23,6 +23,10 @@ export class RolAccionService extends GlobalBaseService<RolAccion, RolAccionQuer
     return this.repository.findValidIdsForRoleContext(ids, context)
   }
 
+  findIdsWithModuleOff(ids: number[], enabledModules: string[]) {
+    return this.repository.findIdsWithModuleOff(ids, enabledModules)
+  }
+
   findActionsByIds(ids: number[]) {
     return this.repository.findActionsByIds(ids)
   }

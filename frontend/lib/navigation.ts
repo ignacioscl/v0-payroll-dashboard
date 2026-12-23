@@ -34,7 +34,6 @@ import {
   canAccessPayrollDashboard,
   canAccessProductionVsGoal,
   canAccessWindowTintClosing,
-  companyHasClosingReports,
 } from '@/lib/auth/payroll-access'
 import { canAccessDailyPunch, canAccessSystemConfig } from '@/lib/auth/ttk-permissions'
 import { canManageRoleTemplates, canViewRoles } from '@/lib/auth/roles-permissions'
@@ -109,8 +108,8 @@ export const PROD_NAV_HREFS_EXTERNAL = ['/issues'] as const
 
 /*
  * Reports: one permission per report (migration 033, tema 10 of plans/plan-reunion-juan-18-11); Admin General/Company
- * always pass the permission. Monthly Closing, Window Tint Closing and Open Invoices also need the company's «Closing
- * reports» module (D17), admins included.
+ * always pass the permission. Monthly Closing, Window Tint Closing and Open Invoices also need their own check of the
+ * company, admins included.
  */
 
 /** Business KPIs: «Report Pro > Business KPIs» (148). */
@@ -122,24 +121,17 @@ export const PROD_GOAL_HREFS = ['/reports/production-vs-goal'] as const
 /** Income by Dealer: «Report Pro > Income by Dealer» (150). */
 export const INCOME_BY_DEALER_HREFS = ['/reports/income-by-dealer'] as const
 
-/** Monthly Closing: «Report Pro > Monthly Closing» (151) + «Closing reports». */
+/** Monthly Closing: «Report Pro > Monthly Closing» (151) + the company's check. */
 export const MONTHLY_CLOSING_NAV_HREFS = ['/reports/monthly-closing'] as const
 
-/** Window Tint Closing: «Report Pro > Window Tint Closing» (152) + «Closing reports». */
+/** Window Tint Closing: «Report Pro > Window Tint Closing» (152) + the company's check. */
 export const TINT_CLOSING_NAV_HREFS = ['/reports/window-tint-closing'] as const
 
 /**
  * Open Invoices and its snapshots (`/reports/open-invoices/snapshots/[id]`, by prefix): «Report Pro > Open Invoices»
- * (153) + «Closing reports».
+ * (153) + the company's check.
  */
 export const PROD_OPEN_INVOICES_HREFS = ['/reports/open-invoices'] as const
-
-/** The three reports of the company module «Closing reports» (column `has_window_tint_closing`, D17). */
-export const CLOSING_REPORTS_HREFS = [
-  ...MONTHLY_CLOSING_NAV_HREFS,
-  ...TINT_CLOSING_NAV_HREFS,
-  ...PROD_OPEN_INVOICES_HREFS,
-] as const
 
 /** Billing routes gated by ROL_ACCION Invoices module access (15) or system admin. */
 export const BILLING_NAV_HREFS = ['/billing/invoices'] as const
@@ -189,8 +181,19 @@ function matchesHrefs(pathname: string, hrefs: readonly string[]) {
 /** Company module checks (legacy dealer_edit > Modules & function access), from `/me`. */
 export interface CompanyModules {
   companyHasExpenses: boolean
-  /** «Closing reports»: Monthly Closing, Window Tint Closing and Open Invoices (me.hasWindowTintClosing). */
-  companyHasClosingReports: boolean
+  companyHasMonthlyClosing: boolean
+  companyHasTintClosing: boolean
+  companyHasOpenInvoices: boolean
+}
+
+/** The company checks of the logged user. The menu and the screen guard use this one. */
+export function companyModulesOf(user: SrsMeUser | null | undefined): CompanyModules {
+  return {
+    companyHasExpenses: Boolean(user?.hasExpenses),
+    companyHasMonthlyClosing: Boolean(user?.hasMonthlyClosing),
+    companyHasTintClosing: Boolean(user?.hasTintClosing),
+    companyHasOpenInvoices: Boolean(user?.hasOpenInvoices),
+  }
 }
 
 /**
@@ -199,7 +202,9 @@ export interface CompanyModules {
  */
 export function isCompanyModuleBlockedPath(pathname: string, modules: CompanyModules) {
   if (!modules.companyHasExpenses && matchesHrefs(pathname, EXPENSES_NAV_HREFS)) return true
-  if (!modules.companyHasClosingReports && matchesHrefs(pathname, CLOSING_REPORTS_HREFS)) return true
+  if (!modules.companyHasMonthlyClosing && matchesHrefs(pathname, MONTHLY_CLOSING_NAV_HREFS)) return true
+  if (!modules.companyHasTintClosing && matchesHrefs(pathname, TINT_CLOSING_NAV_HREFS)) return true
+  if (!modules.companyHasOpenInvoices && matchesHrefs(pathname, PROD_OPEN_INVOICES_HREFS)) return true
   return false
 }
 
@@ -269,11 +274,11 @@ export function getVisibleNavigation(options: {
   isCompanyTypeCompany?: boolean
   /** Expenses group (company check, then 111 or admin). */
   canAccessExpenses?: boolean
-  /** Monthly Closing (151 or admin, + «Closing reports»). */
+  /** Monthly Closing (151 or admin, + the company's check). */
   canAccessMonthlyClosing?: boolean
-  /** Window Tint Closing (152 or admin, + «Closing reports»). */
+  /** Window Tint Closing (152 or admin, + the company's check). */
   canAccessWindowTintClosing?: boolean
-  /** Open Invoices (153 or admin, + «Closing reports»): a role with only this permission sees the menu too. */
+  /** Open Invoices (153 or admin, + the company's check): a role with only this permission sees the menu too. */
   canAccessOpenInvoices?: boolean
   /** WO to be Billed (internal, 15 and 16 or admin). */
   canAccessWoToBeBilled?: boolean
@@ -415,11 +420,7 @@ export function getScreenAccess(
   const isExternal = Boolean(user?.isCompanyTypeCompany)
   if (isExternal && pathname === '/') return 'denied'
 
-  const modules = {
-    companyHasExpenses: Boolean(user?.hasExpenses),
-    companyHasClosingReports: companyHasClosingReports(user),
-  }
-  if (isCompanyModuleBlockedPath(pathname, modules)) return 'no-module'
+  if (isCompanyModuleBlockedPath(pathname, companyModulesOf(user))) return 'no-module'
   if (options.isDev) return 'allowed'
 
   return isProdAllowedPath(

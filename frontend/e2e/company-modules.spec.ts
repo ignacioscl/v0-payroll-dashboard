@@ -1,12 +1,13 @@
 /**
- * Checks por empresa «Expenses» y «Closing reports» (antes «Window Tint Closing»; desde D17 de
- * plans/plan-reunion-juan-18-11 abre Monthly Closing, Window Tint Closing y Open Invoices) — el camino entero
- * (plans/plan-checks-expenses-tint, F5 y T9),
- * en 375×812 y 1280×800 (los dos proyectos de playwright.config.ts). Contra http://pro.srs.com local, con la
- * migration 021 aplicada y dos usuarios de `.env.e2e.local`:
+ * Checks por empresa: «Expenses» (plans/plan-checks-expenses-tint, F5 y T9) y uno por reporte de cierre, «Monthly
+ * Closing», «Window Tint Closing» y «Open Invoices» (plans/plan-closing-check-por-reporte) — el camino entero,
+ * en 375×812 y 1280×800 (los dos proyectos de playwright.config.ts). Contra http://pro.srs.com local, con las
+ * migrations 021 y 048 aplicadas y dos usuarios de `.env.e2e.local`:
  *
- * - E2E_USER: de Auto Wax (los dos checks prendidos), con permiso de Expenses y de Closing (o Admin).
- * - E2E_USER_NO_MODULES: de una empresa con los dos checks apagados (p. ej. Mooi), con los mismos permisos.
+ * - E2E_USER: de Auto Wax (todos los checks prendidos), con permiso de Expenses y de Closing (o Admin).
+ * - E2E_USER_NO_MODULES: de una empresa con todos los checks apagados (p. ej. Mooi), con los mismos permisos.
+ *
+ * Una empresa con un solo check de cierre: `lib/navigation.test.ts` y plans/plan-closing-check-por-reporte/pruebas.
  *
  * Lo que recorre: con la empresa sin checks, el menú no muestra Expenses ni los tres reportes de cierre, `/expenses` y
  * los tres reportes por URL muestran «Access denied» dentro del marco, y la API responde 403. Con Auto Wax, se ven y abren.
@@ -77,7 +78,7 @@ test.describe('empresa sin los checks', () => {
   })
 })
 
-test.describe('Auto Wax, con los dos checks', () => {
+test.describe('Auto Wax, con todos los checks', () => {
   test.skip(E2E_MISSING_USER, E2E_MISSING_USER_REASON)
 
   test('el menú los muestra y las pantallas abren', async ({ page }) => {

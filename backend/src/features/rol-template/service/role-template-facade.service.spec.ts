@@ -28,9 +28,13 @@ describe('RoleTemplateFacadeService.setPermissions', () => {
         ]),
       ),
       listForRoleContext: jest.fn().mockResolvedValue([]),
+      findIdsWithModuleOff: jest.fn().mockResolvedValue([]),
     }
     const usuarios = { userHasRolAccion: jest.fn().mockResolvedValue(true) }
-    const dealers = { findById: jest.fn().mockResolvedValue({}) }
+    const dealers = {
+      findById: jest.fn().mockResolvedValue({}),
+      enabledModules: jest.fn().mockResolvedValue(['expenses']),
+    }
     const facade = new RoleTemplateFacadeService(
       templates as any,
       templatePerms as any,
@@ -41,7 +45,7 @@ describe('RoleTemplateFacadeService.setPermissions', () => {
       usuarios as any,
       dealers as any,
     )
-    return { facade, templatePerms, activityLog, roles, acciones }
+    return { facade, templatePerms, activityLog, roles, acciones, rolePerms }
   }
 
   it('logs named added, removed, and synced role details', async () => {
@@ -74,6 +78,58 @@ describe('RoleTemplateFacadeService.setPermissions', () => {
     expect(activityLog.appendForTemplate).not.toHaveBeenCalled()
     expect(acciones.findNombresByIds).not.toHaveBeenCalled()
     expect(roles.findNombresByIds).not.toHaveBeenCalled()
+  })
+
+  // plans/plan-closing-check-por-reporte: the screen doesn't show (nor send) the permissions of a check that is off.
+  it('keeps the permissions hidden by a check that is off, in the template and in its roles', async () => {
+    const { facade, activityLog, acciones, templatePerms, rolePerms } = buildFacade()
+    templatePerms.listAccionIds.mockResolvedValue([5, 152])
+    acciones.findIdsWithModuleOff.mockResolvedValue([152])
+
+    await facade.setPermissions(ctx, 50, { idsRolAccion: [12] })
+
+    expect(acciones.findIdsWithModuleOff).toHaveBeenCalledWith([5, 152], ['expenses'])
+    expect(templatePerms.replaceForTemplate).toHaveBeenCalledWith(50, [12, 152])
+    expect(rolePerms.replaceForTemplateChildren).toHaveBeenCalledWith(50, [12, 152])
+    const { detail } = activityLog.appendForTemplate.mock.calls[0][0]
+    expect(detail.removed).toEqual([{ id: 5, nombre: 'Old permission' }])
+  })
+
+  describe('with idsShown (what the screen was showing)', () => {
+    // 151 and 152 need a check; 5 and 12 don't.
+    const needsModule = async (ids: number[]) => ids.filter((id) => id >= 151)
+
+    it('keeps the hidden one although its check was turned on while the screen was open', async () => {
+      const { facade, acciones, templatePerms, rolePerms } = buildFacade()
+      templatePerms.listAccionIds.mockResolvedValue([5, 152])
+      acciones.findIdsWithModuleOff.mockImplementation(needsModule)
+
+      await facade.setPermissions(ctx, 50, { idsRolAccion: [12], idsShown: [5, 12] })
+
+      expect(acciones.findIdsWithModuleOff).toHaveBeenCalledWith([152], [])
+      expect(templatePerms.replaceForTemplate).toHaveBeenCalledWith(50, [12, 152])
+      expect(rolePerms.replaceForTemplateChildren).toHaveBeenCalledWith(50, [12, 152])
+    })
+
+    it('one the screen showed and came unchecked is removed', async () => {
+      const { facade, acciones, templatePerms } = buildFacade()
+      templatePerms.listAccionIds.mockResolvedValue([12, 152])
+      acciones.findIdsWithModuleOff.mockImplementation(needsModule)
+
+      await facade.setPermissions(ctx, 50, { idsRolAccion: [12], idsShown: [5, 12, 152] })
+
+      expect(templatePerms.replaceForTemplate).toHaveBeenCalledWith(50, [12])
+    })
+  })
+
+  it('rejects a permission whose check is off, and saves nothing', async () => {
+    const { facade, acciones, templatePerms, rolePerms } = buildFacade()
+    acciones.findValidIdsForRoleContext.mockResolvedValue([12])
+
+    await expect(facade.setPermissions(ctx, 50, { idsRolAccion: [12, 152] })).rejects.toThrow(/invalid for this template/)
+
+    expect(templatePerms.replaceForTemplate).not.toHaveBeenCalled()
+    expect(rolePerms.replaceForTemplateChildren).not.toHaveBeenCalled()
   })
 })
 

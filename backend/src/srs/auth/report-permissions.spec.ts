@@ -1,7 +1,7 @@
 /**
  * Un permiso por reporte de Pro (tema 10 de plans/plan-reunion-juan-18-11, migration 033): cada endpoint de cada reporte
  * pide su permiso antes de consultar la base, y los tres de Auto Wax (Monthly Closing, Window Tint Closing y Open
- * Invoices) piden además el módulo «Closing reports» de la empresa, también al admin (D17). Sin base: todo es un doble.
+ * Invoices) piden además su check de la empresa, también al admin. Sin base: todo es un doble.
  */
 import { BadRequestException, ForbiddenException } from '@nestjs/common'
 
@@ -89,13 +89,16 @@ describe('cada endpoint pide su permiso antes de consultar', () => {
   })
 })
 
-describe('Monthly Closing y Window Tint Closing: su permiso y el módulo «Closing reports» (D17)', () => {
-  function build(opts: { permission: boolean; module: boolean }) {
+describe('Monthly Closing y Window Tint Closing: su permiso y su check de la empresa', () => {
+  /** `module`: true = todos los checks, false = ninguno, o el único prendido. */
+  function build(opts: { permission: boolean; module: boolean | string }) {
     const permissions = {
       assertRolAccion: jest.fn(async () => (opts.permission ? undefined : Promise.reject(new ForbiddenException('Forbidden')))),
     }
     const contratistas = {
-      assertCompanyModule: jest.fn(async () => (opts.module ? undefined : Promise.reject(new ForbiddenException('Forbidden')))),
+      assertCompanyModule: jest.fn(async (_ctx: unknown, module: string) =>
+        opts.module === true || opts.module === module ? undefined : Promise.reject(new ForbiddenException('Forbidden')),
+      ),
     }
     const { proxy, calls } = spyAll()
     const service = new MonthlyClosingService(permissions as any, proxy, proxy, proxy, proxy, proxy, contratistas as any, proxy)
@@ -121,12 +124,24 @@ describe('Monthly Closing y Window Tint Closing: su permiso y el módulo «Closi
     expect(m.permissions.assertRolAccion).toHaveBeenCalledWith(ctx, ROL_ACCION_REPORT_MONTHLY_CLOSING)
   })
 
-  it.each(['all', 'tint'])('scope %s sin el módulo de la empresa: 403 aunque tenga el permiso (o sea admin)', async (scope) => {
-    const m = build({ permission: true, module: false })
+  it.each([
+    ['all', 'monthlyClosing', 'tintClosing'],
+    ['tint', 'tintClosing', 'monthlyClosing'],
+  ])('scope %s sin su check (%s): 403 aunque tenga el permiso o sea admin, y aunque el otro esté prendido', async (scope, own, other) => {
+    const m = build({ permission: true, module: other })
     await expect(m.service.getSummary(ctx, { month: '2026-10', scope } as never)).rejects.toBeInstanceOf(ForbiddenException)
     await expect(m.service.getDealer(ctx, 76, { month: '2026-10', scope } as never)).rejects.toBeInstanceOf(ForbiddenException)
     await expect(m.service.export(ctx, { month: '2026-10', scope } as never, {} as never)).rejects.toBeInstanceOf(ForbiddenException)
-    expect(m.contratistas.assertCompanyModule).toHaveBeenCalledWith(ctx, 'closingReports')
+    expect(m.contratistas.assertCompanyModule).toHaveBeenCalledWith(ctx, own)
+    expect(m.calls).toEqual([])
+  })
+
+  it.each([
+    ['all', 'monthlyClosing'],
+    ['tint', 'tintClosing'],
+  ])('scope %s con solo su check (%s) sigue a validar el mes', async (scope, own) => {
+    const m = build({ permission: true, module: own })
+    await expect(m.service.getSummary(ctx, { month: '2026-13', scope } as never)).rejects.toBeInstanceOf(BadRequestException)
     expect(m.calls).toEqual([])
   })
 

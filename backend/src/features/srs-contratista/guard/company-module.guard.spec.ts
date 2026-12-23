@@ -1,26 +1,30 @@
 /**
- * Check por empresa «Expenses» y «Closing reports» (plans/plan-checks-expenses-tint, T8/T9; «Closing reports» era
- * «Window Tint Closing» hasta D17 de plans/plan-reunion-juan-18-11, misma columna): el guard, el control del servicio y
- * que todo controller de `/srs/expenses` lo tenga. Sin base: el repositorio es un doble.
+ * Checks por empresa (plans/plan-checks-expenses-tint, T8/T9, y uno por reporte de cierre desde
+ * plans/plan-closing-check-por-reporte): el guard, el control del servicio, que las claves sean las mismas en PHP y que
+ * todo controller de `/srs/expenses` lo tenga. Sin base: el repositorio es un doble.
  */
-import { readdirSync } from 'fs'
+import { existsSync, readdirSync, readFileSync } from 'fs'
 import { join } from 'path'
 import { ExecutionContext, ForbiddenException } from '@nestjs/common'
 import { GUARDS_METADATA, PATH_METADATA } from '@nestjs/common/constants'
 import { Reflector } from '@nestjs/core'
 
 import { SrsContext } from 'src/srs/auth/srs-auth-context.service'
-import { ContratistaService } from '../service/contratista.service'
+import { COMPANY_MODULE_COLUMN, CompanyModule, ContratistaService } from '../service/contratista.service'
 import { COMPANY_MODULE_KEY, CompanyModuleGuard, RequireCompanyModule } from './company-module.guard'
 
-const AUTO_WAX = 79 // Expenses y Closing reports
-const GC = 188 // solo Expenses
+const AUTO_WAX = 79 // los cuatro
+const GC = 188 // Expenses y Monthly Closing
 const MOOI = 749 // ninguno
 
-const companies: Record<number, { id: number; hasExpenses: number; hasWindowTintClosing: number }> = {
-  [AUTO_WAX]: { id: AUTO_WAX, hasExpenses: 1, hasWindowTintClosing: 1 },
-  [GC]: { id: GC, hasExpenses: 1, hasWindowTintClosing: 0 },
-  [MOOI]: { id: MOOI, hasExpenses: 0, hasWindowTintClosing: 0 },
+const row = (id: number, ...on: string[]) => ({
+  id,
+  ...Object.fromEntries(Object.values(COMPANY_MODULE_COLUMN).map((column) => [column, on.includes(column) ? 1 : 0])),
+})
+const companies: Record<number, ReturnType<typeof row>> = {
+  [AUTO_WAX]: row(AUTO_WAX, 'hasExpenses', 'hasMonthlyClosing', 'hasTintClosing', 'hasOpenInvoices'),
+  [GC]: row(GC, 'hasExpenses', 'hasMonthlyClosing'),
+  [MOOI]: row(MOOI),
 }
 
 function service(): ContratistaService {
@@ -64,17 +68,44 @@ describe('ContratistaService — check de módulo de la empresa', () => {
   it('lee cada check de su columna', async () => {
     const s = service()
     expect(await s.hasCompanyModule(AUTO_WAX, 'expenses')).toBe(true)
-    expect(await s.hasCompanyModule(AUTO_WAX, 'closingReports')).toBe(true)
     expect(await s.hasCompanyModule(GC, 'expenses')).toBe(true)
-    expect(await s.hasCompanyModule(GC, 'closingReports')).toBe(false)
     expect(await s.hasCompanyModule(MOOI, 'expenses')).toBe(false)
     expect(await s.hasCompanyModule(999999, 'expenses')).toBe(false)
+  })
+
+  it('enabledModules: solo los prendidos; ninguno si la empresa no tiene o no existe', async () => {
+    const s = service()
+    expect(await s.enabledModules(AUTO_WAX)).toEqual(['expenses', 'monthlyClosing', 'tintClosing', 'openInvoices'])
+    expect(await s.enabledModules(GC)).toEqual(['expenses', 'monthlyClosing'])
+    expect(await s.enabledModules(MOOI)).toEqual([])
+    expect(await s.enabledModules(999999)).toEqual([])
+  })
+
+  it.each(['monthlyClosing', 'tintClosing', 'openInvoices'] as CompanyModule[])(
+    'con solo el check de %s, los otros dos dan 403',
+    async (only) => {
+      const s = new ContratistaService({ findOne: async () => row(GC, COMPANY_MODULE_COLUMN[only]) } as any)
+      for (const module of ['monthlyClosing', 'tintClosing', 'openInvoices'] as CompanyModule[]) {
+        const result = s.assertCompanyModule(ctx(GC), module)
+        if (module === only) await expect(result).resolves.toBeUndefined()
+        else await expect(result).rejects.toBeInstanceOf(ForbiddenException)
+      }
+    },
+  )
+
+  // El legacy es otro repo: en un checkout sin él (la imagen de Docker) no hay con qué comparar.
+  const pojo = join(__dirname, '..', '..', '..', '..', '..', '..', 'public', 'php', 'pojos', 'Contratista.php')
+  const itIfLegacy = existsSync(pojo) ? it : it.skip
+  itIfLegacy('las claves son las mismas que las de Contratista::getEnabledModules() en PHP', () => {
+    const body = readFileSync(pojo, 'utf8').split('private function getModules(): array {')[1].split('];')[0]
+    const keys = [...body.matchAll(/'(\w+)'\s*=>/g)].map((m) => m[1])
+    expect(keys.sort()).toEqual(Object.keys(COMPANY_MODULE_COLUMN).sort())
   })
 
   it('assertCompanyModule: 403 sin el check', async () => {
     const s = service()
     await expect(s.assertCompanyModule(ctx(GC), 'expenses')).resolves.toBeUndefined()
-    await expect(s.assertCompanyModule(ctx(GC), 'closingReports')).rejects.toBeInstanceOf(ForbiddenException)
+    await expect(s.assertCompanyModule(ctx(GC), 'tintClosing')).rejects.toBeInstanceOf(ForbiddenException)
     await expect(s.assertCompanyModule(ctx(MOOI), 'expenses')).rejects.toBeInstanceOf(ForbiddenException)
   })
 })

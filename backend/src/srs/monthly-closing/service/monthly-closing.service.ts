@@ -392,15 +392,13 @@ export class MonthlyClosingService {
     return [...list].reverse().map((p) => ({ desde: p.desde, hasta: p.hasta }))
   }
 
-  /** Cada reporte, su permiso, y los dos el módulo «Closing reports» de la empresa. */
+  /** Cada reporte, su permiso y su check de la empresa (plans/plan-closing-check-por-reporte): sin el check, 403 aunque sea admin. */
   private async assertAccess(ctx: SrsContext, scope: ClosingScope): Promise<void> {
-    // Cada reporte, su permiso (tema 10 de plans/plan-reunion-juan-18-11), y los dos el módulo «Closing reports» de la
-    // empresa (D17): sin el módulo, 403 aunque sea admin.
     await this.permissions.assertRolAccion(
       ctx,
       scope === 'tint' ? ROL_ACCION_REPORT_WINDOW_TINT_CLOSING : ROL_ACCION_REPORT_MONTHLY_CLOSING,
     )
-    await this.contratistas.assertCompanyModule(ctx, 'closingReports')
+    await this.contratistas.assertCompanyModule(ctx, scope === 'tint' ? 'tintClosing' : 'monthlyClosing')
   }
 
   /**

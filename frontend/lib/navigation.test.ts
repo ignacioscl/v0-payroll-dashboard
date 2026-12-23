@@ -1,7 +1,6 @@
 /**
- * Checks por empresa «Expenses» y «Closing reports» (plans/plan-checks-expenses-tint, T7/T9; «Closing reports» era
- * «Window Tint Closing» y desde D17 de plans/plan-reunion-juan-18-11 abre también Monthly Closing y Open Invoices): menú,
- * rutas y permisos con cada combinación de permiso × check, también en dev (el bypass de dev es solo para permisos).
+ * Checks por empresa: «Expenses» (plans/plan-checks-expenses-tint, T7/T9) y uno por reporte de cierre, «Monthly Closing»,
+ * «Window Tint Closing» y «Open Invoices» (plans/plan-closing-check-por-reporte): menú, rutas y permisos con cada combinación de permiso × check, también en dev (el bypass de dev es solo para permisos).
  * Un permiso por reporte (tema 10, migration 033): cada id abre su pantalla y ninguna otra.
  */
 import { describe, expect, it } from 'vitest'
@@ -27,6 +26,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 import {
   ALL_NAVIGATION,
+  companyModulesOf,
+  type CompanyModules,
   DEV_ONLY_HREFS,
   EXPENSES_NAV_HREFS,
   getScreenAccess,
@@ -60,6 +61,11 @@ const user = (overrides: Partial<SrsMeUser> = {}): SrsMeUser => ({
 const granted = (...ids: number[]) => (id: number) => ids.includes(id)
 const none = () => false
 
+/** Los tres checks de cierre prendidos (Auto Wax). */
+const CLOSING_ON = { hasMonthlyClosing: true, hasTintClosing: true, hasOpenInvoices: true } as const
+const NO_MODULES = companyModulesOf(null)
+const ALL_MODULES = companyModulesOf(user({ hasExpenses: true, ...CLOSING_ON }))
+
 const hrefs = (items: NavItem[]): string[] =>
   items.flatMap((item) => [item.href, ...(item.children ?? []).map((child) => child.href)])
 
@@ -76,23 +82,47 @@ describe('canAccessExpenses', () => {
   })
 })
 
-describe('los tres de «Closing reports»: su permiso y el módulo de la empresa (D17)', () => {
+describe('los tres reportes de cierre: su permiso y su check de la empresa', () => {
   const reports = [
-    ['Monthly Closing', canAccessMonthlyClosing, ROL_ACCION_REPORT_MONTHLY_CLOSING],
-    ['Window Tint Closing', canAccessWindowTintClosing, ROL_ACCION_REPORT_WINDOW_TINT_CLOSING],
-    ['Open Invoices', canAccessOpenInvoices, ROL_ACCION_REPORT_OPEN_INVOICES],
+    ['Monthly Closing', canAccessMonthlyClosing, ROL_ACCION_REPORT_MONTHLY_CLOSING, 'hasMonthlyClosing', '/reports/monthly-closing'],
+    ['Window Tint Closing', canAccessWindowTintClosing, ROL_ACCION_REPORT_WINDOW_TINT_CLOSING, 'hasTintClosing', '/reports/window-tint-closing'],
+    ['Open Invoices', canAccessOpenInvoices, ROL_ACCION_REPORT_OPEN_INVOICES, 'hasOpenInvoices', '/reports/open-invoices'],
   ] as const
 
-  it.each(reports)('%s: su permiso con el módulo; sin el módulo, nunca (ni el admin)', (_name, can, id) => {
-    expect(can(user({ hasWindowTintClosing: true }), granted(id))).toBe(true)
-    expect(can(user({ hasWindowTintClosing: false }), granted(id))).toBe(false)
-    expect(can(user({ hasWindowTintClosing: true }), none)).toBe(false)
-    expect(can(user({ isSystemAdmin: true, hasWindowTintClosing: true }), none)).toBe(true)
-    expect(can(user({ isSystemAdmin: true }), none)).toBe(false)
+  it.each(reports)('%s: su permiso con su check; sin su check, nunca (ni el admin), aunque estén los otros dos', (_name, can, id, flag) => {
+    const only = { [flag]: true }
+    const others = { ...CLOSING_ON, [flag]: false }
+    expect(can(user(only), granted(id))).toBe(true)
+    expect(can(user(only), none)).toBe(false)
+    expect(can(user({ isSystemAdmin: true, ...only }), none)).toBe(true)
+    expect(can(user(others), granted(id))).toBe(false)
+    expect(can(user({ isSystemAdmin: true, ...others }), none)).toBe(false)
+  })
+
+  it.each(reports)('con solo el check de %s: el menú y la dirección abren ese y no los otros dos, también en dev', (_name, _can, _id, flag, href) => {
+    const u = user({ isSystemAdmin: true, [flag]: true })
+    const all = reports.map((r) => r[4])
+    for (const isDev of [true, false]) {
+      const items = hrefs(
+        getVisibleNavigation({
+          isDev,
+          canAccessTtk: true,
+          canAccessMonthlyClosing: canAccessMonthlyClosing(u, none),
+          canAccessWindowTintClosing: canAccessWindowTintClosing(u, none),
+          canAccessOpenInvoices: canAccessOpenInvoices(u, none),
+          companyModules: companyModulesOf(u),
+          t,
+        }),
+      )
+      expect(items.filter((h) => (all as readonly string[]).includes(h))).toEqual([href])
+      for (const path of all) {
+        expect(getScreenAccess(path, { user: u, permissionIds: [] }, { isDev }), path).toBe(path === href ? 'allowed' : 'no-module')
+      }
+    }
   })
 
   it('el permiso de uno no abre los otros dos', () => {
-    const withModule = user({ hasWindowTintClosing: true })
+    const withModule = user(CLOSING_ON)
     expect(canAccessWindowTintClosing(withModule, granted(ROL_ACCION_REPORT_MONTHLY_CLOSING))).toBe(false)
     expect(canAccessOpenInvoices(withModule, granted(ROL_ACCION_REPORT_MONTHLY_CLOSING))).toBe(false)
     expect(canAccessMonthlyClosing(withModule, granted(ROL_ACCION_REPORT_WINDOW_TINT_CLOSING))).toBe(false)
@@ -119,7 +149,7 @@ describe('isProdAllowedPath', () => {
 
 describe('isCompanyModuleBlockedPath', () => {
   it('bloquea las rutas del módulo que la empresa no tiene', () => {
-    const none = { companyHasExpenses: false, companyHasClosingReports: false }
+    const none = NO_MODULES
     expect(isCompanyModuleBlockedPath('/expenses', none)).toBe(true)
     expect(isCompanyModuleBlockedPath('/expenses/recurring/3', none)).toBe(true)
     expect(isCompanyModuleBlockedPath('/reports/window-tint-closing', none)).toBe(true)
@@ -129,7 +159,7 @@ describe('isCompanyModuleBlockedPath', () => {
     expect(isCompanyModuleBlockedPath('/reports/business-kpis', none)).toBe(false)
     expect(isCompanyModuleBlockedPath('/reports/income-by-dealer', none)).toBe(false)
     expect(isCompanyModuleBlockedPath('/expenses-other', none)).toBe(false)
-    const both = { companyHasExpenses: true, companyHasClosingReports: true }
+    const both = ALL_MODULES
     expect(isCompanyModuleBlockedPath('/expenses', both)).toBe(false)
     expect(isCompanyModuleBlockedPath('/reports/window-tint-closing', both)).toBe(false)
     expect(isCompanyModuleBlockedPath('/reports/monthly-closing', both)).toBe(false)
@@ -141,7 +171,7 @@ describe('getVisibleNavigation', () => {
   const nav = (
     isDev: boolean,
     access: { expenses: boolean; monthly: boolean; tint: boolean },
-    company: { companyHasExpenses: boolean; companyHasClosingReports: boolean },
+    company: CompanyModules,
   ) =>
     hrefs(
       getVisibleNavigation({
@@ -160,7 +190,7 @@ describe('getVisibleNavigation', () => {
     const items = nav(
       false,
       { expenses: false, monthly: false, tint: false },
-      { companyHasExpenses: false, companyHasClosingReports: false },
+      NO_MODULES,
     )
     expect(items).not.toContain('/reports/monthly-closing')
     expect(items).not.toContain('/reports/window-tint-closing')
@@ -171,7 +201,7 @@ describe('getVisibleNavigation', () => {
     const items = nav(
       false,
       { expenses: true, monthly: true, tint: true },
-      { companyHasExpenses: true, companyHasClosingReports: true },
+      ALL_MODULES,
     )
     expect(items).toEqual(expect.arrayContaining(['/expenses', '/expenses/recurring', '/reports/window-tint-closing']))
   })
@@ -180,7 +210,7 @@ describe('getVisibleNavigation', () => {
     const gc = nav(
       true,
       { expenses: false, monthly: false, tint: false },
-      { companyHasExpenses: true, companyHasClosingReports: false },
+      companyModulesOf(user({ hasExpenses: true })),
     )
     expect(gc).toContain('/expenses')
     expect(gc).toContain('/reports/business-kpis')
@@ -191,7 +221,7 @@ describe('getVisibleNavigation', () => {
     const mooi = nav(
       true,
       { expenses: false, monthly: false, tint: false },
-      { companyHasExpenses: false, companyHasClosingReports: false },
+      NO_MODULES,
     )
     expect(mooi.some((h) => h.startsWith('/expenses'))).toBe(false)
     expect(mooi).not.toContain('/reports/window-tint-closing')
@@ -302,7 +332,7 @@ describe('WO to be Billed (15 y 16)', () => {
   })
 
   it('el menú trae Billing › WO to be Billed solo con el acceso', () => {
-    const base = { isDev: false, canAccessTtk: true, companyModules: { companyHasExpenses: true, companyHasClosingReports: true }, t }
+    const base = { isDev: false, canAccessTtk: true, companyModules: ALL_MODULES, t }
     expect(hrefs(getVisibleNavigation({ ...base, canAccessWoToBeBilled: true }))).toContain(ROUTE)
     expect(hrefs(getVisibleNavigation({ ...base, canAccessWoToBeBilled: false }))).not.toContain(ROUTE)
   })
@@ -310,11 +340,11 @@ describe('WO to be Billed (15 y 16)', () => {
 
 /**
  * Reports › Open Invoices (plans/plan-reporte-javier §4.3, §7.3): «Report Pro > Open Invoices» (153, antes 123) y el
- * módulo «Closing reports» abren el reporte y sus fotos. Un rol con SOLO 153 ve el menú y la pantalla en producción (no
+ * check «Open Invoices» de la empresa abren el reporte y sus fotos. Un rol con SOLO 153 ve el menú y la pantalla en producción (no
  * «sin módulos»: hallazgo de la review 1).
  */
 describe('Open Invoices (153)', () => {
-  const autoWax = (over: Partial<SrsMeUser> = {}) => user({ hasWindowTintClosing: true, ...over })
+  const autoWax = (over: Partial<SrsMeUser> = {}) => user({ ...CLOSING_ON, ...over })
   const only153 = { user: autoWax(), permissionIds: [ROL_ACCION_REPORT_OPEN_INVOICES] }
   const without = { user: autoWax(), permissionIds: [ROL_ACCION_TTK_ADMIN_HOURS] }
 
@@ -335,7 +365,7 @@ describe('Open Invoices (153)', () => {
       isDev: false,
       canAccessTtk: false,
       canAccessOpenInvoices: true,
-      companyModules: { companyHasExpenses: true, companyHasClosingReports: true },
+      companyModules: ALL_MODULES,
       t,
     })
     expect(hrefs(items)).toEqual(['/reports/business-kpis', '/reports/open-invoices'])
@@ -345,7 +375,7 @@ describe('Open Invoices (153)', () => {
     const items = getVisibleNavigation({
       isDev: false,
       canAccessTtk: true,
-      companyModules: { companyHasExpenses: true, companyHasClosingReports: true },
+      companyModules: ALL_MODULES,
       t,
     })
     expect(hrefs(items)).not.toContain('/reports/open-invoices')
@@ -359,7 +389,7 @@ describe('Open Invoices (153)', () => {
 
 /**
  * Un permiso por reporte (tema 10 de plans/plan-reunion-juan-18-11, migration 033): un usuario que no es admin, de una
- * empresa con el módulo «Closing reports» (Auto Wax), con Punch Report para tener algún módulo.
+ * empresa con los tres checks de cierre (Auto Wax), con Punch Report para tener algún módulo.
  */
 describe('un permiso por reporte (148–153)', () => {
   const REPORTS = {
@@ -372,7 +402,7 @@ describe('un permiso por reporte (148–153)', () => {
   } as const
   const paths = Object.keys(REPORTS) as (keyof typeof REPORTS)[]
   const autoWax = (...ids: number[]) => ({
-    user: user({ hasWindowTintClosing: true }),
+    user: user(CLOSING_ON),
     permissionIds: [ROL_ACCION_TTK_ADMIN_HOURS, ...ids],
   })
 
@@ -392,7 +422,7 @@ describe('un permiso por reporte (148–153)', () => {
   })
 
   it('con solo Monthly Closing, el menú de Reports trae Monthly Closing y nada más de los seis', () => {
-    const u = user({ hasWindowTintClosing: true })
+    const u = user(CLOSING_ON)
     const has = granted(ROL_ACCION_REPORT_MONTHLY_CLOSING)
     const items = hrefs(
       getVisibleNavigation({
@@ -401,15 +431,15 @@ describe('un permiso por reporte (148–153)', () => {
         canAccessMonthlyClosing: canAccessMonthlyClosing(u, has),
         canAccessWindowTintClosing: canAccessWindowTintClosing(u, has),
         canAccessOpenInvoices: canAccessOpenInvoices(u, has),
-        companyModules: { companyHasExpenses: true, companyHasClosingReports: true },
+        companyModules: ALL_MODULES,
         t,
       }),
     )
     expect(items.filter((h) => h.startsWith('/reports/') && h !== '/reports/business-kpis')).toEqual(['/reports/monthly-closing'])
   })
 
-  it('la empresa sin el módulo: los tres de cierre dan «no-module», aun al admin; los otros tres abren', () => {
-    const admin = { user: user({ isSystemAdmin: true, hasWindowTintClosing: false }), permissionIds: [] }
+  it('la empresa sin los checks: los tres de cierre dan «no-module», aun al admin; los otros tres abren', () => {
+    const admin = { user: user({ isSystemAdmin: true }), permissionIds: [] }
     for (const path of ['/reports/monthly-closing', '/reports/window-tint-closing', '/reports/open-invoices']) {
       expect(getScreenAccess(path, admin, { isDev: false }), path).toBe('no-module')
     }

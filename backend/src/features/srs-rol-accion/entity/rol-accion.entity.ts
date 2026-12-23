@@ -71,4 +71,15 @@ export class RolAccion extends SrsEntityBase {
   @IsInt()
   @Column({ name: 'is_all_companies', type: 'tinyint', nullable: true })
   isAllCompanies?: number | null
+
+  /**
+   * Company check this permission needs (a `CompanyModule` key), null=none. With a module, the check decides whether
+   * Roles shows it, not `isAllCompanies` nor ROL_ACCION_COMPANY. A key nobody knows is never on. Migration 048.
+   */
+  @ApiProperty({ required: false })
+  @IsOptional()
+  @IsString()
+  @MaxLength(32)
+  @Column({ name: 'company_module', type: 'varchar', length: 32, nullable: true })
+  companyModule?: string | null
 }

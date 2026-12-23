@@ -49,6 +49,8 @@ export interface RoleTemplatePermissionsResponse {
 
 export interface SetRoleTemplatePermissionsPayload {
   idsRolAccion: number[]
+  /** Every permission on the screen, checked or not: the server keeps the ones the template has and are not here. */
+  idsShown: number[]
 }
 
 export interface RoleTemplateChildRole {

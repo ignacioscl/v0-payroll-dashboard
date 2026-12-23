@@ -55,11 +55,10 @@ import {
   canAccessWoToBeBilled,
   canAccessProductionVsGoal,
   canAccessWindowTintClosing,
-  companyHasClosingReports,
 } from '@/lib/auth/payroll-access'
 import { canManageRoleTemplates, canViewRoles } from '@/lib/auth/roles-permissions'
 import { canAccessExpenses } from '@/lib/auth/expenses-permissions'
-import { getVisibleNavigation, isDevEnvironment } from '@/lib/navigation'
+import { companyModulesOf, getVisibleNavigation, isDevEnvironment } from '@/lib/navigation'
 import { getAppTitle } from '@/lib/branding'
 import { useTranslation } from '@/lib/i18n/locale-context'
 import type { SrsMeUser } from '@/lib/auth/types'
@@ -132,10 +131,7 @@ function SidebarInner({
     canAccessOpenInvoices: canAccessOpenInvoices(user, hasPermission),
     canAccessWoToBeBilled: canAccessWoToBeBilled(user, hasPermission),
     canAccessReconciliations: canAccessReconciliations(user, hasPermission),
-    companyModules: {
-      companyHasExpenses: Boolean(user?.hasExpenses),
-      companyHasClosingReports: companyHasClosingReports(user),
-    },
+    companyModules: companyModulesOf(user),
     t,
   })
 
