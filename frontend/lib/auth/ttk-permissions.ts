@@ -15,11 +15,11 @@ export const ROL_ACCION_REPORT_BUSINESS_KPIS = 148
 export const ROL_ACCION_REPORT_PRODUCTION_VS_GOAL = 149
 /** Report Pro > Income by Dealer. */
 export const ROL_ACCION_REPORT_INCOME_BY_DEALER = 150
-/** Report Pro > Monthly Closing (con el módulo «Closing reports» de la empresa). */
+/** Report Pro > Monthly Closing (con el check «Monthly Closing» de la empresa). */
 export const ROL_ACCION_REPORT_MONTHLY_CLOSING = 151
-/** Report Pro > Window Tint Closing (con el módulo «Closing reports» de la empresa). */
+/** Report Pro > Window Tint Closing (con el check «Window Tint Closing» de la empresa). */
 export const ROL_ACCION_REPORT_WINDOW_TINT_CLOSING = 152
-/** Report Pro > Open Invoices y sus fotos (con el módulo «Closing reports» de la empresa). */
+/** Report Pro > Open Invoices y sus fotos (con el check «Open Invoices» de la empresa). */
 export const ROL_ACCION_REPORT_OPEN_INVOICES = 153
 /** Same gate as legacy Time Tracking menu (show-rol-action-65 / Daily Punch). */
 export const ROL_ACCION_TTK_ADMIN_HOURS = 65

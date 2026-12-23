@@ -96,16 +96,20 @@ export class RoleTemplateFacadeService {
 
   /**
    * Builds the same permission-visibility context legacy `RolesAdminService::loadPermissionsForRole`
-   * uses (tipo + per-company enabled apps + ROL_ACCION_COMPANY overrides), so a template shows the
+   * uses (tipo + per-company enabled apps and checks + ROL_ACCION_COMPANY overrides), so a template shows the
    * exact same candidate permissions a role for this company/tipo would show.
    */
   private async loadRoleContext(owner: number, tipo: number) {
-    const ownerRow = await this.dealers.findById(owner)
+    const [ownerRow, enabledModules] = await Promise.all([
+      this.dealers.findById(owner),
+      this.dealers.enabledModules(owner),
+    ])
     return {
       tipo,
       idCompanyFilter: owner,
       appValet: Number(ownerRow?.isDealerAppValet) === 1,
       moduloTV: Number(ownerRow?.hasModuleTv) === 1,
+      enabledModules,
     }
   }
 
@@ -331,12 +335,20 @@ export class RoleTemplateFacadeService {
     }
 
     const beforeIds = await this.templatePerms.listAccionIds(id)
-    await this.templatePerms.replaceForTemplate(id, valid)
-    const syncedRoleIds = await this.rolePerms.replaceForTemplateChildren(id, valid)
+    // The screen doesn't show the permissions of a report the company has turned off, so it doesn't send them: the ones
+    // the template already had stay, here and in its roles. They open nothing until the check is on again. What counts is
+    // what the screen was showing (`idsShown`), not the checks of now: one can be turned on while it is open.
+    const shown = body.idsShown ? new Set(body.idsShown.map(Number)) : null
+    const hiddenIds = shown
+      ? await this.acciones.findIdsWithModuleOff(beforeIds.filter((accion) => !shown.has(accion)), [])
+      : await this.acciones.findIdsWithModuleOff(beforeIds, context.enabledModules)
+    const finalIds = Array.from(new Set([...valid, ...hiddenIds]))
+    await this.templatePerms.replaceForTemplate(id, finalIds)
+    const syncedRoleIds = await this.rolePerms.replaceForTemplateChildren(id, finalIds)
     this.logger.log(
-      `Template ${id}: permissions replaced (${valid.length}); synced ${syncedRoleIds.length} child role(s): [${syncedRoleIds.join(', ')}]`,
+      `Template ${id}: permissions replaced (${finalIds.length}); synced ${syncedRoleIds.length} child role(s): [${syncedRoleIds.join(', ')}]`,
     )
-    const diff = diffIds(beforeIds, valid)
+    const diff = diffIds(beforeIds, finalIds)
     if (diff.addedIds.length || diff.removedIds.length) {
       const [permissionNames, roleNames] = await Promise.all([
         this.acciones.findNombresByIds([...diff.addedIds, ...diff.removedIds]),

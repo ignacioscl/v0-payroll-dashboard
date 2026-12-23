@@ -115,6 +115,17 @@ export class SetRolTemplatePermissionsDto {
   @IsInt({ each: true })
   @Type(() => Number)
   idsRolAccion!: number[]
+
+  /**
+   * Every permission the screen was showing, checked or not. One the template has and the screen didn't show (its report
+   * was turned off when it was opened) is kept, even if the report was turned on again since then.
+   */
+  @ApiPropertyOptional({ type: [Number] })
+  @IsOptional()
+  @IsArray()
+  @IsInt({ each: true })
+  @Type(() => Number)
+  idsShown?: number[]
 }
 
 /**

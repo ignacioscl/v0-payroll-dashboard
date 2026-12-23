@@ -41,7 +41,7 @@ import { ReconciliationService } from './service/reconciliation.service'
     // Open Invoices: «All» in Report Info (activeDealerIds) and the snapshot (plans/plan-reporte-javier T6).
     SrsPayrollModule,
     OpenInvoiceSnapshotModule,
-    // Open Invoices: the company's «Closing reports» module (D17 of plans/plan-reunion-juan-18-11).
+    // Open Invoices: the company's «Open Invoices» check (D17 of plans/plan-reunion-juan-18-11).
     SrsContratistaModule,
     TypeOrmModule.forFeature([InvoiceStatement, InvoiceStatementInvRel], SRS_CONNECTION),
   ],

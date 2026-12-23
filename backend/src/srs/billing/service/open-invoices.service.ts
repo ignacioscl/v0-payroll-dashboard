@@ -66,7 +66,7 @@ export function toSnapshotRow(r: OpenInvoiceRow): OpenInvoiceSnapshotRow {
 
 /**
  * Reports › Open Invoices (T4 of plans/plan-reporte-javier/PLAN.md): the screen and its Excel. Permission
- * «Report Pro > Open Invoices» (153, migration 033) and the company's «Closing reports» module (D17 of
+ * «Report Pro > Open Invoices» (153, migration 033) and the company's «Open Invoices» check (D17 of
  * plans/plan-reunion-juan-18-11); Admin General and Admin Company pass the permission, not the module. The provider
  * always comes from the session.
  */
@@ -87,7 +87,7 @@ export class OpenInvoicesService {
    */
   async assertAccess(ctx: SrsContext): Promise<void> {
     await this.permissions.assertRolAccion(ctx, ROL_ACCION_REPORT_OPEN_INVOICES)
-    await this.contratistas.assertCompanyModule(ctx, 'closingReports')
+    await this.contratistas.assertCompanyModule(ctx, 'openInvoices')
   }
 
   async labels(ctx: SrsContext): Promise<OpenInvoicesExportLabels> {

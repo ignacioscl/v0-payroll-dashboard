@@ -24,7 +24,7 @@ import { MonthlyClosingService } from './service/monthly-closing.service'
     SrsExpensesModule,
     forwardRef(() => SrsUsuarioModule),
     SrsExportModule,
-    // Window Tint Closing: check de la empresa (ContratistaService.assertCompanyModule).
+    // Monthly Closing y Window Tint Closing, cada uno su check de la empresa (ContratistaService.assertCompanyModule).
     SrsContratistaModule,
   ],
   providers: [MonthlyClosingService],

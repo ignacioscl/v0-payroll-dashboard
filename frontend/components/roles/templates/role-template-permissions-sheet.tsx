@@ -159,7 +159,7 @@ export function RoleTemplatePermissionsSheet({
     try {
       await mutation.mutateAsync({
         id,
-        payload: { idsRolAccion: nextIds },
+        payload: { idsRolAccion: nextIds, idsShown: permissions.map((p) => p.id) },
       })
     } catch (err) {
       toast.error(

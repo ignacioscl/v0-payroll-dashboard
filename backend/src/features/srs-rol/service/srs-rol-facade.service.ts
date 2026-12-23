@@ -11,6 +11,7 @@ import { SrsContext } from 'src/srs/auth/srs-auth-context.service'
 import { RolActivityLogAction, RolActivityLogService } from 'src/features/rol-template/service/rol-activity-log.service'
 import { diffIds, toNamed } from 'src/features/rol-template/util/diff-named-ids'
 import { RolAccionService } from 'src/features/srs-rol-accion/service/rol-accion.service'
+import { ContratistaService } from 'src/features/srs-contratista/service/contratista.service'
 import { UsuarioSrsService } from 'src/features/srs-usuario/service/usuario-srs.service'
 import { SetSrsRolPermissionsDto } from '../dto/srs-rol.dto'
 import { SrsRolService } from './srs-rol.service'
@@ -30,6 +31,7 @@ export class SrsRolFacadeService {
     @Inject(RolAccionService) private readonly acciones: RolAccionService,
     @Inject(UsuarioSrsService) private readonly usuarios: UsuarioSrsService,
     @Inject(RolActivityLogService) private readonly activityLog: RolActivityLogService,
+    @Inject(ContratistaService) private readonly contratistas: ContratistaService,
   ) {}
 
   private async assertCanView(ctx: SrsContext) {
@@ -123,6 +125,11 @@ export class SrsRolFacadeService {
     if (body.checked) {
       const actions = await this.acciones.findActionsByIds(ids)
       if (actions.length !== ids.length) throw new NotFoundException('Permission not found')
+      // A screen left open while the check was turned off: nothing is saved. Unchecking is always allowed.
+      const enabledModules = await this.contratistas.enabledModules(ctx.idDealerProvider)
+      if ((await this.acciones.findIdsWithModuleOff(ids, enabledModules)).length) {
+        throw new BadRequestException('This report is turned off for your company, so its permission cannot be added.')
+      }
       const assigned = new Set(beforeIds)
       for (const action of actions) {
         const constraints = (action.idsActionConstraints ?? '')

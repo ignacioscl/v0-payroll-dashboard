@@ -63,14 +63,14 @@ export const ROL_ACCION_REPORT_INCOME_BY_DEALER = 150
 
 /**
  * Report Pro > Monthly Closing (scope all). Quien lo tiene ve el payroll de cada empleado en el detalle. La compañía
- * necesita además el módulo «Closing reports» (`ContratistaService.assertCompanyModule`, D17).
+ * necesita además su check «Monthly Closing» (`ContratistaService.assertCompanyModule`).
  */
 export const ROL_ACCION_REPORT_MONTHLY_CLOSING = 151
 
-/** Report Pro > Window Tint Closing (scope tint), con el módulo «Closing reports» de la compañía. */
+/** Report Pro > Window Tint Closing (scope tint), con el check «Window Tint Closing» de la compañía. */
 export const ROL_ACCION_REPORT_WINDOW_TINT_CLOSING = 152
 
-/** Report Pro > Open Invoices: la pantalla, el Excel, las fotos y la comparación, con el módulo «Closing reports». */
+/** Report Pro > Open Invoices: la pantalla, el Excel, las fotos y la comparación, con el check «Open Invoices». */
 export const ROL_ACCION_REPORT_OPEN_INVOICES = 153
 
 /** Time Tracking menu / Punch Report (legacy show-rol-action-65). */

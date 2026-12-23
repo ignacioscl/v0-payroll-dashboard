@@ -11,15 +11,20 @@ const ID_ROL_ADMIN_GENERAL = 1
 const ID_ROL_ADMIN_COMPANY = 2
 
 /**
- * Company checks of legacy dealer_edit > Modules & function access (plans/plan-checks-expenses-tint).
- * `closingReports`: Monthly Closing, Window Tint Closing and Open Invoices (D17 of plans/plan-reunion-juan-18-11). The
- * column keeps its old name, `has_window_tint_closing`, so PHP and Nest keep working while they are deployed.
+ * Company checks of legacy dealer_edit > Modules & function access, one per module (plans/plan-checks-expenses-tint and
+ * plans/plan-closing-check-por-reporte). The keys are the ones of `ROL_ACCION.company_module` and of PHP
+ * `Contratista::getEnabledModules()`: they change together (rule `company-modules`).
  */
-export type CompanyModule = 'expenses' | 'closingReports'
+export type CompanyModule = 'expenses' | 'monthlyClosing' | 'tintClosing' | 'openInvoices'
 
-const COMPANY_MODULE_COLUMN: Record<CompanyModule, 'hasExpenses' | 'hasWindowTintClosing'> = {
+export const COMPANY_MODULE_COLUMN: Record<
+  CompanyModule,
+  'hasExpenses' | 'hasMonthlyClosing' | 'hasTintClosing' | 'hasOpenInvoices'
+> = {
   expenses: 'hasExpenses',
-  closingReports: 'hasWindowTintClosing',
+  monthlyClosing: 'hasMonthlyClosing',
+  tintClosing: 'hasTintClosing',
+  openInvoices: 'hasOpenInvoices',
 }
 
 @Injectable()
@@ -90,13 +95,20 @@ export class ContratistaService extends GlobalBaseService<Contratista, Contratis
   }
 
   /**
-   * Does the company of the session have this module checked? Read from the DB on every request, so a
-   * change in legacy counts right away. The company is the session's (`ctx.idDealerProvider`), the same
-   * as legacy `Usuario::getCompany()`.
+   * The modules the company has checked. Read from the DB on every request, so a change in legacy counts
+   * right away. The company is the session's (`ctx.idDealerProvider`), the same as legacy
+   * `Usuario::getCompany()`.
    */
-  async hasCompanyModule(idDealerProvider: number, module: CompanyModule): Promise<boolean> {
+  async enabledModules(idDealerProvider: number): Promise<CompanyModule[]> {
     const company = await this.repository.findOne({ where: { id: idDealerProvider } })
-    return Number(company?.[COMPANY_MODULE_COLUMN[module]] ?? 0) === 1
+    if (!company) return []
+    return (Object.keys(COMPANY_MODULE_COLUMN) as CompanyModule[]).filter(
+      (module) => Number(company[COMPANY_MODULE_COLUMN[module]] ?? 0) === 1,
+    )
+  }
+
+  async hasCompanyModule(idDealerProvider: number, module: CompanyModule): Promise<boolean> {
+    return (await this.enabledModules(idDealerProvider)).includes(module)
   }
 
   /** 403 when the company doesn't have the module, whatever the user's permissions. */

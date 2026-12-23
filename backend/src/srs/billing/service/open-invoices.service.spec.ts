@@ -73,7 +73,7 @@ function makeMocks(rows: OpenInvoiceSqlRow[]) {
       return []
     }),
   }
-  // «Closing reports» module of the company (D17 of plans/plan-reunion-juan-18-11): on by default.
+  // The company's «Open Invoices» check: on by default.
   const contratistas = { assertCompanyModule: jest.fn(async () => undefined) }
   const service = new OpenInvoicesService(
     repository as never,
@@ -116,7 +116,7 @@ describe('As of', () => {
   })
 })
 
-describe('permission «Report Pro > Open Invoices» (153) and the «Closing reports» module', () => {
+describe('permission «Report Pro > Open Invoices» (153) and the «Open Invoices» check of the company', () => {
   it('without the permission: 403 and no query', async () => {
     const m = makeMocks([])
     m.permissions.assertRolAccion.mockRejectedValueOnce(new ForbiddenException('Forbidden'))
@@ -130,7 +130,7 @@ describe('permission «Report Pro > Open Invoices» (153) and the «Closing repo
     const m = makeMocks([])
     m.contratistas.assertCompanyModule.mockRejectedValue(new ForbiddenException('Forbidden'))
     await expect(m.service.getReport(ADMIN, { asOf: '2026-09-27', idDealer: '10' } as never)).rejects.toBeInstanceOf(ForbiddenException)
-    expect(m.contratistas.assertCompanyModule).toHaveBeenCalledWith(ADMIN, 'closingReports')
+    expect(m.contratistas.assertCompanyModule).toHaveBeenCalledWith(ADMIN, 'openInvoices')
     expect(m.repository.openRows).not.toHaveBeenCalled()
   })
 

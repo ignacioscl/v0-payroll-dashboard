@@ -30,14 +30,14 @@ export class RolAccionRepository extends BaseRepository<RolAccion, RolAccionQuer
 
   /**
    * Mirrors the legacy `RolAccionFilter`/`RolDao::loadRolAccion` visibility rules (tipo,
-   * per-company enabled apps, ROL_ACCION_COMPANY overrides) so templates show the exact same
+   * per-company enabled apps, company checks, ROL_ACCION_COMPANY overrides) so templates show the exact same
    * candidate permissions a role for the same company/tipo would show.
    */
   private applyRoleContext(
     query: SelectQueryBuilder<RolAccion>,
     context: RolAccionRoleContext,
   ) {
-    const { tipo, idCompanyFilter, appValet, moduloTV } = context
+    const { tipo, idCompanyFilter, appValet, moduloTV, enabledModules } = context
 
     if (tipo > 0) {
       query.andWhere('(ra.tipo = :tipo OR ra.tipo IS NULL)', { tipo })
@@ -57,8 +57,11 @@ export class RolAccionRepository extends BaseRepository<RolAccion, RolAccionQuer
     }
 
     if (idCompanyFilter > 0) {
+      // A permission with `companyModule` is decided by the company's check; the rest, by the rule of always. With no
+      // module on there is no `IN ()`: it would be a SQL error. Pair of RolDao::loadRolAccion (rule `company-modules`).
+      const moduleOn = enabledModules.length ? 'ra.companyModule IN (:...enabledModules) OR ' : ''
       query.andWhere(
-        `(
+        `(${moduleOn}(ra.companyModule IS NULL AND (
           (ra.isAllCompanies = 1 OR (ra.isAllCompanies = 0 AND EXISTS (
             SELECT 1 FROM ROL_ACCION_COMPANY rac
             WHERE rac.id_rol_accion = ra.id AND rac.id_rol_company = :idCompanyFilter AND rac.type_include = 1
@@ -67,8 +70,8 @@ export class RolAccionRepository extends BaseRepository<RolAccion, RolAccionQuer
             SELECT 1 FROM ROL_ACCION_COMPANY rac
             WHERE rac.id_rol_accion = ra.id AND rac.id_rol_company = :idCompanyFilter AND rac.type_include = 0
           ))
-        )`,
-        { idCompanyFilter },
+        )))`,
+        { idCompanyFilter, ...(enabledModules.length ? { enabledModules } : {}) },
       )
       query.andWhere(
         `ra.id NOT IN (
@@ -92,6 +95,14 @@ export class RolAccionRepository extends BaseRepository<RolAccion, RolAccionQuer
     const query = this.applyRoleContext(this.createQueryBuilder('ra'), context)
     const rows = await query.andWhere('ra.id IN (:...ids)', { ids }).getMany()
     return rows.map((r) => Number(r.id))
+  }
+
+  /** Which of `ids` need a company check that is not in `enabledModules` (with `[]`, all the ones that need one). */
+  async findIdsWithModuleOff(ids: number[], enabledModules: string[]): Promise<number[]> {
+    const actions = await this.findActionsByIds(ids)
+    return actions
+      .filter((action) => action.companyModule && !enabledModules.includes(action.companyModule))
+      .map((action) => Number(action.id))
   }
 
   async findActionsByIds(ids: number[]): Promise<RolAccion[]> {
@@ -118,4 +129,6 @@ export interface RolAccionRoleContext {
   appValet: boolean
   /** CONTRATISTA.has_module_tv for idCompanyFilter. */
   moduloTV: boolean
+  /** Checks on for idCompanyFilter (`ContratistaService.enabledModules`). */
+  enabledModules: string[]
 }

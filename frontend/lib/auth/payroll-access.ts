@@ -31,15 +31,6 @@ function adminOr(
   return hasPermission(id)
 }
 
-/**
- * Módulo «Closing reports» de la empresa (legacy dealer_edit > Modules & function access, prendido solo en Auto Wax):
- * abre Monthly Closing, Window Tint Closing y Open Invoices (D17). Viene de me.php como `hasWindowTintClosing`, el
- * nombre de la columna de cuando abría solo Window Tint Closing.
- */
-export function companyHasClosingReports(user: SrsMeUser | null | undefined): boolean {
-  return Boolean(user?.hasWindowTintClosing)
-}
-
 /** Business KPIs (`/reports/business-kpis`) y todas sus tabs: «Report Pro > Business KPIs» (148). */
 export function canAccessBusinessKpis(
   user: SrsMeUser | null | undefined,
@@ -64,31 +55,31 @@ export function canAccessIncomeByDealer(
   return adminOr(user, hasPermission, ROL_ACCION_REPORT_INCOME_BY_DEALER)
 }
 
-/** `/reports/monthly-closing`: «Report Pro > Monthly Closing» (151) y el módulo «Closing reports» de la empresa. */
+/** `/reports/monthly-closing`: «Report Pro > Monthly Closing» (151) y el check «Monthly Closing» de la empresa. */
 export function canAccessMonthlyClosing(
   user: SrsMeUser | null | undefined,
   hasPermission: (id: number) => boolean,
 ): boolean {
-  return companyHasClosingReports(user) && adminOr(user, hasPermission, ROL_ACCION_REPORT_MONTHLY_CLOSING)
+  return Boolean(user?.hasMonthlyClosing) && adminOr(user, hasPermission, ROL_ACCION_REPORT_MONTHLY_CLOSING)
 }
 
-/** `/reports/window-tint-closing`: «Report Pro > Window Tint Closing» (152) y el módulo «Closing reports». */
+/** `/reports/window-tint-closing`: «Report Pro > Window Tint Closing» (152) y el check «Window Tint Closing». */
 export function canAccessWindowTintClosing(
   user: SrsMeUser | null | undefined,
   hasPermission: (id: number) => boolean,
 ): boolean {
-  return companyHasClosingReports(user) && adminOr(user, hasPermission, ROL_ACCION_REPORT_WINDOW_TINT_CLOSING)
+  return Boolean(user?.hasTintClosing) && adminOr(user, hasPermission, ROL_ACCION_REPORT_WINDOW_TINT_CLOSING)
 }
 
 /**
- * Reports › Open Invoices (`/reports/open-invoices` y sus fotos): «Report Pro > Open Invoices» (153) y el módulo
- * «Closing reports».
+ * Reports › Open Invoices (`/reports/open-invoices` y sus fotos): «Report Pro > Open Invoices» (153) y el check
+ * «Open Invoices» de la empresa.
  */
 export function canAccessOpenInvoices(
   user: SrsMeUser | null | undefined,
   hasPermission: (id: number) => boolean,
 ): boolean {
-  return companyHasClosingReports(user) && adminOr(user, hasPermission, ROL_ACCION_REPORT_OPEN_INVOICES)
+  return Boolean(user?.hasOpenInvoices) && adminOr(user, hasPermission, ROL_ACCION_REPORT_OPEN_INVOICES)
 }
 
 /**

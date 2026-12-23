@@ -1,7 +1,7 @@
 /**
  * Un permiso por reporte (tema 10 de plans/plan-reunion-juan-18-11) contra la copia local (`srssui5_srs_20261112` en
  * 127.0.0.1:3307), con el permiso de verdad (`SrsPermissionRepository` contra ROL_ACCION_REL) y el módulo de verdad
- * (`CONTRATISTA.has_window_tint_closing`). Necesita la migration 033 y el usuario NO admin del e2e (`e2e.reports`, de
+ * (los tres checks de `CONTRATISTA`). Necesita las migrations 033 y 048 y el usuario NO admin del e2e (`e2e.reports`, de
  * `plans/plan-reunion-juan-18-11/usuario-e2e-reportes.php`); sin ellos se salta, con aviso.
  *
  * Le saca a su rol los seis permisos de reportes, le da solo Monthly Closing (151) y al final lo deja como estaba.
@@ -30,8 +30,8 @@ const ready = process.env.DB_DATABASE === LOCAL_COPY && process.env.DB_PORT === 
 if (!ready) console.warn(`SKIPPED report-permissions-integration.spec.ts: la base no es la copia local ${LOCAL_COPY} en 127.0.0.1:3307`)
 const describeIf = ready ? describe : describe.skip
 
-const AUTO_WAX = 79 // único con el módulo «Closing reports»
-const GC = 188 // sin el módulo
+const AUTO_WAX = 79 // con los tres checks de cierre
+const GC = 188 // sin ninguno
 const E2E_LOGIN = 'e2e.reports'
 const REPORT_IDS = [148, 149, 150, 151, 152, 153]
 const KPI = { fechaDesde: '2026-10-01', fechaHasta: '2026-10-31', idDealer: '76' } as never
