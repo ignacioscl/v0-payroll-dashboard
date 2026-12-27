@@ -9,6 +9,7 @@ import {
 
 import { FormSection } from '@/components/layout/form-dialog'
 import { DataTable, type DataTableColumnMeta } from '@/components/shared/data-table'
+import { StatCell } from '@/components/shared/stat-cell'
 import { StateBlock } from '@/components/shared/state-block'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -268,6 +269,8 @@ export function WoTable({
       accessorFn: () => '',
       header: title,
       size,
+      // La columna que se estira (Services) no baja de su ancho: si no, en celular queda de 60 px y las filas altísimas.
+      minSize: size,
       enableSorting: false,
       cell: ({ row }) => render(row.original),
       meta: { label: title, ...meta },
@@ -421,7 +424,15 @@ export function WoTable({
       recordsCount={rows.length}
       recordsCountLabel={t('workOrders.recordsLabel')}
       recordsCountNote={
-        selected.length > 0 ? (
+        <>
+          <StatCell
+            inline
+            label={t('workOrders.summaryTotal')}
+            value={fmtMoney(rows.reduce((sum, w) => sum + woTotal(w), 0))}
+            help={t('workOrders.summaryTotalHelp')}
+            highlight="total"
+          />
+          {selected.length > 0 ? (
           <>
             <Button type="button" variant="outline" size="sm" className="ml-1 h-7 gap-1.5 px-2 text-[11px]" onClick={() => open({ kind: 'bulk', wos: selected })}>
               <Settings2 className="size-3.5" />
@@ -432,7 +443,8 @@ export function WoTable({
               {t('workOrders.actions.deleteSelected', { n: selected.length })}
             </Button>
           </>
-        ) : null
+          ) : null}
+        </>
       }
       toolbarTrailing={
         <div className="flex items-center gap-2">
@@ -462,7 +474,7 @@ export function WoTable({
       onRowSelectionChange={onSelectionChange}
       renderSubComponent={(row) => <WoDetail wo={row.original} open={open} />}
       subComponentLayout="full"
-      tableScrollHeight="calc(100dvh - 22rem)"
+      tableScrollHeight="calc(100dvh - 17.5rem)"
       flexColumnId="services"
       enableTableFocus
     />

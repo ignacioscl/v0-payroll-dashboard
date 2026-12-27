@@ -18,6 +18,10 @@ export interface Messages {
     rolesList: string
     roleTemplates: string
     components: string
+    workOrders: string
+    workOrdersList: string
+    workOrdersDuplicated: string
+    workOrdersByVendors: string
     expenses: string
     expensesList: string
     expensesAnalytics: string
@@ -276,18 +280,14 @@ export interface Messages {
   }
   workOrders: {
     title: string
-    subtitleDefault: string
     recordsLabel: string
     selectRow: string
     selectAll: string
     empty: string
     selectDealer: string
-    summaryCount: string
-    summaryCountHelp: string
     summaryTotal: string
     summaryTotalHelp: string
     tabs: {
-      workOrders: string
       duplicated: string
       vendors: string
     }
@@ -391,6 +391,7 @@ export interface Messages {
       vin: string
       stock: string
       button: string
+      continue: string
       hint: string
       invalid: string
     }
@@ -600,24 +601,25 @@ export interface Messages {
       createTitle: string
       editTitle: string
       carTitle: string
-      car: string
       year: string
       make: string
       model: string
       color: string
       editCar: string
-      create: string
       data: string
       company: string
       department: string
+      groupGeneral: string
+      groupReferences: string
+      name: string
+      phone: string
+      email: string
       number: string
       numberAuto: string
       date: string
       setDate: string
       miles: string
       salesperson: string
-      salespersonPhone: string
-      salespersonEmail: string
       advisor: string
       technician: string
       notes: string
@@ -627,7 +629,9 @@ export interface Messages {
       status: string
       services: string
       addService: string
+      service: string
       qty: string
+      note: string
       price: string
       piecework: string
       total: string
@@ -648,7 +652,6 @@ export interface Messages {
       created: string
       edited: string
       inHouse: string
-      inHouseHint: string
       estimated: string
     }
     duplicated: {

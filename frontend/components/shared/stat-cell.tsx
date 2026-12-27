@@ -13,6 +13,7 @@ export function StatCell({
   help,
   highlight,
   isLoading,
+  inline = false,
 }: {
   label: string
   value: string
@@ -20,10 +21,12 @@ export function StatCell({
   help: string
   highlight?: 'total' | 'discount' | 'partial' | 'deleted'
   isLoading?: boolean
+  /** En un renglón y sin tarjeta, para la barra de una tabla (Work Orders). */
+  inline?: boolean
 }) {
   const { t } = useTranslation()
   return (
-    <div className="min-w-0 rounded-[14px] border border-border bg-card px-3 py-3 shadow-sm sm:px-4">
+    <div className={inline ? 'flex items-center gap-1.5' : 'min-w-0 rounded-[14px] border border-border bg-card px-3 py-3 shadow-sm sm:px-4'}>
       <div className="flex min-w-0 items-center gap-1">
         <p className="truncate text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
           {label}
@@ -52,7 +55,8 @@ export function StatCell({
       ) : (
         <p
           className={cn(
-            'mt-1 truncate text-lg font-semibold tabular-nums sm:text-xl',
+            'truncate font-semibold tabular-nums',
+            inline ? 'text-sm' : 'mt-1 text-lg sm:text-xl',
             highlight === 'total' && 'text-accent',
             highlight === 'discount' && 'text-amber-600',
             highlight === 'partial' && 'text-sky-700',

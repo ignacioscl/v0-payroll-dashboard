@@ -49,6 +49,7 @@ export function SimpleTable<T extends { id: number | string }>({
       enableColumnResizing={false}
       enableGlobalFilter={false}
       enableViewOptions={false}
+      bare
     />
   )
 }

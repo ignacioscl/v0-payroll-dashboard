@@ -7,6 +7,7 @@ import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { acceptOf, attachmentKind, attachmentProblem, type AttachmentRules } from '@/lib/attachments/attachments'
 import { useTranslation } from '@/lib/i18n/locale-context'
+import { cn } from '@/lib/utils'
 
 /**
  * Zona para elegir o soltar archivos, uno o más, con vista previa. No sube nada: junta los `File` y la pantalla los sube
@@ -20,6 +21,7 @@ export function AttachmentPicker({
   disabled,
   hint,
   typeMessage,
+  compact = false,
 }: {
   rules: AttachmentRules
   files: File[]
@@ -27,6 +29,8 @@ export function AttachmentPicker({
   disabled?: boolean
   hint?: string
   typeMessage?: string
+  /** La zona en un renglón, para un formulario apretado. */
+  compact?: boolean
 }) {
   const { t } = useTranslation()
   const inputRef = React.useRef<HTMLInputElement>(null)
@@ -75,7 +79,10 @@ export function AttachmentPicker({
           e.preventDefault()
           if (!disabled) add(e.dataTransfer.files)
         }}
-        className="flex cursor-pointer flex-col items-center gap-1 rounded-md border border-dashed border-border px-3 py-4 text-center text-xs text-muted-foreground hover:bg-muted/40 aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
+        className={cn(
+          'flex cursor-pointer items-center gap-1 rounded-md border border-dashed border-border px-3 text-center text-xs text-muted-foreground hover:bg-muted/40 aria-disabled:cursor-not-allowed aria-disabled:opacity-60',
+          compact ? 'min-h-8 justify-center py-1' : 'flex-col py-4',
+        )}
       >
         <Paperclip className="size-4" />
         <span>{hint ?? t('attachments.hint', { max: rules.maxMb })}</span>

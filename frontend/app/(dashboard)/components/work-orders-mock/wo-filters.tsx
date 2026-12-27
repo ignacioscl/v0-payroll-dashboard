@@ -161,9 +161,9 @@ export function WoFiltersPanel({ value, onChange }: { value: WoFilters; onChange
   )
 
   return (
-    <FilterPanel storageKey="work-orders-mock-filters-open" chips={chips} onClearAll={() => onChange(NO_FILTERS)}>
+    <FilterPanel dense storageKey="work-orders-mock-filters-open" chips={chips} onClearAll={() => onChange(NO_FILTERS)}>
       <div className="flex flex-col gap-3">
-        <div className="grid grid-cols-1 items-start gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid grid-cols-1 items-start gap-3 sm:grid-cols-3 lg:grid-cols-5 2xl:grid-cols-7">
           {textField('vin')}
           {textField('stock')}
           {textField('wo')}
@@ -219,7 +219,7 @@ export function WoFiltersPanel({ value, onChange }: { value: WoFilters; onChange
             aria-label={label('paid')}
           />
         </div>
-        <div className="grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid grid-cols-1 gap-x-6 gap-y-2 sm:grid-cols-3 lg:grid-cols-5 2xl:grid-cols-7">
           {FLAG_KEYS.map((k) => switchRow(k, Boolean(value.flags[k]), (next) => set({ flags: { ...value.flags, [k]: next } })))}
           {LOOKUP_KEYS.map((k) => switchRow(k, Boolean(lookups[k]), (next) => setLookups((prev) => ({ ...prev, [k]: next }))))}
         </div>

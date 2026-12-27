@@ -15,6 +15,10 @@ Todo alta o edición se abre sobre su lista, en `components/layout/form-dialog.t
 - Encabezado y pie blancos y cuerpo gris suave: lo pone `FormDialog`. Cada bloque del cuerpo va en `FormSection`, una
   tarjeta como la de Filters; ningún campo suelto sobre el gris.
 
+**Un formulario con muchos campos va a pantalla completa (`fullScreen`) y se ve entero en compu, sin scrollear**: en columnas,
+con campos bajos, y si una lista crece scrollea solo ella. En celular se apila y scrollea. *(Ignacio, 27/12/2026: la maqueta
+de Work Orders iba en el modal de 65rem, con medio formulario abajo; «debería estar todo en pantalla, como en legacy».)*
+
 Prohibido: una ruta aparte para un formulario, campos sueltos sobre el fondo, Save al final de un scroll.
 
 **Un campo que se oculta no puede tener error.** Cuando un formulario cambia de modo y desmonta campos (columna Percent ↔

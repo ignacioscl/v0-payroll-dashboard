@@ -2,8 +2,9 @@
 
 import * as React from 'react'
 import type { ColumnDef } from '@tanstack/react-table'
-import { ChevronDown, ChevronRight, CopyX, History, Pencil, Trash2 } from 'lucide-react'
+import { ChevronDown, ChevronRight, CopyX, History, Pencil, Store, Trash2 } from 'lucide-react'
 
+import { PageHeading } from '@/components/layout/page-heading'
 import { FILTER_FIELD_LABEL, FilterPanel, type FilterPanelChip } from '@/components/shared/filter-panel'
 import { DataTable } from '@/components/shared/data-table'
 import { SearchInput } from '@/components/shared/search-input'
@@ -12,9 +13,11 @@ import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { useFilters } from '@/lib/filter-context'
 import { useTranslation } from '@/lib/i18n/locale-context'
 import { fmtMoney } from '@/lib/kpi-money'
 
+import { useMock } from './mock-frame'
 import { WORK_ORDERS, dealerName, type MockWo } from './sample-data'
 import type { WoDialog } from './wo-dialogs'
 import { SimpleTable, StatusLabel } from './ui'
@@ -45,8 +48,11 @@ function ActionIcon({ label, onClick, danger, children }: { label: string; onCli
   )
 }
 
-/** Duplicadas y Por vendor comparten el armado: panel de filtros, tabla común y detalle debajo de la fila. */
-function TabTable({ tableId, rows, columns, chips, onClear, filters, detail }: {
+/** Duplicated y By Vendors comparten el armado: panel de filtros, tabla común y detalle debajo de la fila. */
+function TabTable({ title, subtitle, icon, tableId, rows, columns, chips, onClear, filters, detail }: {
+  title: string
+  subtitle?: string
+  icon: React.ReactNode
   tableId: string
   rows: Row[]
   columns: ColumnDef<Row>[]
@@ -57,8 +63,9 @@ function TabTable({ tableId, rows, columns, chips, onClear, filters, detail }: {
 }) {
   const { t } = useTranslation()
   return (
-    <div className="flex min-w-0 flex-col gap-4">
-      <FilterPanel storageKey={`${tableId}-filters-open`} chips={chips} onClearAll={onClear}>{filters}</FilterPanel>
+    <div className="flex min-w-0 flex-col gap-3">
+      <PageHeading title={title} subtitle={subtitle} icon={icon} variant="info" className="items-center" />
+      <FilterPanel dense storageKey={`${tableId}-filters-open`} chips={chips} onClearAll={onClear}>{filters}</FilterPanel>
       <DataTable<Row>
         tableId={tableId}
         columns={columns}
@@ -70,7 +77,7 @@ function TabTable({ tableId, rows, columns, chips, onClear, filters, detail }: {
         infiniteScroll={{ hasNextPage: false, isFetchingNextPage: false, onLoadMore: () => undefined }}
         renderSubComponent={(row) => <div className="bg-muted/40 p-3">{detail(row.original)}</div>}
         subComponentLayout="full"
-        tableScrollHeight="calc(100dvh - 22rem)"
+        tableScrollHeight="calc(100dvh - 17.5rem)"
         emptyState={<StateBlock icon={<CopyX className="h-6 w-6" />} title={t('workOrders.empty')} />}
         flexColumnId="services"
       />
@@ -117,14 +124,17 @@ const VinField = ({ value, onChange }: { value: string; onChange: (v: string) =>
   )
 }
 
-export function DuplicatedTab({ dealers, open }: { dealers: string[]; open: Open }) {
+/** Work Orders › Duplicated: en legacy es una solapa; acá, un ítem del menú. */
+export function DuplicatedScreen() {
   const { t } = useTranslation()
+  const { selectedDealers: dealers } = useFilters()
+  const { open } = useMock()
   const [vin, setVin] = React.useState('')
   const [byName, setByName] = React.useState(false)
   const vinColumn = useVinColumn()
   const col = (id: string, size: number, cell: (r: Row) => React.ReactNode, numeric = false): ColumnDef<Row> => {
     const title = t(`workOrders.columns.${id}`)
-    return { id, header: title, size, enableSorting: false, cell: ({ row }) => cell(row.original), meta: { label: title, numeric } }
+    return { id, header: title, size, minSize: size, enableSorting: false, cell: ({ row }) => cell(row.original), meta: { label: title, numeric } }
   }
   const columns: ColumnDef<Row>[] = [
     vinColumn,
@@ -152,8 +162,10 @@ export function DuplicatedTab({ dealers, open }: { dealers: string[]; open: Open
   const rows = DUPLICATED.filter((r) => dealers.includes(r.dealerId) && (!vin.trim() || r.vin.toLowerCase() === vin.trim().toLowerCase()))
   return (
     <>
-      <p className="text-sm text-muted-foreground">{t('workOrders.duplicated.hint')}</p>
       <TabTable
+        title={t('workOrders.tabs.duplicated')}
+        subtitle={t('workOrders.duplicated.hint')}
+        icon={<CopyX />}
         tableId="work-orders-mock-duplicated"
         rows={rows}
         columns={columns}
@@ -207,19 +219,22 @@ export function DuplicatedTab({ dealers, open }: { dealers: string[]; open: Open
   )
 }
 
-export function VendorsTab() {
+/** Work Orders › By Vendors: solo para los internos de una empresa dealer. */
+export function VendorsScreen() {
   const { t } = useTranslation()
   const [vin, setVin] = React.useState('')
   const vinColumn = useVinColumn()
   const names = ['Seabreeze Detailing', 'Atlas Window Film', 'Seabreeze Detailing', 'Northline Reconditioning']
   const vendorOf = (r: Row) => names[(r.id - 1) % names.length]
   const col = (id: string, title: string, size: number, cell: (r: Row) => React.ReactNode, numeric = false): ColumnDef<Row> => ({
-    id, header: title, size, enableSorting: false, cell: ({ row }) => cell(row.original), meta: { label: title, numeric },
+    id, header: title, size, minSize: size, enableSorting: false, cell: ({ row }) => cell(row.original), meta: { label: title, numeric },
   })
   const state = (r: Row) => (r.status === 'arrived' ? t('workOrders.vendors.waiting') : r.status === 'inProcess' ? t('workOrders.status.inProcess') : t('workOrders.vendors.done'))
   const rows = WORK_ORDERS.filter((w) => !w.deleted && (!vin.trim() || w.vin.toLowerCase().includes(vin.trim().toLowerCase())))
   return (
     <TabTable
+      title={t('workOrders.tabs.vendors')}
+      icon={<Store />}
       tableId="work-orders-mock-vendors"
       rows={rows}
       columns={[

@@ -21,6 +21,9 @@ import {
   Hourglass,
   Banknote,
   FilePlus2,
+  ClipboardList,
+  CopyX,
+  Store,
 } from 'lucide-react'
 import type { MessageKey } from '@/lib/i18n/messages'
 import {
@@ -66,6 +69,17 @@ export const ALL_NAVIGATION: NavItemDef[] = [
       { nameKey: 'nav.monthlyClosing', href: '/reports/monthly-closing', icon: CalendarCheck },
       { nameKey: 'nav.windowTintClosing', href: '/reports/window-tint-closing', icon: CarFront },
       { nameKey: 'nav.openInvoices', href: '/reports/open-invoices', icon: Hourglass },
+    ],
+  },
+  {
+    // La maqueta de Work Orders (solo en desarrollo: `DEV_ONLY_HREFS`). La pantalla real va en este mismo lugar.
+    nameKey: 'nav.workOrders',
+    href: '/components/work-orders-mock',
+    icon: ClipboardList,
+    children: [
+      { nameKey: 'nav.workOrdersList', href: '/components/work-orders-mock', icon: ClipboardList },
+      { nameKey: 'nav.workOrdersDuplicated', href: '/components/work-orders-mock/duplicated', icon: CopyX },
+      { nameKey: 'nav.workOrdersByVendors', href: '/components/work-orders-mock/vendors', icon: Store },
     ],
   },
   {
@@ -168,7 +182,13 @@ export const EXPENSES_NAV_HREFS = [
  * clasificado (plans/plan-buenas-practicas-v0, 4.6). Están acá para que `navigation.test.ts` pueda exigir que toda
  * pantalla de `app/(dashboard)` esté clasificada.
  */
-export const DEV_ONLY_HREFS = ['/components', '/components/work-orders-mock', '/reports/payroll-report'] as const
+export const DEV_ONLY_HREFS = [
+  '/components',
+  '/components/work-orders-mock',
+  '/components/work-orders-mock/duplicated',
+  '/components/work-orders-mock/vendors',
+  '/reports/payroll-report',
+] as const
 
 export function isDevEnvironment() {
   return process.env.NODE_ENV === 'development'
