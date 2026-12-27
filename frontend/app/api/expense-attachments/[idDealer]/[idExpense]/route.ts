@@ -7,9 +7,8 @@ import {
   logAttachmentUpload,
   nodeTicketsUrl,
 } from '@/lib/expense-attachments-server'
-import { checkAttachmentUpload, maxTransportBytes, readBodyWithLimit, tooBigMessage } from '@/lib/attachments/validate'
-import { EXPENSE_ATTACHMENT_RULES } from '@/lib/expense-attachments'
 import { upstreamErrorResponse } from '@/lib/upstream-error'
+import { checkAttachmentUpload, readBodyWithLimit, ATTACHMENT_TOO_BIG_MESSAGE } from '@/lib/expense-attachments-validate'
 
 type RouteContext = { params: Promise<{ idDealer: string; idExpense: string }> }
 
@@ -93,9 +92,9 @@ export async function POST(request: NextRequest, context: RouteContext) {
 
     // Tope del transporte (aunque no venga Content-Length), después el archivo real y su tipo (3.14).
     const contentType = request.headers.get('content-type') ?? 'application/json'
-    const read = await readBodyWithLimit(request, maxTransportBytes(EXPENSE_ATTACHMENT_RULES))
-    if (!read.ok) return NextResponse.json({ error: tooBigMessage(EXPENSE_ATTACHMENT_RULES) }, { status: 413 })
-    const check = await checkAttachmentUpload(contentType, read.bytes, EXPENSE_ATTACHMENT_RULES)
+    const read = await readBodyWithLimit(request)
+    if (!read.ok) return NextResponse.json({ error: ATTACHMENT_TOO_BIG_MESSAGE }, { status: 413 })
+    const check = await checkAttachmentUpload(contentType, read.bytes)
     if (!check.ok) return NextResponse.json({ error: check.error }, { status: check.status })
     const body = read.bytes
     upstream = await fetchNodeTickets(nodeTicketsUrl(auth.idDealer, auth.idExpense), {

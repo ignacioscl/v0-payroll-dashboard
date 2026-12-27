@@ -28,7 +28,6 @@ export function FilterPanel({
   open: openProp,
   onOpenChange,
   onClearAll,
-  dense = false,
 }: {
   storageKey: string
   chips: FilterPanelChip[]
@@ -41,8 +40,6 @@ export function FilterPanel({
    * esto, llama a cada `onRemove` (sirve con un `setState` por filtro, como Expenses).
    */
   onClearAll?: () => void
-  /** Más bajo, para una pantalla donde la tabla necesita el alto (Work Orders). */
-  dense?: boolean
 }) {
   const { t } = useTranslation()
   const [openState, setOpenState] = React.useState(false)
@@ -91,10 +88,7 @@ export function FilterPanel({
       <CollapsibleTrigger asChild>
         <button
           type="button"
-          className={cn(
-            'flex w-full cursor-pointer items-center gap-2.5 px-4 text-left transition-colors hover:bg-muted/30 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/30',
-            dense ? 'py-1' : 'py-3',
-          )}
+          className="flex w-full cursor-pointer items-center gap-2.5 px-4 py-3 text-left transition-colors hover:bg-muted/30 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
         >
           <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-primary/8 text-primary">
             <Filter className="h-3.5 w-3.5" />

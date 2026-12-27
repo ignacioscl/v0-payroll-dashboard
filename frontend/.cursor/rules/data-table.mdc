@@ -576,7 +576,7 @@ sin DB. Borrar cuando ya no se necesite.
 - **Una lista nueva se arma como Invoices / Expenses, pieza por pieza** (24/11/2026: WO to be Billed
   salió con los títulos en otra letra, el total metido en el contador, las acciones como íconos
   sueltos y sin «Rows» ni «Columns», y cada pantalla pasaba sus pruebas por separado):
-  - totales en las tarjetas `StatCell` (`components/shared/stat-cell.tsx`) arriba de la
+  - totales en las tarjetas `StatCell` (`components/billing/invoice-summary-strip.tsx`) arriba de la
     tabla, no en el texto del contador; el contador dice solo «N <cosas>»;
   - el rango de la barra debajo del título (`PageHeading` `subtitle`), como Invoices;
   - las acciones de la fila en el menú «⋯» (`aria-label` «Actions»), la que borra al final, separada y

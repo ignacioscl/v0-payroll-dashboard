@@ -39,12 +39,6 @@ describe('next.config: encabezados de seguridad', () => {
     expect(csp).not.toContain("'unsafe-eval'")
     expect(csp).not.toMatch(/\*/)
   })
-
-  it('en un marco solo entra el mapa de Google', async () => {
-    const rules = await nextConfig.headers!()
-    const csp = rules[0].headers.find((h) => h.key === 'Content-Security-Policy')!.value
-    expect(csp.split('; ')).toContain('frame-src https://www.google.com')
-  })
 })
 
 describe('form-action con los orígenes del legacy (3.12)', () => {

@@ -15,8 +15,14 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { invalidateExpenses } from '@/hooks/use-expenses-list'
-import { acceptOf, attachmentProblem, withUploadedFile } from '@/lib/attachments/attachments'
-import { attachmentFileUrl, EXPENSE_ATTACHMENT_RULES, listAttachments, uploadAttachment } from '@/lib/expense-attachments'
+import {
+  ATTACHMENT_MAX_BYTES,
+  attachmentFileUrl,
+  attachmentKind,
+  listAttachments,
+  uploadAttachment,
+  withUploadedFile,
+} from '@/lib/expense-attachments'
 import { useTranslation } from '@/lib/i18n/locale-context'
 
 export const attachmentsQueryKey = (idDealer: number, idExpense: number) =>
@@ -67,11 +73,12 @@ export function ExpenseAttachmentDialog({
     const file = e.target.files?.[0]
     e.target.value = ''
     if (!file || !location) return
-    const problem = attachmentProblem(file, EXPENSE_ATTACHMENT_RULES)
-    if (problem) {
-      toast.error(
-        problem === 'type' ? t('attachments.fileType') : t('attachments.fileTooBig', { max: EXPENSE_ATTACHMENT_RULES.maxMb }),
-      )
+    if (!attachmentKind(file)) {
+      toast.error(t('expenses.fileType'))
+      return
+    }
+    if (file.size > ATTACHMENT_MAX_BYTES) {
+      toast.error(t('expenses.fileTooBig'))
       return
     }
     setUploading(true)
@@ -164,7 +171,7 @@ export function ExpenseAttachmentDialog({
               <input
                 ref={inputRef}
                 type="file"
-                accept={acceptOf(EXPENSE_ATTACHMENT_RULES)}
+                accept="image/*,application/pdf"
                 className="hidden"
                 onChange={(e) => void onPick(e)}
               />
@@ -178,7 +185,7 @@ export function ExpenseAttachmentDialog({
                 {uploading ? <Loader2 className="size-4 animate-spin" /> : <Upload className="size-4" />}
                 {uploading ? t('expenses.uploading') : t('expenses.upload')}
               </Button>
-              <span className="text-xs text-muted-foreground">{t('attachments.hint', { max: EXPENSE_ATTACHMENT_RULES.maxMb })}</span>
+              <span className="text-xs text-muted-foreground">{t('expenses.attachmentHint')}</span>
             </div>
           ) : null}
         </div>

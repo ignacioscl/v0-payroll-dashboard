@@ -28,8 +28,6 @@ const ITEM_COUNT: Record<ReportRulesScreen, number> = {
   openInvoicesCompare: 4,
   // WO to be Billed (plans/plan-wo-to-be-billed-v0, T9): qué WO entran, Price, Include Zero Value y Completed.
   woToBeBilled: 4,
-  // Work Orders (plans/plan-wo-v0-e0-preparacion): qué WO entran, con qué fecha y el Total. Textos a aprobar con la maqueta.
-  workOrders: 4,
   // Reconciliations (plans/plan-reconciliations-v0, §6): qué cuenta como pagado, el Total, borrados y parciales;
   // item5 = «Hide $0 invoices» de Open invoices (D4 de plans/plan-reconciliations-ocultar-invoices-en-cero).
   reconciliations: 5,

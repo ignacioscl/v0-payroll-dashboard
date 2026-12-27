@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { servedAttachmentHeaders } from '@/lib/expense-attachments-validate'
 
 const authorize = vi.fn()
 const deny = vi.fn()
@@ -118,5 +119,22 @@ describe('POST adjunto', () => {
       expect(res.status).toBe(200)
       expect(nodeFetch).toHaveBeenCalledTimes(1)
     })
+  })
+})
+
+describe('servir un adjunto (3.14)', () => {
+  it('el Node responde text/html → se descarga como octet-stream, con sandbox', () => {
+    const h = servedAttachmentHeaders('text/html', 'x.html')
+    expect(h['Content-Type']).toBe('application/octet-stream')
+    expect(h['Content-Disposition']).toMatch(/^attachment;/)
+    expect(h['Content-Security-Policy']).toBe('sandbox')
+    expect(h['X-Content-Type-Options']).toBe('nosniff')
+  })
+
+  it('un PDF sale inline con nosniff y sin sandbox', () => {
+    const h = servedAttachmentHeaders('application/pdf', 'a.pdf')
+    expect(h['Content-Disposition']).toMatch(/^inline;/)
+    expect(h['X-Content-Type-Options']).toBe('nosniff')
+    expect(h['Content-Security-Policy']).toBeUndefined()
   })
 })

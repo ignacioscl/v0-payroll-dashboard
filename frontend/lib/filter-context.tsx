@@ -26,8 +26,6 @@ import {
   writeWoHeaderMemory,
   type SingleDealerScreen,
 } from '@/lib/filters/wo-header-memory'
-import { readWorkOrdersRange, writeWorkOrdersRange } from '@/lib/filters/work-orders-header-memory'
-import type { DealerOption } from '@/components/filters/types'
 
 /**
  * Aviso de un solo uso para WO to be Billed: el pase desde la tarjeta o el modal «WO Not Invoiced» de Business KPIs
@@ -35,13 +33,6 @@ import type { DealerOption } from '@/components/filters/types'
  * de la pantalla, que es número (review 1 de GPT, G4).
  */
 export type WoFiltersOnce = { dealer: number; status: number[]; includeZero: boolean }
-
-/** Los datos fijos de la barra en la maqueta de Work Orders (`HeaderFilters.sample`, solo en desarrollo). */
-export type HeaderSample = {
-  dealers: DealerOption[]
-  districts: { id: number; label: string; dealerIds: number[] }[]
-}
-
 import {
   TODAY_LIVE_STATUS_ALL,
   type TodayLiveStatusFilter,
@@ -62,12 +53,12 @@ interface FilterContextType {
   selectedDealers: string[]
   setSelectedDealers: (value: string[] | ((prev: string[]) => string[])) => void
   /**
-   * When set (district filter), header DealerMultiSelect only shows these ids.
+   * When set (invoices district filter), header DealerMultiSelect only shows these ids.
    * `null` = no restriction.
    */
   dealerIdAllowList: string[] | null
   setDealerIdAllowList: (value: string[] | null) => void
-  /** Header district filter (narrows the dealer combo; not a query param). The header clears it when leaving the screen. */
+  /** Invoices header district filter (narrows the dealer combo; not a query param). */
   selectedDistricts: number[]
   setSelectedDistricts: (value: number[]) => void
   selectedType: string
@@ -168,20 +159,6 @@ interface FilterContextType {
    */
   woDateRequest: number
   requestWoDate: () => void
-  /**
-   * Work Orders: su propio rango, que puede quedar vacío («lo abierto y lo de hoy»), con su memoria de 30 minutos
-   * (`lib/filters/work-orders-header-memory.ts`). Los dealers son `selectedDealers`, como en el resto de las pantallas
-   * (plans/plan-wo-v0-e0-preparacion, D2). La pantalla llama a `enterWorkOrders` al abrir y espera `workOrdersReady`: así
-   * no sale un pedido antes de restaurar el rango.
-   */
-  workOrdersDateRange: DateRange | undefined
-  setWorkOrdersDateRange: (value: DateRange | undefined) => void
-  workOrdersReady: boolean
-  enterWorkOrders: () => void
-  leaveWorkOrders: () => void
-  /** Los dealers y distritos fijos de la maqueta; `null` fuera de ella. */
-  headerSample: HeaderSample | null
-  setHeaderSample: (value: HeaderSample | null) => void
   /** La pantalla lo publica cuando la búsqueda lo fuerza (invoice # o empleado). */
   invoiceIgnorePeriodLocked: boolean
   setInvoiceIgnorePeriodLocked: (value: boolean) => void
@@ -336,41 +313,6 @@ export function FilterProvider({ children }: { children: ReactNode }) {
     saveWoHeader(woHeaderRef.current)
     setWoHeaderScreen(null)
   }, [saveWoHeader])
-  const [workOrdersDateRange, setWorkOrdersDateRangeState] = useState<DateRange | undefined>(undefined)
-  const [workOrdersReady, setWorkOrdersReady] = useState(false)
-  const [headerSample, setHeaderSampleState] = useState<HeaderSample | null>(null)
-  // Con los datos de ejemplo de la maqueta, los dealers elegidos no se guardan: al recargar siguen los reales.
-  const samplingRef = useRef(false)
-  const setHeaderSample = useCallback((value: HeaderSample | null) => {
-    samplingRef.current = value != null
-    setHeaderSampleState(value)
-  }, [])
-  const workOrdersRangeRef = useRef<{ from: string | null; to: string | null }>({ from: null, to: null })
-  const saveWorkOrdersRange = useCallback((next: { from: string | null; to: string | null }) => {
-    workOrdersRangeRef.current = next
-    writeWorkOrdersRange(typeof window !== 'undefined' ? window.localStorage : undefined, next, Date.now())
-  }, [])
-  const setWorkOrdersDateRange = useCallback(
-    (value: DateRange | undefined) => {
-      // Un solo día elegido = desde y hasta ese día.
-      const range = value?.from ? { from: value.from, to: value.to ?? value.from } : undefined
-      setWorkOrdersDateRangeState(range)
-      saveWorkOrdersRange({ from: toYmd(range?.from), to: toYmd(range?.to) })
-    },
-    [saveWorkOrdersRange],
-  )
-  const enterWorkOrders = useCallback(() => {
-    const next = readWorkOrdersRange(typeof window !== 'undefined' ? window.localStorage : undefined, Date.now())
-    const from = fromYmd(next.from)
-    setWorkOrdersDateRangeState(from ? { from, to: fromYmd(next.to) } : undefined)
-    saveWorkOrdersRange(next)
-    setWorkOrdersReady(true)
-  }, [saveWorkOrdersRange])
-  const leaveWorkOrders = useCallback(() => {
-    // Los 30 minutos corren desde que se deja la pantalla.
-    saveWorkOrdersRange(workOrdersRangeRef.current)
-    setWorkOrdersReady(false)
-  }, [saveWorkOrdersRange])
   const [invoiceIgnorePeriod, setInvoiceIgnorePeriod] = useState(false)
   const [invoiceIgnorePeriodLocked, setInvoiceIgnorePeriodLocked] = useState(false)
   const [incomeYearMode, setIncomeYearMode] = useState(false)
@@ -403,7 +345,7 @@ export function FilterProvider({ children }: { children: ReactNode }) {
   const setSelectedDealers = useCallback((value: string[] | ((prev: string[]) => string[])) => {
     setSelectedDealersState((prev) => {
       const next = typeof value === 'function' ? value(prev) : value
-      if (!samplingRef.current) writeSelectedDealersCookie(next)
+      writeSelectedDealersCookie(next)
       return next
     })
   }, [])
@@ -548,13 +490,6 @@ export function FilterProvider({ children }: { children: ReactNode }) {
       leaveWoToBeBilled,
       woDateRequest,
       requestWoDate,
-      workOrdersDateRange,
-      setWorkOrdersDateRange,
-      workOrdersReady,
-      enterWorkOrders,
-      leaveWorkOrders,
-      headerSample,
-      setHeaderSample,
       invoiceIgnorePeriodLocked,
       setInvoiceIgnorePeriodLocked,
       incomeYearMode,

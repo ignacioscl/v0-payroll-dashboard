@@ -34,6 +34,24 @@ function invalidateWoLists(queryClient: QueryClient) {
   void queryClient.invalidateQueries({ queryKey: ['srs-kpi'] })
 }
 
+/**
+ * Un solo pedido por clic: una guarda sincrónica, además del botón deshabilitado (que llega un render tarde). Sin
+ * ella, el segundo pedido espera el candado del servidor y vuelve con «There is nothing to invoice» después del éxito
+ * del primero. `run` devuelve `undefined` si ya había uno en curso.
+ */
+export function useSingleFlight() {
+  const busy = React.useRef(false)
+  return React.useCallback(async <T,>(fn: () => Promise<T>): Promise<T | undefined> => {
+    if (busy.current) return undefined
+    busy.current = true
+    try {
+      return await fn()
+    } finally {
+      busy.current = false
+    }
+  }, [])
+}
+
 export function useGenerateWoInvoices() {
   const queryClient = useQueryClient()
   return useMutation({
