@@ -60,3 +60,13 @@ export function ids(values: number[]): string {
   if (!values.every((v) => Number.isInteger(v))) throw new Error('ids must be integers')
   return values.join(',')
 }
+
+/**
+ * Borra las fotos que guarda «Delete invoice» (`INVOICE_STATEMENT_DELETED`, migration 053): apuntan a la invoice y a su Log con
+ * ON DELETE RESTRICT, así que van antes que ellos. Para la limpieza de los e2e que eliminan invoices.
+ */
+export function deletedSnapshotsSql(statements: number[]): string {
+  const list = ids(statements)
+  return `DELETE l FROM INVOICE_STATEMENT_DELETED_LINE l JOIN INVOICE_STATEMENT_DELETED d ON d.id = l.id_statement_deleted WHERE d.id_statement IN (${list});
+     DELETE FROM INVOICE_STATEMENT_DELETED WHERE id_statement IN (${list});`
+}

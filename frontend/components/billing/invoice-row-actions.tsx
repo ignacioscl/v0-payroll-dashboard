@@ -7,12 +7,14 @@ import {
   Mail,
   MoreHorizontal,
   Printer,
+  RotateCcw,
   StickyNote,
   Trash2,
 } from 'lucide-react'
 
 import { InvoiceDiscountDialog } from '@/components/billing/invoice-discount-dialog'
 import { InvoicePrintDialog } from '@/components/billing/invoice-print-dialog'
+import { InvoiceReactivateDialog } from '@/components/billing/invoice-reactivate-dialog'
 import { InvoiceSendEmailDialog } from '@/components/billing/invoice-send-email-dialog'
 import { InvoiceStatementLogDialog } from '@/components/billing/invoice-statement-log-dialog'
 import { InvoiceStatementNotesDialog } from '@/components/billing/invoice-statement-notes-dialog'
@@ -34,8 +36,10 @@ import { useDeleteInvoiceStatements } from '@/hooks/use-invoice-statement-mutati
 import {
   canDeleteInvoice,
   canPrintInvoice,
+  canReactivateInvoice,
   canSendInvoiceEmail,
 } from '@/lib/auth/billing-permissions'
+import { isExternalUser } from '@/lib/auth/payroll-access'
 import { useSrsMe } from '@/lib/auth/use-srs-me'
 import { getSrsErrorMessage } from '@/lib/srs/parse-srs-response'
 import { isInvoiceRemainder } from '@/lib/billing/invoice-nro-billed'
@@ -112,6 +116,7 @@ export function InvoiceRowActions({
   const [discountOpen, setDiscountOpen] = React.useState(false)
   const [printOpen, setPrintOpen] = React.useState(false)
   const [deleteOpen, setDeleteOpen] = React.useState(false)
+  const [reactivateOpen, setReactivateOpen] = React.useState(false)
 
   const isDeleted = row.estado === 0
   const isExternal = Boolean(user?.isCompanyTypeCompany)
@@ -131,8 +136,10 @@ export function InvoiceRowActions({
     !isExternal &&
     row.isPartialBilled === 0 &&
     canDeleteInvoice(hasPermission, user?.isSystemAdmin)
+  // A la vista de todo usuario interno: sin el permiso, el cuadro dice cuál hace falta (Ignacio, 26/12/2026).
+  const showReactivate = isDeleted && !isExternalUser(user)
 
-  if (!showLog && !showPrint && !showEmail && !showNotes && !showDiscount && !showDelete) {
+  if (!showLog && !showPrint && !showEmail && !showNotes && !showDiscount && !showDelete && !showReactivate) {
     return <span className="text-muted-foreground">—</span>
   }
 
@@ -297,6 +304,16 @@ export function InvoiceRowActions({
                   </DropdownMenuItem>
                 </>
               ) : null}
+
+              {showReactivate ? (
+                <>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem onClick={() => setReactivateOpen(true)}>
+                    <RotateCcw className="size-4" />
+                    {t('invoices.actionReactivateTitle')}
+                  </DropdownMenuItem>
+                </>
+              ) : null}
             </DropdownMenuContent>
           </DropdownMenu>
         </div>
@@ -338,6 +355,16 @@ export function InvoiceRowActions({
       />
 
       <InvoiceDiscountDialog open={discountOpen} onOpenChange={setDiscountOpen} row={row} />
+
+      {showReactivate ? (
+        <InvoiceReactivateDialog
+          open={reactivateOpen}
+          onOpenChange={setReactivateOpen}
+          statementId={row.id}
+          invoiceLabel={label}
+          allowed={canReactivateInvoice(hasPermission, user?.isSystemAdmin)}
+        />
+      ) : null}
 
       <ConfirmActionDialog
         open={deleteOpen}

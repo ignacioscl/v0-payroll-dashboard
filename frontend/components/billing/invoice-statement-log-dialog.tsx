@@ -1,5 +1,6 @@
 'use client'
 
+import * as React from 'react'
 import { Loader2 } from 'lucide-react'
 
 import {
@@ -9,12 +10,15 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import { InvoiceDifferencesTable } from '@/components/billing/invoice-differences-table'
 import { useInvoiceStatementLog } from '@/hooks/use-invoice-statement-log'
 import type {
   InvoiceStatementLogAge,
   InvoiceStatementLogEntry,
 } from '@/hooks/use-invoice-statement-log'
+import { parseReactivatedLog } from '@/lib/billing/invoice-reactivation-view'
 import { InvoiceStatementLogSnapshotView } from '@/lib/billing/invoice-statement-log-snapshot'
+import { invoiceNumberText } from '@/lib/billing/invoice-number-text'
 import { useTranslation } from '@/lib/i18n/locale-context'
 import { cn } from '@/lib/utils'
 
@@ -53,6 +57,8 @@ function formatLogAge(age?: InvoiceStatementLogAge | string | null): string {
 function LogCard({ entry }: { entry: InvoiceStatementLogEntry }) {
   const author = entry.autor?.nombre?.trim()
   const ageLabel = formatLogAge(entry.age)
+  const { t } = useTranslation()
+  const reactivated = React.useMemo(() => parseReactivatedLog(entry.descJson), [entry.descJson])
   return (
     <div className="rounded-lg border border-border/70 bg-card px-3 py-2.5 shadow-sm">
       <div className="flex flex-wrap items-start justify-between gap-2">
@@ -72,7 +78,19 @@ function LogCard({ entry }: { entry: InvoiceStatementLogEntry }) {
           {ageLabel ? <div className="mt-1 text-[10px]">{ageLabel}</div> : null}
         </div>
       </div>
-      <InvoiceStatementLogSnapshotView descJson={entry.descJson} descCambio={entry.descCambio} />
+      {reactivated ? (
+        <div className="mt-2.5 space-y-2">
+          <p className="text-xs font-medium text-foreground">{t('invoices.reactivateChanges')}</p>
+          <div className="-mx-3 sm:mx-0">
+            <InvoiceDifferencesTable differences={reactivated.differences} />
+          </div>
+          {reactivated.more ? (
+            <p className="text-xs text-muted-foreground">{t('invoices.reactivateMoreChanges', { n: reactivated.more })}</p>
+          ) : null}
+        </div>
+      ) : (
+        <InvoiceStatementLogSnapshotView descJson={entry.descJson} descCambio={entry.descCambio} />
+      )}
     </div>
   )
 }
@@ -97,10 +115,11 @@ export function InvoiceStatementLogDialog({
       <DialogContent className="flex max-h-[85vh] flex-col gap-0 overflow-hidden sm:max-w-2xl">
         <DialogHeader className="border-b border-border pb-3">
           <DialogTitle className="text-base">{t('invoices.actionLogTitle')}</DialogTitle>
-          <DialogDescription className="text-xs tabular-nums">{invoiceLabel}</DialogDescription>
+          <DialogDescription className="text-xs tabular-nums">{invoiceNumberText(invoiceLabel, t)}</DialogDescription>
         </DialogHeader>
 
-        <div className={cn('min-h-0 flex-1 overflow-y-auto py-3')}>
+        {/* En celular usa casi todo el ancho: la tabla de cambios no entra si no. */}
+        <div className={cn('-mx-5 min-h-0 flex-1 overflow-y-auto py-3 sm:mx-0')}>
           {isLoading ? (
             <div className="flex h-28 items-center justify-center">
               <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />

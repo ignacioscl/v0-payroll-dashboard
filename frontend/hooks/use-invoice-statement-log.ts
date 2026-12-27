@@ -2,6 +2,7 @@
 
 import { useQuery } from '@tanstack/react-query'
 
+import { newestLogFirst } from '@/lib/billing/invoice-statement-log-order'
 import { useSrsApiRequest } from '@/lib/hooks/use-srs-api-request'
 import { assertSrsSuccess } from '@/lib/srs/parse-srs-response'
 import { SrsPhpPath } from '@/types/enum-url'
@@ -43,9 +44,8 @@ export function useInvoiceStatementLog(id: number | null, enabled: boolean) {
       const raw = await apiRequest.getCustom('', undefined, {
         id_invoice_statement: id!,
       })
-      return assertSrsSuccess<InvoiceStatementLogEntry[]>(
-        raw,
-        'Failed to load invoice log',
+      return newestLogFirst(
+        assertSrsSuccess<InvoiceStatementLogEntry[]>(raw, 'Failed to load invoice log') ?? [],
       )
     },
   })

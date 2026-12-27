@@ -12,6 +12,12 @@ export const ROL_ACCION_INVOICES_MODULE_ACCESS = 15
 /** Legacy ROL_ACCION: Invoices > Create Invoice (`show-rol-action-16`). */
 export const ROL_ACCION_INVOICE_CREATE = 16
 
+/**
+ * Invoices > Reactivate Invoice (migration 053, plans/plan-reactivar-invoice): volver a activar una invoice eliminada. Interno;
+ * sin roles asignados al salir; los admins pasan siempre. Mismo número en F/lib/auth/billing-permissions.ts.
+ */
+export const ROL_ACCION_INVOICE_REACTIVATE = 157
+
 /** Legacy ROL_ACCION: Work Orders > Delete WO (`api.invoice.php:880-905`; WO to be Billed, T5). */
 export const ROL_ACCION_WO_DELETE = 14
 

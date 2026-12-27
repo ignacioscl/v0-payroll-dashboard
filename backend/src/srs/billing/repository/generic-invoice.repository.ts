@@ -19,6 +19,8 @@ import {
 } from '../generic-invoice-money'
 import { assertRelWriteAffected } from '../generic-invoice-write-errors'
 import { nextInvoiceNumber } from '../invoice-number'
+import { punchOnActiveInvoiceSql } from '../active-invoice-lines-sql'
+import { TTK_PUNCH_AMOUNT_SQL, TTK_PUNCH_HOURS_SQL } from '../ttk-punch-amount-sql'
 import {
   checkDateFreezeSql,
   dealerRelExistsSql,
@@ -32,8 +34,6 @@ const STATEMENT_TYPE_GENERIC = 6
 const GENERIC_NAME_MAX = 128
 const PAY_SALARY = 3
 const PAY_COMMISSION = 15003
-const HOURS_SQL =
-  'TTK_CALCULATE_TIME_DAY(1, tew.punch_out, tew.punch_in, tew.break_end, tew.break_start, 1)'
 
 export type CompanyGatesRow = {
   hasGenericInvoice: boolean
@@ -467,7 +467,7 @@ export class GenericInvoiceRepository {
       `SELECT isir.id, isir.amount, isir.only_timecard,
               IS_INVOICE_TTK_GENERIC_BILLED(isir.id_statement, isir.id) AS is_paid,
               tew.id_author, tew.id_dealer,
-              ${HOURS_SQL} AS hours,
+              ${TTK_PUNCH_HOURS_SQL} AS hours,
               u.nombre AS employee_name,
               (SELECT MAX(r.nombre) FROM USUARIO_ROL_REL urr
                 INNER JOIN ROL r ON r.id_rol = urr.id_rol
@@ -628,11 +628,9 @@ export class GenericInvoiceRepository {
     includeStatementId?: number
     idEmployees?: number[]
   }): Promise<TtkPunchRow[]> {
-    const amountSql = `ROUND(${HOURS_SQL} * TTK_GET_DEALER_PAYROLL(tew.id_author, tew.id_dealer), 2)`
     const notInvoicedAnywhere = `NOT EXISTS (
       SELECT lisir.id FROM INVOICE_STATEMENT_INV_REL lisir
-      INNER JOIN INVOICE_STATEMENT _is ON _is.id = lisir.id_statement AND _is.estado = 1
-      WHERE lisir.id_employee_work = tew.id
+      WHERE ${punchOnActiveInvoiceSql('lisir', 'tew.id')}
     )`
     const params: unknown[] = []
     let onThisSql = '0'
@@ -667,8 +665,8 @@ export class GenericInvoiceRepository {
     const rows = await this.srs.query(
       `SELECT tew.id AS id_employee_work,
               tew.id_author AS id_employee,
-              ${HOURS_SQL} AS hours,
-              ${amountSql} AS amount,
+              ${TTK_PUNCH_HOURS_SQL} AS hours,
+              ${TTK_PUNCH_AMOUNT_SQL} AS amount,
               ${onThisSql} AS on_this
        FROM TTK_EMPLOYEE_WORK tew
        WHERE tew.estado = 1
@@ -1122,7 +1120,7 @@ export class GenericInvoiceRepository {
       `SELECT isir.amount, isir.description, isir.generic_qty, isir.only_timecard,
               isir.id_employee_work, tew.estado AS tew_estado, tew.id_author, tew.id_dealer,
               u.nombre AS employee_name,
-              ${HOURS_SQL} AS hours_i,
+              ${TTK_PUNCH_HOURS_SQL} AS hours_i,
               (SELECT MAX(r.nombre) FROM USUARIO_ROL_REL urr
                 INNER JOIN ROL r ON r.id_rol = urr.id_rol
                 WHERE urr.id_dealer_asigned = tew.id_dealer AND urr.id_usuario = tew.id_author) AS rol_name,

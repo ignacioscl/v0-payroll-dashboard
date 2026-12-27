@@ -579,6 +579,76 @@ export interface Messages {
     actionDeleteBulk: string
     actionDeleteBulkTitle: string
     actionDeleteBulkConfirm: string
+    actionReactivateTitle: string
+    invoiceNumber: string
+    reactivateTitle: string
+    reactivateBody: string
+    reactivateNeedsPermission: string
+    reactivateChanges: string
+    reactivateNoSnapshot: string
+    reactivateEditedSince: string
+    reactivateDateUnknown: string
+    reactivateOldTotal: string
+    reactivateChangedPunches: string
+    reactivateChangedPunchesOne: string
+    reactivateNewTotal: string
+    reactivateNewTotalUnknown: string
+    reactivateSameGeneric: string
+    reactivateReviewChanged: string
+    reactivatePaid: string
+    reactivateConfirm: string
+    reactivatePending: string
+    reactivateSuccess: string
+    reactivateError: string
+    reactivateBlockedTitle: string
+    reactivateBlockedWos: string
+    reactivateBlockedWosOne: string
+    reactivateBlockedPunches: string
+    reactivateBlockedPunchesOne: string
+    reactivateNothingLeft: string
+    reactivateWoChanged: string
+    reactivatePunchesCorrected: string
+    reactivatePunchesNewTotal: string
+    reactivatePunchesUnknown: string
+    reactivateLocked: string
+    reactivateAlreadyActive: string
+    reactivateLastEdited: string
+    reactivateMoreChanges: string
+    reactivateColItem: string
+    reactivateColChange: string
+    reactivateColBefore: string
+    reactivateColNow: string
+    reactivateColWo: string
+    reactivateColService: string
+    reactivateColInvoice: string
+    reactivateColEmployee: string
+    reactivateColDate: string
+    reactivateChange: {
+      price: string
+      qty: string
+      serviceAdded: string
+      serviceRemoved: string
+      woDeleted: string
+      ro: string
+      po: string
+      stock: string
+      vin: string
+      department: string
+      punchIn: string
+      punchOut: string
+      break: string
+      punchDeleted: string
+      lineAdded: string
+      lineRemoved: string
+      dates: string
+      note: string
+      header: string
+      tax: string
+      discount: string
+      amount: string
+      notOnInvoice: string
+      total: string
+    }
     actionDiscountTitle: string
     actionDiscountAmount: string
     actionDiscountPercent: string

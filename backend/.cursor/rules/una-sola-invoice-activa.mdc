@@ -1,0 +1,42 @@
+---
+description: Un servicio de una WO o una ponchada está en una sola invoice activa — la condición común, y qué controla cada camino que genera, edita, elimina o reactiva una invoice
+globs: v0-payroll-dashboard/backend/src/srs/billing/**/*.ts,v0-payroll-dashboard/backend/src/features/srs-invoice-statement/**/*.ts
+alwaysApply: false
+---
+
+# Una sola invoice activa
+
+Un servicio de una WO, o una ponchada, está en **una sola invoice activa** de la empresa. Si está en dos, se cobra dos veces y los
+KPIs lo suman dos veces.
+
+- **La condición es una sola:** `src/srs/billing/active-invoice-lines-sql.ts` (`woServiceOnActiveInvoiceSql` y
+  `punchOnActiveInvoiceSql`). La usan WO to be Billed, «Add TTK» y Reactivate. No se copia en otra query.
+- **El candado es el del dealer:** `lockDealerForBilling`, primera sentencia de la transacción; las lecturas del control van
+  después, por la misma conexión. Si además se toma la invoice, va segunda.
+
+## Qué hace hoy cada camino
+
+| Camino | Control |
+|---|---|
+| WO to be Billed: por tanda, individual y Schedule Billing | Dentro de la transacción, con el candado del dealer |
+| Reactivate invoice (`InvoiceReactivationFacadeService`) | Igual. Mira también las líneas de la foto: una que legacy sacó de la eliminada frena si está en otra activa. Una invoice individual frena por la WO entera |
+| Crear o editar una Generic (`generic-invoice.service.ts`, `resolveTtkPunches`) | **Antes** de la transacción, sin candado |
+| Legacy y la invoice automática al guardar una WO | Sin candado del dealer |
+
+## Al tocar `INVOICE_STATEMENT.estado`
+
+- **Volver a activar** una invoice es solo `InvoiceReactivationFacadeService.reactivateTx`. Un `UPDATE … SET estado = 1` suelto se saltea
+  el control.
+- **Eliminar** es solo `InvoiceStatementDeleteService` (PHP), que guarda cómo estaba en `INVOICE_STATEMENT_DELETED` y
+  `INVOICE_STATEMENT_DELETED_LINE` en la misma transacción. Un camino nuevo que elimine tiene que llamarlo: sin la foto, el cuadro de
+  Reactivate no puede mostrar qué cambió.
+- El importe de una ponchada tiene dos copias que cambian juntas: `ttk-punch-amount-sql.ts` y
+  `InvoiceStatementDeletedDao::$PUNCH_AMOUNT_SQL`.
+
+## Cómo verificar
+
+- `npx jest invoice-reactivation` (unitarias y la integración contra la copia local) y `wo-to-be-billed-sql.spec.ts`.
+- En una base, `plans/plan-reactivar-invoice/consultas/control-una-sola-activa.sql`: solo lectura.
+
+*(26/12/2026, plans/plan-reactivar-invoice: Auto Wax eliminó una invoice por error y no había forma de volver atrás. Reactivarla sin este
+control podía cobrar dos veces lo que ya se había facturado de nuevo.)*

@@ -36,6 +36,14 @@ const base: WoToBeBilledFilter = {
 const where = (patch: Partial<WoToBeBilledFilter>) => buildWoToBeBilledWhere({ ...base, ...patch })
 const marks = (sql: string) => (sql.match(/\?/g) ?? []).length
 
+// La condición vive en `active-invoice-lines-sql.ts` y la comparten «Add TTK» y Reactivate invoice (plans/plan-reactivar-invoice).
+it('WO_PENDING_LINE_JOIN: el mismo servicio de la misma WO en una invoice activa', () => {
+  expect(WO_PENDING_LINE_JOIN).toBe(
+    ' LEFT JOIN INVOICE_STATEMENT_INV_REL isir ON isir.id_invoice = isr.id_invoice' +
+      ' AND isir.id_invoice_service = isr.id_service_invoice AND IS_INVOICE_ACTIVE(isir.id_statement) = 1',
+  )
+})
+
 describe('buildWoToBeBilledWhere', () => {
   it('fijos: empresa, dealer, activas, no importadas, rango sobre la fecha de alta', () => {
     const w = where({})

@@ -1201,6 +1201,8 @@ export function DataTable<TData, TValue = unknown>({
         aria-hidden="true"
         className={cn(
           'sticky top-16 z-(--z-sticky) w-full overflow-x-auto overflow-y-hidden border-b border-border bg-card',
+          // En un cuadro no hay barra de página arriba: con `top-16` tapaba los títulos de las columnas.
+          'in-data-[slot=dialog-content]:top-0 in-data-[slot=sheet-content]:top-0',
           // Reserve enough vertical space for any browser's horizontal
           // scrollbar; on macOS the bar is overlay/auto-hiding, so the strip
           // looks empty most of the time which is fine.

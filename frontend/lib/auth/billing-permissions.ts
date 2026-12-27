@@ -2,6 +2,8 @@
 export const ROL_ACCION_INVOICE_REMOVE_WO = 17
 export const ROL_ACCION_INVOICE_DELETE = 18
 export const ROL_ACCION_INVOICE_PRINT = 19
+/** Invoices > Reactivate Invoice (migration 053). Mismo número en `backend/src/srs/auth/srs-permission.repository.ts`. */
+export const ROL_ACCION_INVOICE_REACTIVATE = 157
 export const ROL_ACCION_INVOICE_SEND_EMAIL = 20
 export const ROL_ACCION_INVOICE_EDIT_PO_RO = 64
 /** District filter on invoice list (legacy districtManager). */
@@ -18,6 +20,14 @@ export function canDeleteInvoice(
   isSystemAdmin?: boolean,
 ): boolean {
   return Boolean(isSystemAdmin) || hasPermission(ROL_ACCION_INVOICE_DELETE)
+}
+
+/** Volver a activar una invoice eliminada. El Nest lo revisa en cada pedido. */
+export function canReactivateInvoice(
+  hasPermission: (id: number) => boolean,
+  isSystemAdmin?: boolean,
+): boolean {
+  return Boolean(isSystemAdmin) || hasPermission(ROL_ACCION_INVOICE_REACTIVATE)
 }
 
 export function canFilterInvoiceDistrict(

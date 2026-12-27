@@ -20,6 +20,7 @@ import {
   type InvoicePrintReportType,
 } from '@/hooks/use-print-invoice-statement-pdf'
 import { focusFirstFieldError } from '@/lib/forms/use-form-with-focus'
+import { invoiceNumberText } from '@/lib/billing/invoice-number-text'
 import { useTranslation } from '@/lib/i18n/locale-context'
 import { uniqueStatementIds } from '@/lib/billing/invoice-nro-billed'
 import { getSrsErrorMessage } from '@/lib/srs/parse-srs-response'
@@ -104,7 +105,7 @@ export function InvoicePrintDialog({
 
   const label =
     rows.length === 1
-      ? primary?.fullNro || `#${primary?.id}`
+      ? invoiceNumberText(primary?.fullNro || `#${primary?.id}`, t)
       : t('invoices.bulkPrintCount', { count: rows.length })
 
   const idsCsv = uniqueStatementIds(rows).join(',')

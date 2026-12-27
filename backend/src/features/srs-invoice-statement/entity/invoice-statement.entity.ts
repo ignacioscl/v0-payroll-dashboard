@@ -72,9 +72,9 @@ export class InvoiceStatement extends SrsEntityBase {
   fechaHasta!: string | null
 
   /**
-   * 1 activa, 0 eliminada. Solo lectura (plan-schedule-billing-v0, D5): el INSERT deja el DEFAULT 1 de la base, como
-   * el de legacy, y nada de Nest la cambia.
+   * 1 activa, 0 eliminada. El INSERT deja el DEFAULT 1 de la base, como el de legacy. Eliminar es del PHP
+   * (`InvoiceStatementDeleteService`); Nest solo la vuelve a activar (`InvoiceStatementService.reactivate`).
    */
-  @Column({ name: 'estado', type: 'tinyint', insert: false, update: false })
+  @Column({ name: 'estado', type: 'tinyint', insert: false })
   estado!: number
 }
