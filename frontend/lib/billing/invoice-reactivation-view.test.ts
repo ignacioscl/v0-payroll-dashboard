@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 
 import { describe, expect, it } from 'vitest'
@@ -135,12 +135,12 @@ describe('por qué no se puede', () => {
   })
 })
 
+// Dentro de la imagen de Docker del front no está el back: el control corre en el gate local (pnpm run gate).
+const DTO = fileURLToPath(new URL('../../../backend/src/features/srs-invoice-statement/dto/invoice-reactivation.dto.ts', import.meta.url))
+
 describe('textos y permiso', () => {
-  it('cada tipo de cambio tiene su rótulo en los dos idiomas', () => {
-    const dto = readFileSync(
-      fileURLToPath(new URL('../../../backend/src/features/srs-invoice-statement/dto/invoice-reactivation.dto.ts', import.meta.url)),
-      'utf8',
-    )
+  it.skipIf(!existsSync(DTO))('cada tipo de cambio tiene su rótulo en los dos idiomas', () => {
+    const dto = readFileSync(DTO, 'utf8')
     const kinds = [...dto.split('export type DifferenceKind =')[1].split('\n\n')[0].matchAll(/'([A-Z_]+)'/g)].map((m) => m[1])
     expect(kinds).toHaveLength(25)
     for (const kind of kinds) {

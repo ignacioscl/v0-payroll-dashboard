@@ -160,3 +160,23 @@ describe('combos de empleados y de dos opciones (Ignacio, 22/11)', () => {
     expect(twoOptions).toEqual(pending)
   })
 })
+
+describe('pruebas dentro de la imagen de Docker (Ignacio, 27/12/2026)', () => {
+  it('una prueba que lee el back se saltea si el back no está', () => {
+    // El build de PROD corre estas pruebas con solo frontend/ y shared/: leer ../backend sin `skipIf(!existsSync(…))` frena el deploy.
+    const readsBack = new RegExp(['\\.\\./', 'backend/'].join(''))
+    const walkTests = (dir: string): string[] =>
+      fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+        const full = path.join(dir, entry.name)
+        return entry.isDirectory() ? walkTests(full) : /\.test\.tsx?$/.test(entry.name) ? [full] : []
+      })
+    const unsafe = ['app', 'components', 'lib', 'hooks']
+      .flatMap((d) => walkTests(path.join(ROOT, d)))
+      .filter((f) => {
+        const src = fs.readFileSync(f, 'utf8')
+        return readsBack.test(src) && !(/skipIf\(/.test(src) && /existsSync\(/.test(src))
+      })
+      .map((f) => path.relative(ROOT, f))
+    expect(unsafe).toEqual([])
+  })
+})

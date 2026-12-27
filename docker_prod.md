@@ -85,6 +85,10 @@ FLUSH PRIVILEGES;
 
 ### 6. Rebuild y levantar
 
+**Antes de subir, armar la imagen en local** con el commit de `main` (`docker build` de `frontend/` y `backend/`, con el
+contexto `shared`). El build corre el lint y las pruebas con solo su carpeta y `shared/`: una prueba del front que lee
+`../backend` pasa en la Mac y frena la subida (pasó el 27/12/2026). Lo controla `lib/ui-guards.test.ts`.
+
 ```bash
 cd /home/srssui5/v0-payroll-dashboard
 DEPLOYMENT_ID=$(git rev-parse --short HEAD) docker compose up -d --build
