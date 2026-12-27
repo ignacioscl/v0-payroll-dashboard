@@ -1,4 +1,5 @@
 import { sqlMarks } from '../shared/mysql-result'
+import { woServiceOnActiveInvoiceSql } from './active-invoice-lines-sql'
 import {
   INVOICE_TYPE_BY_SERVICES,
   INVOICE_TYPE_SELECTED_SERVICES,
@@ -101,8 +102,8 @@ export function billableLineSql(f: WoToBeBilledFilter): SqlPart {
  * equivalentes (`IS_INVOICE_ACTIVE` = `estado = 1`); lo controla la integración de WO to be Billed contra el KPI, no el gate.
  */
 export const WO_PENDING_LINE_JOIN =
-  ' LEFT JOIN INVOICE_STATEMENT_INV_REL isir ON isir.id_invoice = isr.id_invoice' +
-  ' AND isir.id_invoice_service = isr.id_service_invoice AND IS_INVOICE_ACTIVE(isir.id_statement) = 1'
+  ' LEFT JOIN INVOICE_STATEMENT_INV_REL isir ON ' +
+  woServiceOnActiveInvoiceSql('isir', 'isr.id_invoice', 'isr.id_service_invoice')
 export const WO_PENDING_LINE_WHERE = 'isir.id IS NULL'
 
 /**

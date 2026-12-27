@@ -13,11 +13,11 @@ import {
 } from '@/components/ui/dialog'
 import { cn } from '@/lib/utils'
 
-export type BillingActionTone = 'sky' | 'emerald' | 'violet' | 'amber' | 'slate'
+export type BillingActionTone = 'sky' | 'emerald' | 'violet' | 'amber' | 'slate' | 'danger'
 
 const TONE: Record<
   BillingActionTone,
-  { wrap: string; icon: string }
+  { wrap: string; icon: string; title?: string }
 > = {
   sky: {
     wrap: 'bg-accent/12 ring-accent/20',
@@ -38,6 +38,12 @@ const TONE: Record<
   slate: {
     wrap: 'bg-muted ring-border/60',
     icon: 'text-foreground/70',
+  },
+  // Lo que no se puede hacer: el título también va en rojo.
+  danger: {
+    wrap: 'bg-destructive/12 ring-destructive/20',
+    icon: 'text-destructive',
+    title: 'text-destructive',
   },
 }
 
@@ -61,6 +67,7 @@ export function BillingActionDialog({
   onSecondary,
   secondaryDisabled = false,
   secondaryPending = false,
+  focusCancel = false,
   className,
 }: {
   open: boolean
@@ -71,9 +78,10 @@ export function BillingActionDialog({
   subtitle?: React.ReactNode
   children: React.ReactNode
   cancelLabel: string
-  confirmLabel: string
+  /** Sin `confirmLabel` u `onConfirm` no hay botón de confirmar: el cuadro solo informa. */
+  confirmLabel?: string
   confirmIcon?: LucideIcon
-  onConfirm: () => void | Promise<void>
+  onConfirm?: () => void | Promise<unknown>
   pending?: boolean
   pendingLabel?: string
   confirmDisabled?: boolean
@@ -82,8 +90,11 @@ export function BillingActionDialog({
   onSecondary?: () => void | Promise<void>
   secondaryDisabled?: boolean
   secondaryPending?: boolean
+  /** Abre con el foco en Cancel (o Close), no en el primer control del contenido (p. ej. el «Rows» de una tabla). */
+  focusCancel?: boolean
   className?: string
 }) {
+  const cancelRef = React.useRef<HTMLButtonElement>(null)
   const toneCfg = TONE[tone]
   const busy = pending || secondaryPending
   // Mientras procesa no se cierra (ni con Esc, ni con clic afuera, ni con la X): un corte a mitad de camino deja al
@@ -97,6 +108,11 @@ export function BillingActionDialog({
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent
         showCloseButton
+        onOpenAutoFocus={(e) => {
+          if (!focusCancel) return
+          e.preventDefault()
+          cancelRef.current?.focus()
+        }}
         onEscapeKeyDown={(e) => {
           if (busy) e.preventDefault()
         }}
@@ -119,7 +135,7 @@ export function BillingActionDialog({
             <Icon className={cn('size-5', toneCfg.icon)} strokeWidth={1.75} />
           </div>
           <div className="min-w-0 flex-1 space-y-1 pr-6">
-            <DialogTitle className="text-base font-semibold tracking-tight">
+            <DialogTitle className={cn('text-base font-semibold tracking-tight', toneCfg.title)}>
               {title}
             </DialogTitle>
             {subtitle ? (
@@ -138,6 +154,7 @@ export function BillingActionDialog({
 
         <div className="flex flex-col-reverse gap-2 border-t border-border/70 bg-muted/30 px-5 py-3.5 sm:flex-row sm:justify-end">
           <Button
+            ref={cancelRef}
             type="button"
             variant="outline"
             className="w-full sm:w-auto"
@@ -163,19 +180,21 @@ export function BillingActionDialog({
               {secondaryLabel}
             </Button>
           ) : null}
-          <Button
-            type="button"
-            className="w-full sm:w-auto"
-            disabled={busy || confirmDisabled}
-            onClick={() => void onConfirm()}
-          >
-            {pending ? (
-              <Loader2 className="size-4 animate-spin" />
-            ) : ConfirmIcon ? (
-              <ConfirmIcon className="size-4" />
-            ) : null}
-            {pending && pendingLabel ? pendingLabel : confirmLabel}
-          </Button>
+          {confirmLabel && onConfirm ? (
+            <Button
+              type="button"
+              className="w-full sm:w-auto"
+              disabled={busy || confirmDisabled}
+              onClick={() => void onConfirm()}
+            >
+              {pending ? (
+                <Loader2 className="size-4 animate-spin" />
+              ) : ConfirmIcon ? (
+                <ConfirmIcon className="size-4" />
+              ) : null}
+              {pending && pendingLabel ? pendingLabel : confirmLabel}
+            </Button>
+          ) : null}
         </div>
       </DialogContent>
     </Dialog>

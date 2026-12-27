@@ -11,8 +11,7 @@ import {
   WoInvoiceType,
   WoToBeBilledFilterDto,
 } from 'src/srs/billing/dto/wo-to-be-billed.dto'
-import { GenericInvoiceConflictError } from 'src/srs/billing/generic-invoice-conflict.error'
-import { isDupEntry, mysqlErrno } from 'src/srs/billing/generic-invoice-write-errors'
+import { busyFromMysql, isDupEntry } from 'src/srs/billing/generic-invoice-write-errors'
 import { nextInvoiceNumber } from 'src/srs/billing/invoice-number'
 import { WoToBeBilledRepository } from 'src/srs/billing/repository/wo-to-be-billed.repository'
 import {
@@ -37,7 +36,6 @@ import { InvoiceStatementService } from './invoice-statement.service'
 export const STATEMENT_TYPE_INDIVIDUAL = 1
 
 export const MSG_WO_ALREADY_INVOICED = 'Work order already invoiced'
-export const MSG_SERVER_BUSY = 'The system is busy right now. Please try again in a minute.'
 export const msgWoWithoutServices = (idInvoice: number) => `Work order ${idInvoice} with out services`
 export const msgLogBatch = (workOrders: number) => `Invoice created from WO to be Billed (${workOrders} work orders)`
 export const msgLogIndividual = (fullNro: string) => `Individual invoice created from WO #${fullNro}`
@@ -62,13 +60,6 @@ export type WoBatchCoreResult =
   | { kind: 'nothing' }
   | { kind: 'no-dealer-rel' }
   | { kind: 'blocked' }
-
-/** 1205 (espera de candado vencida) y 1213 (interbloqueo): 409 `RETRY`, que el front muestra como «servidor ocupado». */
-function busyFromMysql(err: unknown): GenericInvoiceConflictError | null {
-  const errno = mysqlErrno(err)
-  if (errno === 1205 || errno === 1213) return new GenericInvoiceConflictError('RETRY', MSG_SERVER_BUSY)
-  return null
-}
 
 /**
  * WO to be Billed: generar invoices desde Pro (plans/plan-wo-to-be-billed-v0, T3 y §8.3). Todo en **una** transacción:

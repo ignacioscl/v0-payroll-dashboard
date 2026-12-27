@@ -67,14 +67,15 @@ export class LogChangeService extends GlobalBaseService<LogChange, LogChangeQuer
 
   /**
    * Una línea en el Log de una invoice (WO to be Billed, plans/plan-wo-to-be-billed-v0 T3). `desc_json` va nulo: el Log
-   * de la invoice en Pro lo lee como la foto de una generic (`invoice-statement-log-dialog.tsx`).
+   * de la invoice, en Pro y en legacy, lee un objeto como la foto de una generic. La única con detalle es «Invoice
+   * reactivated», con su propio formato (`reactivatedLogJson`).
    */
-  logInvoiceStatement(idInvoiceStatement: number, idAutor: number, descCambio: string) {
+  logInvoiceStatement(idInvoiceStatement: number, idAutor: number, descCambio: string, descJson: string | null = null) {
     return this.create({
       idInvoiceStatement,
       idAutor,
       descCambio,
-      descJson: null,
+      descJson,
       origen: LOG_CHANGE_ORIGEN_PRO,
     })
   }

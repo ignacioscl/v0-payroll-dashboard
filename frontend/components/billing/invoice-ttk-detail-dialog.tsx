@@ -1,8 +1,15 @@
 'use client'
 
-import type { ReactNode } from 'react'
+import * as React from 'react'
+import type { ColumnDef } from '@tanstack/react-table'
 import { Loader2 } from 'lucide-react'
 
+import {
+  DATA_TABLE_PAGE_SIZE_ALL,
+  DataTable,
+  DataTableColumnHeader,
+  type DataTableColumnMeta,
+} from '@/components/shared/data-table'
 import {
   Dialog,
   DialogContent,
@@ -14,8 +21,8 @@ import {
   useInvoiceTtkDetail,
   type InvoiceTtkDetailRow,
 } from '@/hooks/use-invoice-ttk-detail'
+import { invoiceNumberText } from '@/lib/billing/invoice-number-text'
 import { useTranslation } from '@/lib/i18n/locale-context'
-import { cn } from '@/lib/utils'
 
 function num(value: number | string | null | undefined): number {
   if (value === null || value === undefined || value === '') return 0
@@ -33,13 +40,13 @@ function fmtHours(n: number): string {
 }
 
 /** MM/DD/YYYY (+ weekday) without `new Date(ymd)` UTC shift — same pattern as invoice-list-table. */
-function fmtTtkDate(value: string | null | undefined, allPeriodLabel: string): string {
+function fmtTtkDate(value: string | null | undefined, allPeriodLabel: string, locale: string): string {
   if (!value) return allPeriodLabel
   const iso = value.length > 10 ? value.slice(0, 10) : value
   const [y, m, d] = iso.split('-')
   if (!y || !m || !d) return iso
   const date = new Date(Number(y), Number(m) - 1, Number(d), 12, 0, 0)
-  const weekday = date.toLocaleDateString(undefined, { weekday: 'short' })
+  const weekday = date.toLocaleDateString(locale === 'es' ? 'es-AR' : 'en-US', { weekday: 'short' })
   return `${m}/${d}/${y} (${weekday})`
 }
 
@@ -62,47 +69,8 @@ function payrollPays(row: InvoiceTtkDetailRow): number {
   )
 }
 
-function Th({
-  children,
-  align = 'left',
-}: {
-  children: ReactNode
-  align?: 'left' | 'right' | 'center'
-}) {
-  return (
-    <th
-      className={cn(
-        'whitespace-nowrap px-2 py-2 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground',
-        align === 'right' && 'text-right',
-        align === 'center' && 'text-center',
-        align === 'left' && 'text-left',
-      )}
-    >
-      {children}
-    </th>
-  )
-}
-
-function Td({
-  children,
-  align = 'left',
-  className,
-}: {
-  children: ReactNode
-  align?: 'left' | 'right'
-  className?: string
-}) {
-  return (
-    <td
-      className={cn(
-        'whitespace-nowrap px-2 py-1.5 tabular-nums',
-        align === 'right' && 'text-right',
-        className,
-      )}
-    >
-      {children}
-    </td>
-  )
+function rolText(row: InvoiceTtkDetailRow): string {
+  return [row.rolDpto?.department, row.rolDpto?.role].filter(Boolean).join(' / ')
 }
 
 export function InvoiceTtkDetailDialog({
@@ -118,7 +86,7 @@ export function InvoiceTtkDetailDialog({
   invoiceLabel: string
   idBilling?: number | null
 }) {
-  const { t } = useTranslation()
+  const { t, locale } = useTranslation()
   const { data, isLoading, isError, error } = useInvoiceTtkDetail(
     statementId,
     open,
@@ -126,12 +94,63 @@ export function InvoiceTtkDetailDialog({
   )
   const rows = data ?? []
 
+  const columns = React.useMemo<ColumnDef<InvoiceTtkDetailRow>[]>(() => {
+    const text = (
+      id: string,
+      title: string,
+      size: number,
+      value: (row: InvoiceTtkDetailRow) => string,
+      show: (row: InvoiceTtkDetailRow) => string = value,
+    ): ColumnDef<InvoiceTtkDetailRow> => ({
+      id,
+      accessorFn: value,
+      size,
+      minSize: size,
+      enableHiding: false,
+      enableSorting: false,
+      header: ({ column }) => <DataTableColumnHeader column={column} title={title} />,
+      cell: ({ row }) => <span className="whitespace-normal break-words tabular-nums">{show(row.original) || '—'}</span>,
+      meta: { label: title } satisfies DataTableColumnMeta<InvoiceTtkDetailRow>,
+    })
+    const number = (
+      id: string,
+      title: string,
+      size: number,
+      value: (row: InvoiceTtkDetailRow) => number,
+      format: (n: number) => string,
+    ): ColumnDef<InvoiceTtkDetailRow> => ({
+      id,
+      accessorFn: value,
+      size,
+      minSize: size,
+      enableHiding: false,
+      enableSorting: false,
+      header: ({ column }) => <DataTableColumnHeader column={column} title={title} />,
+      cell: ({ row }) => format(value(row.original)),
+      meta: { label: title, numeric: true } satisfies DataTableColumnMeta<InvoiceTtkDetailRow>,
+    })
+    return [
+      text('employee', t('invoices.ttkColEmployee'), 160, (r) => r.nombreEmployee ?? ''),
+      text('role', t('invoices.ttkColDptoRole'), 115, rolText),
+      text('date', t('invoices.ttkColDate'), 125, (r) => r.fecha ?? '', (r) => fmtTtkDate(r.fecha, t('invoices.ttkDateAllPeriod'), locale)),
+      number('totalHours', t('invoices.ttkColTotalHrs'), 88, (r) => num(r.hoursReg) + num(r.hoursOt), fmtHours),
+      number('hours', t('invoices.ttkColHrs'), 52, (r) => num(r.hoursReg), fmtHours),
+      number('hoursPay', t('invoices.ttkColHrsPay'), 78, (r) => num(r.payHoursReg), fmtMoney),
+      number('ot', t('invoices.ttkColOt'), 52, (r) => num(r.hoursOt), fmtHours),
+      number('otPay', t('invoices.ttkColOtPay'), 64, (r) => num(r.payHoursOt), fmtMoney),
+      number('payroll', t('invoices.ttkColPayroll'), 80, payrollPays, fmtMoney),
+      number('payrollTaxes', t('invoices.ttkColPayrollTaxes'), 114, (r) => num(r.payrollTaxes), fmtMoney),
+      number('totalPayroll', t('invoices.ttkColTotalPayroll'), 114, (r) => payrollPays(r) + num(r.payrollTaxes), fmtMoney),
+      number('dealerAmount', t('invoices.ttkColDealerAmount'), 130, (r) => num(r.amountDealer), fmtMoney),
+    ]
+  }, [t, locale])
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex max-h-[90vh] flex-col gap-0 overflow-hidden sm:max-w-[min(96vw,72rem)]">
+      <DialogContent className="flex max-h-[90vh] flex-col gap-0 overflow-hidden sm:max-w-[min(96vw,84rem)]">
         <DialogHeader className="border-b border-border pb-3">
           <DialogTitle className="text-base">{t('invoices.ttkDetailTitle')}</DialogTitle>
-          <DialogDescription className="text-xs tabular-nums">{invoiceLabel}</DialogDescription>
+          <DialogDescription className="text-xs tabular-nums">{invoiceNumberText(invoiceLabel, t)}</DialogDescription>
         </DialogHeader>
 
         <div className="min-h-0 flex-1 overflow-auto py-3">
@@ -149,59 +168,19 @@ export function InvoiceTtkDetailDialog({
               {t('invoices.ttkDetailEmpty')}
             </p>
           ) : (
-            <div className="overflow-hidden rounded-md border border-border/60">
-              <table className="w-full min-w-[64rem] text-xs">
-                <thead className="bg-muted/50">
-                  <tr>
-                    <Th>{t('invoices.ttkColEmployee')}</Th>
-                    <Th>{t('invoices.ttkColDptoRole')}</Th>
-                    <Th>{t('invoices.ttkColDate')}</Th>
-                    <Th align="right">{t('invoices.ttkColTotalHrs')}</Th>
-                    <Th align="right">{t('invoices.ttkColHrs')}</Th>
-                    <Th align="right">{t('invoices.ttkColHrsPay')}</Th>
-                    <Th align="right">{t('invoices.ttkColOt')}</Th>
-                    <Th align="right">{t('invoices.ttkColOtPay')}</Th>
-                    <Th align="right">{t('invoices.ttkColPayroll')}</Th>
-                    <Th align="right">{t('invoices.ttkColPayrollTaxes')}</Th>
-                    <Th align="right">{t('invoices.ttkColTotalPayroll')}</Th>
-                    <Th align="right">{t('invoices.ttkColDealerAmount')}</Th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {rows.map((row, index) => {
-                    const pays = payrollPays(row)
-                    const taxes = num(row.payrollTaxes)
-                    const rol =
-                      row.rolDpto != null
-                        ? [row.rolDpto.department, row.rolDpto.role]
-                            .filter(Boolean)
-                            .join(' / ')
-                        : ''
-                    return (
-                      <tr
-                        key={`${row.idTtk ?? row.id ?? 'row'}-${index}`}
-                        className="border-t border-border/60"
-                      >
-                        <Td className="font-medium">{row.nombreEmployee || '—'}</Td>
-                        <Td className="text-muted-foreground">{rol || '—'}</Td>
-                        <Td>
-                          {fmtTtkDate(row.fecha, t('invoices.ttkDateAllPeriod'))}
-                        </Td>
-                        <Td align="right">{fmtHours(num(row.hoursReg) + num(row.hoursOt))}</Td>
-                        <Td align="right">{fmtHours(num(row.hoursReg))}</Td>
-                        <Td align="right">{fmtMoney(num(row.payHoursReg))}</Td>
-                        <Td align="right">{fmtHours(num(row.hoursOt))}</Td>
-                        <Td align="right">{fmtMoney(num(row.payHoursOt))}</Td>
-                        <Td align="right">{fmtMoney(pays)}</Td>
-                        <Td align="right">{fmtMoney(taxes)}</Td>
-                        <Td align="right">{fmtMoney(pays + taxes)}</Td>
-                        <Td align="right">{fmtMoney(num(row.amountDealer))}</Td>
-                      </tr>
-                    )
-                  })}
-                </tbody>
-              </table>
-            </div>
+            <DataTable<InvoiceTtkDetailRow>
+              tableId="invoice-ttk-detail"
+              columns={columns}
+              data={rows}
+              getRowId={(_row, index) => String(index)}
+              defaultPageSize={DATA_TABLE_PAGE_SIZE_ALL}
+              includeAllPageSize
+              tableScrollHeight={rows.length > 10 ? '55dvh' : undefined}
+              flexColumnId="employee"
+              enableColumnResizing={false}
+              enableGlobalFilter={false}
+              enableViewOptions={false}
+            />
           )}
         </div>
       </DialogContent>

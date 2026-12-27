@@ -63,6 +63,12 @@ export class InvoiceStatementService extends GlobalBaseService<InvoiceStatement,
     return id
   }
 
+  /** Vuelve a activar una invoice eliminada (`estado` 0 → 1). Si no cambia exactamente una fila, error: nada a medias. */
+  async reactivate(id: number): Promise<void> {
+    const result = await this.repository.update({ id, estado: 0 }, { estado: 1 })
+    if (result.affected !== 1) throw new Error(`INVOICE_STATEMENT ${id} was not reactivated`)
+  }
+
   /**
    * Las invoices de una regla del schedule y un período (plan-schedule-billing-v0, D5 y D15): `id_invoice_statement_schedule`,
    * `fecha_desde` y `fecha_hasta` exactos. Con `includeDeleted`, también las eliminadas (`estado = 0`): una regla con

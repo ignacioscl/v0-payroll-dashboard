@@ -23,6 +23,7 @@ import {
 } from '@/components/ui/select'
 import { useEditInvoicePoRo } from '@/hooks/use-invoice-statement-mutations'
 import { focusFirstFieldError } from '@/lib/forms/use-form-with-focus'
+import { invoiceNumberText } from '@/lib/billing/invoice-number-text'
 import { useTranslation } from '@/lib/i18n/locale-context'
 import { getSrsErrorMessage } from '@/lib/srs/parse-srs-response'
 import type { InvoiceRow } from '@/lib/srs-invoices-api'
@@ -87,7 +88,7 @@ export function InvoicePoRoDialog({
       <DialogContent aria-describedby={undefined} className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>
-            {t('invoices.actionPoRoTitle')} — {row.fullNro || `#${row.id}`}
+            {t('invoices.actionPoRoTitle')} — {invoiceNumberText(row.fullNro || `#${row.id}`, t)}
           </DialogTitle>
         </DialogHeader>
         <form onSubmit={onSubmit} className="space-y-4" noValidate>

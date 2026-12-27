@@ -56,6 +56,12 @@ PHP mock: `public/php/api/payroll/datatable-mock.php`.
 - Listas de selección con búsqueda → `SearchableCombobox`.
 - < ~10 filas estáticas → tabla manual con shadcn `Table`.
 
+**Una lista en un cuadro (`DialogContent`) usa siempre el `DataTable`**, aunque tenga pocas filas: a mano sale con otro
+diseño (encabezado gris, sin alto máximo). Dentro de un cuadro, la barra de scroll de arriba va pegada al borde (`top-0`),
+no debajo del menú de la página: lo resuelve el componente. Control: `lib/ui-guards.test.ts` (ninguna nueva a mano; las tres
+que faltan pasar están nombradas ahí) y `e2e/billing-dialog-tables.spec.ts`. *(Ignacio, 27/12/2026: «TTK invoice detail»
+tenía otro diseño que las demás tablas.)*
+
 ## API
 
 ```ts

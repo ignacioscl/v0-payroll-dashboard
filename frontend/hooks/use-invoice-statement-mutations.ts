@@ -2,6 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
+import { invalidateAfterInvoiceChange } from '@/lib/billing/invalidate-invoice-queries'
 import { useSrsApiRequest } from '@/lib/hooks/use-srs-api-request'
 import { assertSrsSuccess } from '@/lib/srs/parse-srs-response'
 import { SrsPhpPath } from '@/types/enum-url'
@@ -66,7 +67,8 @@ export function useDeleteInvoiceStatements() {
       const raw = await apiRequest.post(payload)
       return assertSrsSuccess<{ deleted?: number[] }>(raw, 'Failed to delete invoice')
     },
-    onSuccess: () => invalidateInvoiceQueries(queryClient),
+    // También si falla: en una tanda, las que no están cobradas quedan eliminadas aunque el pedido dé error.
+    onSettled: () => invalidateAfterInvoiceChange(queryClient),
   })
 }
 

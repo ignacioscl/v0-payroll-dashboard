@@ -9,6 +9,7 @@ import {
   WO_TO_BE_BILLED_SUMMARY_KEY,
   type WoFilterRequest,
 } from '@/hooks/use-wo-to-be-billed'
+import { invalidateAfterInvoiceChange } from '@/lib/billing/invalidate-invoice-queries'
 import { useSrsApiRequest } from '@/lib/hooks/use-srs-api-request'
 import { assertPdfBlob } from '@/lib/srs/parse-srs-response'
 import {
@@ -33,14 +34,6 @@ function invalidateWoLists(queryClient: QueryClient) {
   void queryClient.invalidateQueries({ queryKey: ['srs-kpi'] })
 }
 
-/** Generar crea invoices: también cambian las listas de Invoices. */
-function invalidateWoAndInvoices(queryClient: QueryClient) {
-  invalidateWoLists(queryClient)
-  void queryClient.invalidateQueries({ queryKey: ['srs-invoices'] })
-  void queryClient.invalidateQueries({ queryKey: ['srs-invoices-summary'] })
-  void queryClient.invalidateQueries({ queryKey: ['srs-invoices-outstanding'] })
-}
-
 /**
  * Un solo pedido por clic: una guarda sincrónica, además del botón deshabilitado (que llega un render tarde). Sin
  * ella, el segundo pedido espera el candado del servidor y vuelve con «There is nothing to invoice» después del éxito
@@ -63,7 +56,7 @@ export function useGenerateWoInvoices() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (vars: { request: WoFilterRequest; woIds: number[] }) => generateWoInvoices(vars.request, vars.woIds),
-    onSettled: () => invalidateWoAndInvoices(queryClient),
+    onSettled: () => invalidateAfterInvoiceChange(queryClient),
   })
 }
 
@@ -72,7 +65,7 @@ export function useGenerateIndividualInvoice() {
   return useMutation({
     mutationFn: (vars: { idInvoice: number; includeZero: boolean }) =>
       generateIndividualInvoice(vars.idInvoice, vars.includeZero),
-    onSettled: () => invalidateWoAndInvoices(queryClient),
+    onSettled: () => invalidateAfterInvoiceChange(queryClient),
   })
 }
 

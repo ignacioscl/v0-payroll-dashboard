@@ -35,6 +35,7 @@ import {
 } from '@/lib/billing/invoice-email-ui'
 import { focusFirstFieldError } from '@/lib/forms/use-form-with-focus'
 import { getSrsErrorMessage } from '@/lib/srs/parse-srs-response'
+import { invoiceNumberText } from '@/lib/billing/invoice-number-text'
 import { useTranslation } from '@/lib/i18n/locale-context'
 import { cn } from '@/lib/utils'
 import { EMAIL_LIST_ERROR_KEYS, checkEmailList, checkOptionalEmail } from '@/lib/validation/email-list'
@@ -189,7 +190,7 @@ export function InvoiceSendEmailDialog({
           <DialogHeader className="shrink-0">
             <DialogTitle className="text-base">{t('invoices.actionEmailTitle')}</DialogTitle>
             <DialogDescription className="text-xs tabular-nums">
-              {invoiceLabel}
+              {invoiceNumberText(invoiceLabel, t)}
             </DialogDescription>
           </DialogHeader>
 

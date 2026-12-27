@@ -23,6 +23,16 @@ export function assertRelWriteAffected(affectedRows: number): void {
   }
 }
 
+/** El texto de «servidor ocupado» de las escrituras de Billing que toman el candado del dealer. */
+export const MSG_SERVER_BUSY = 'The system is busy right now. Please try again in a minute.'
+
+/** 1205 (espera de candado vencida) y 1213 (interbloqueo): 409 `RETRY`, que el front muestra como «servidor ocupado». */
+export function busyFromMysql(err: unknown): GenericInvoiceConflictError | null {
+  const errno = mysqlErrno(err)
+  if (errno === 1205 || errno === 1213) return new GenericInvoiceConflictError('RETRY', MSG_SERVER_BUSY)
+  return null
+}
+
 export function conflictFromMysql(err: unknown): GenericInvoiceConflictError | null {
   const errno = mysqlErrno(err)
   if (errno === 1451) {

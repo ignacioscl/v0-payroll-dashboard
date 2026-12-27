@@ -56,6 +56,19 @@ describe('tablas en celular (5.2)', () => {
   })
 })
 
+describe('tablas de los cuadros (Ignacio, 27/12/2026)', () => {
+  it('una lista en un cuadro usa el DataTable, no una tabla propia', () => {
+    // Las que ya estaban a mano: al pasar una al DataTable, se saca de acá. Ninguna nueva entra.
+    const pending = [
+      'components/billing/generic-ttk-dialog.tsx',
+      'components/settings/jobs-monitor.tsx',
+      'components/ttk/punch-log-dialog.tsx',
+    ]
+    const own = uiSources.filter(({ src }) => /<DialogContent\b/.test(src) && /<table\b|<Table\b/.test(src)).map(({ file }) => file)
+    expect(own.sort()).toEqual(pending)
+  })
+})
+
 describe('contraseñas (5.3)', () => {
   it('type="password" solo en components/shared/password-input.tsx', () => {
     const offenders = filesMatching(/type=["']password["']|type=\{['"]password['"]\}/).filter(

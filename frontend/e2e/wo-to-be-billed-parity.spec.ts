@@ -25,7 +25,7 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { expect, test } from '@playwright/test'
 import { E2E_MISSING_USER, E2E_MISSING_USER_REASON, LEGACY, legacyLogin, login } from './helpers'
-import { exec, ids, localDbMissing, query, scalar, sqlText } from './local-db'
+import { deletedSnapshotsSql, exec, ids, localDbMissing, query, scalar, sqlText } from './local-db'
 
 test.skip(E2E_MISSING_USER, E2E_MISSING_USER_REASON)
 const dbMissing = localDbMissing()
@@ -141,7 +141,8 @@ function purge() {
   if (!created.length) return
   const list = ids(created)
   exec(
-    `DELETE FROM LOG_CHANGE WHERE id_invoice_statement IN (${list});
+    `${deletedSnapshotsSql(created)}
+     DELETE FROM LOG_CHANGE WHERE id_invoice_statement IN (${list});
      DELETE FROM INVOICE_STATEMENT_SEL_SER_REL WHERE id_statement IN (${list});
      DELETE FROM INVOICE_STATEMENT_INV_REL WHERE id_statement IN (${list});
      DELETE FROM INVOICE_STATEMENT_PAY_STATUS WHERE id_statement IN (${list});

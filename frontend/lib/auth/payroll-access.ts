@@ -94,6 +94,15 @@ export function canAccessBillingInvoices(
 }
 
 /**
+ * ¿Es un usuario externo? La decisión de `/me` (`isExternalSession`), la misma regla que aplica el Nest. `isCompanyTypeCompany`
+ * sale de otra cuenta y, para un Admin Company, puede decir lo contrario (R2 de plans/plan-wo-to-be-billed-v0/CODE-review.md).
+ * Sin el dato (un PHP anterior), la de siempre.
+ */
+export function isExternalUser(user: SrsMeUser | null | undefined): boolean {
+  return Boolean(user && (user.isExternalSession ?? user.isCompanyTypeCompany))
+}
+
+/**
  * Billing → WO to be Billed (`/billing/wo-to-be-billed`, plans/plan-wo-to-be-billed-v0 T8): solo usuarios internos
  * (§3, pregunta 5), y admin o «Invoices > Modulde Access» (15) **y** «Invoices > Create Invoice» (16). El Nest decide
  * «externo» con la regla completa (`isExternalSession`); acá alcanza con lo que trae `/me`.
@@ -102,10 +111,7 @@ export function canAccessWoToBeBilled(
   user: SrsMeUser | null | undefined,
   hasPermission: (id: number) => boolean,
 ): boolean {
-  // D7: la decisión de `/me` (`isExternalSession`); `isCompanyTypeCompany` sale de otra cuenta y, para un Admin
-  // Company, puede decir lo contrario (R2 de plans/plan-wo-to-be-billed-v0/CODE-review.md). Sin el dato (un PHP
-  // anterior), la de siempre.
-  if (!user || (user.isExternalSession ?? user.isCompanyTypeCompany)) return false
+  if (!user || isExternalUser(user)) return false
   return (
     adminOr(user, hasPermission, ROL_ACCION_INVOICES_MODULE_ACCESS) &&
     adminOr(user, hasPermission, ROL_ACCION_INVOICE_CREATE)
@@ -121,7 +127,7 @@ export function canAccessReconciliations(
   user: SrsMeUser | null | undefined,
   hasPermission: (id: number) => boolean,
 ): boolean {
-  if (!user || (user.isExternalSession ?? user.isCompanyTypeCompany)) return false
+  if (!user || isExternalUser(user)) return false
   return adminOr(user, hasPermission, ROL_ACCION_INVOICES_MODULE_ACCESS)
 }
 
