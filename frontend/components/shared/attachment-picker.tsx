@@ -5,18 +5,32 @@ import { FileText, Paperclip, X } from 'lucide-react'
 import { toast } from 'sonner'
 
 import { Button } from '@/components/ui/button'
-import { ATTACHMENT_MAX_BYTES, attachmentKind } from '@/lib/expense-attachments'
+import { acceptOf, attachmentKind, attachmentProblem, type AttachmentRules } from '@/lib/attachments/attachments'
 import { useTranslation } from '@/lib/i18n/locale-context'
+import { cn } from '@/lib/utils'
 
-/** Dropzone de Add Expense: imagen o PDF, uno o más, con vista previa; se suben después del POST (T4). */
+/**
+ * Zona para elegir o soltar archivos, uno o más, con vista previa. No sube nada: junta los `File` y la pantalla los sube
+ * después de guardar. Qué acepta y el tope salen de `rules`; `hint` y `typeMessage` son para reglas que no sean
+ * «imagen o PDF».
+ */
 export function AttachmentPicker({
+  rules,
   files,
   onChange,
   disabled,
+  hint,
+  typeMessage,
+  compact = false,
 }: {
+  rules: AttachmentRules
   files: File[]
   onChange: (files: File[]) => void
   disabled?: boolean
+  hint?: string
+  typeMessage?: string
+  /** La zona en un renglón, para un formulario apretado. */
+  compact?: boolean
 }) {
   const { t } = useTranslation()
   const inputRef = React.useRef<HTMLInputElement>(null)
@@ -37,12 +51,9 @@ export function AttachmentPicker({
     if (!list) return
     const accepted: File[] = []
     for (const f of Array.from(list)) {
-      if (!attachmentKind(f)) {
-        toast.error(t('expenses.fileType'))
-        continue
-      }
-      if (f.size > ATTACHMENT_MAX_BYTES) {
-        toast.error(t('expenses.fileTooBig'))
+      const problem = attachmentProblem(f, rules)
+      if (problem) {
+        toast.error(problem === 'type' ? (typeMessage ?? t('attachments.fileType')) : t('attachments.fileTooBig', { max: rules.maxMb }))
         continue
       }
       accepted.push(f)
@@ -68,15 +79,18 @@ export function AttachmentPicker({
           e.preventDefault()
           if (!disabled) add(e.dataTransfer.files)
         }}
-        className="flex cursor-pointer flex-col items-center gap-1 rounded-md border border-dashed border-border px-3 py-4 text-center text-xs text-muted-foreground hover:bg-muted/40 aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
+        className={cn(
+          'flex cursor-pointer items-center gap-1 rounded-md border border-dashed border-border px-3 text-center text-xs text-muted-foreground hover:bg-muted/40 aria-disabled:cursor-not-allowed aria-disabled:opacity-60',
+          compact ? 'min-h-8 justify-center py-1' : 'flex-col py-4',
+        )}
       >
         <Paperclip className="size-4" />
-        <span>{t('expenses.attachmentHint')}</span>
+        <span>{hint ?? t('attachments.hint', { max: rules.maxMb })}</span>
       </div>
       <input
         ref={inputRef}
         type="file"
-        accept="image/*,application/pdf"
+        accept={acceptOf(rules)}
         multiple
         className="hidden"
         disabled={disabled}

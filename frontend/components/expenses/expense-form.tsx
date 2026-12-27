@@ -7,7 +7,6 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useWatch } from 'react-hook-form'
 import { toast } from 'sonner'
 
-import { AttachmentPicker } from '@/components/expenses/attachment-picker'
 import { useExpenseAttachments } from '@/components/expenses/expense-attachment-dialog'
 import { CatalogCombobox } from '@/components/expenses/catalog-combobox'
 import { DealerCombobox } from '@/components/expenses/dealer-combobox'
@@ -18,6 +17,7 @@ import { PayrollDeductionEmployeeCombobox } from '@/components/expenses/payroll-
 import { expenseKindLocked, selectedDealerIds } from '@/lib/expenses/expense-piecework'
 import { ExpenseSplitTable } from '@/components/expenses/expense-split-table'
 import { DealerMultiSelect } from '@/components/filters/dealer-multi-select'
+import { AttachmentPicker } from '@/components/shared/attachment-picker'
 import { OptionTile } from '@/components/shared/option-tile'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -29,7 +29,7 @@ import { cn } from '@/lib/utils'
 import { useCreateExpense, useUpdateExpense } from '@/hooks/use-expenses-list'
 import { useSrsDealers } from '@/hooks/use-srs-dealers'
 import { FormDialog, FormSection } from '@/components/layout/form-dialog'
-import { downloadAttachmentAsFile, uploadAttachment } from '@/lib/expense-attachments'
+import { downloadAttachmentAsFile, EXPENSE_ATTACHMENT_RULES, uploadAttachment } from '@/lib/expense-attachments'
 import { amountOnBlur, fmtAmount, fmtYmd, rowAmount, rowAttachmentLocation, toYmd, ymdToDate } from '@/lib/expenses/expense-format'
 import {
   applyRuleToExpenseForm,
@@ -885,7 +885,12 @@ export function ExpenseForm({
           />
           <div className="min-w-0 md:col-span-2">
             <div className="mb-2 text-sm font-medium">{t('expenses.attachment')}</div>
-            <AttachmentPicker files={newFiles} onChange={setFiles} disabled={busy || locked || Boolean(pendingUpload)} />
+            <AttachmentPicker
+              rules={EXPENSE_ATTACHMENT_RULES}
+              files={newFiles}
+              onChange={setFiles}
+              disabled={busy || locked || Boolean(pendingUpload)}
+            />
             {originalFiles.length > 0 ? (
               <label className="mt-2 flex cursor-pointer items-center gap-2 text-sm">
                 <Checkbox

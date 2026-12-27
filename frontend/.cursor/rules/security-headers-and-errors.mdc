@@ -52,9 +52,9 @@ alwaysApply: false
 - **`server-only`** arriba de todo módulo con secretos, cookies o pedidos a otro servicio. `next build` falla si uno
   llega a un componente de cliente; en vitest es un alias vacío.
 - **Adjuntos**: tope del transporte y del archivo real, tipo por firma; al servir, solo PDF e imágenes `inline`
-  (`lib/expense-attachments-validate.ts`).
+  (`lib/attachments/validate.ts`, con las reglas de cada pantalla).
 - **`robots: noindex, nofollow`** en el layout raíz (sin `robots.txt` con Disallow).
 - **Gate**: `pnpm run gate` (lint, typecheck, test:unit, test:infra) y `pnpm run lint && pnpm run test:unit` dentro del
   `Dockerfile`; `next build` valida tipos (sin `ignoreBuildErrors`). Controles en `lib/proxy.test.ts`,
-  `lib/gate/*.test.ts`, `lib/expense-attachments-upload.test.ts`.
+  `lib/gate/*.test.ts`, `lib/expense-attachments-upload.test.ts`, `lib/attachments/validate.test.ts`.
 
