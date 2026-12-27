@@ -16,7 +16,7 @@ import {
   WoToBeBilledFilters,
   type WoFilterState,
 } from '@/components/billing/wo-to-be-billed-filters'
-import { SUMMARY_GRID_CLASS, StatCell, StatCellSkeleton } from '@/components/shared/stat-cell'
+import { SUMMARY_GRID_CLASS, StatCell, StatCellSkeleton } from '@/components/billing/invoice-summary-strip'
 import { WoToBeBilledTable } from '@/components/billing/wo-to-be-billed-table'
 import { PageHeading } from '@/components/layout/page-heading'
 import { AppLink } from '@/components/shared/app-link'
@@ -24,11 +24,10 @@ import { ReportRulesNotice } from '@/components/shared/report-rules-notice'
 import { Button } from '@/components/ui/button'
 import { ConfirmActionDialog } from '@/components/ui/confirm-action-dialog'
 import { useWoToBeBilledConfig, useWoToBeBilledList, useWoToBeBilledSummary } from '@/hooks/use-wo-to-be-billed'
-import { useDeleteWorkOrders } from '@/hooks/use-wo-to-be-billed-mutations'
+import { useDeleteWorkOrders, useSingleFlight } from '@/hooks/use-wo-to-be-billed-mutations'
 import { woUsDate } from '@/lib/billing/wo-to-be-billed-format'
 import { useFilters } from '@/lib/filter-context'
 import { useDebouncedValue } from '@/lib/hooks/use-debounced-value'
-import { useSingleFlight } from '@/lib/hooks/use-single-flight'
 import { useTranslation } from '@/lib/i18n/locale-context'
 import {
   buildWoFilterRequest,

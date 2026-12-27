@@ -18,10 +18,6 @@ export interface Messages {
     rolesList: string
     roleTemplates: string
     components: string
-    workOrders: string
-    workOrdersList: string
-    workOrdersDuplicated: string
-    workOrdersByVendors: string
     expenses: string
     expensesList: string
     expensesAnalytics: string
@@ -277,398 +273,6 @@ export interface Messages {
     roleDeleteSuccess: string
     roleDeleteError: string
     roleEstadoError: string
-  }
-  workOrders: {
-    title: string
-    recordsLabel: string
-    selectRow: string
-    selectAll: string
-    empty: string
-    selectDealer: string
-    summaryTotal: string
-    summaryTotalHelp: string
-    tabs: {
-      duplicated: string
-      vendors: string
-    }
-    columns: {
-      vin: string
-      stock: string
-      wo: string
-      status: string
-      date: string
-      dateCompleted: string
-      department: string
-      services: string
-      qty: string
-      contacts: string
-      price: string
-      ro: string
-      po: string
-      tag: string
-      age: string
-      approved: string
-      actions: string
-    }
-    status: {
-      inTransit: string
-      arrived: string
-      inProcess: string
-      completed: string
-      pause: string
-    }
-    cell: {
-      createdBy: string
-      addedBy: string
-      obs: string
-      spot: string
-      promise: string
-      approvedBy: string
-      notApproved: string
-      inspectionPending: string
-      requiredEmpty: string
-      photos: string
-      attachments: string
-      key: string
-      woMap: string
-      carMap: string
-      survey: string
-      showDetail: string
-      hideDetail: string
-    }
-    filters: {
-      vin: string
-      stock: string
-      wo: string
-      status: string
-      departments: string
-      services: string
-      salesperson: string
-      advisor: string
-      technician: string
-      price: string
-      ro: string
-      po: string
-      tag: string
-      approved: string
-      paid: string
-      all: string
-      yes: string
-      no: string
-      approvedYes: string
-      approvedNo: string
-      inspectedYes: string
-      inspectedNo: string
-      paidYes: string
-      paidNo: string
-      ownWo: string
-      withoutPhoto: string
-      deleted: string
-      byCompleted: string
-      withoutPo: string
-      withoutRo: string
-      withoutStock: string
-      surveyResponse: string
-      surveyIgnored: string
-      surveyText: string
-      showDeletedDepartments: string
-      showDeletedServices: string
-      servicesOut: string
-      autoRefresh: string
-    }
-    notices: {
-      requiredEmpty: string
-      servicesAdded: string
-      reminder: string
-      viewReminders: string
-      remindersTitle: string
-      repetition: string
-      repetitionTitle: string
-      car: string
-      service: string
-    }
-    newWo: {
-      vin: string
-      stock: string
-      button: string
-      continue: string
-      hint: string
-      invalid: string
-    }
-    actions: {
-      edit: string
-      print: string
-      changeStatus: string
-      approve: string
-      unapprove: string
-      inspect: string
-      editStock: string
-      newForCar: string
-      delete: string
-      activate: string
-      printSelected: string
-      bulk: string
-      deleteSelected: string
-      excel: string
-    }
-    detail: {
-      data: string
-      createdBy: string
-      detailedBy: string
-      salesperson: string
-      promise: string
-      stock: string
-      updateStock: string
-      updateStockText: string
-      updateStockTitle: string
-      updateStockConfirm: string
-      servicesTitle: string
-      invoice: string
-      service: string
-      servicePrice: string
-      type: string
-      invoiceDate: string
-      sent: string
-      checkDate: string
-      checkNumber: string
-      removeService: string
-      removeTitle: string
-      removeText: string
-      removeConfirm: string
-      viewLog: string
-      viewDamages: string
-      viewPhotos: string
-    }
-    log: {
-      title: string
-      change: string
-      author: string
-      date: string
-      elapsed: string
-      source: string
-      total: string
-    }
-    media: {
-      photosTitle: string
-      photoAlt: string
-      damagesTitle: string
-      damagesHint: string
-      damagesCount: string
-      attachmentsTitle: string
-      attachmentsEmpty: string
-      openFile: string
-      woMapTitle: string
-      carMapTitle: string
-      keyTitle: string
-      keyAction: string
-      keyTaken: string
-      keyReturned: string
-      surveysTitle: string
-      surveyView: string
-      note: string
-    }
-    statusDialog: {
-      title: string
-      current: string
-      status: string
-      employee: string
-      addEmployee: string
-      note: string
-      noteRequired: string
-      save: string
-      log: string
-      elapsed: string
-      editCompleted: string
-      done: string
-    }
-    bulk: {
-      title: string
-      oneDealer: string
-      statusSection: string
-      employees: string
-      notify: string
-      apply: string
-      approveSection: string
-      approveAll: string
-      unapproveAll: string
-      flagsSection: string
-      flagPo: string
-      flagRo: string
-      removeFlags: string
-      stockSection: string
-      stockHint: string
-      removeStock: string
-      errorsTitle: string
-      error: string
-      errorNotApproved: string
-      errorLocked: string
-      done: string
-    }
-    approve: {
-      title: string
-      text: string
-      confirm: string
-      done: string
-      unTitle: string
-      unNote: string
-      unNoteRequired: string
-      unConfirm: string
-      unDone: string
-    }
-    inspect: {
-      title: string
-      approvedDetail: string
-      approvedBy: string
-      approvedDate: string
-      internalDetail: string
-      internalBy: string
-      history: string
-      signature: string
-      location: string
-      finalApproved: string
-      finalUnapproved: string
-      inspectedBy: string
-      inspectedByHint: string
-      inspectedByRequired: string
-      approve: string
-      unapprove: string
-      viewSignature: string
-      signatureTitle: string
-      locationTitle: string
-      done: string
-    }
-    remove: {
-      title: string
-      text: string
-      manyText: string
-      confirm: string
-      done: string
-      manyDone: string
-      activateTitle: string
-      activateText: string
-      activateConfirm: string
-      activateDone: string
-    }
-    field: {
-      titleRo: string
-      titlePo: string
-      titleStock: string
-      stockHint: string
-      required: string
-      saved: string
-    }
-    output: {
-      title: string
-      selected: string
-      none: string
-      how: string
-      print: string
-      email: string
-      queue: string
-      document: string
-      workOrder: string
-      workOrderHint: string
-      list: string
-      listHint: string
-      receiving: string
-      receivingHint: string
-      envelope: string
-      key: string
-      labelHint: string
-      emailTo: string
-      emailToHint: string
-      emailToRequired: string
-      lastEmails: string
-      queueName: string
-      queueNameRequired: string
-      fileName: string
-      subject: string
-      message: string
-      messageDefault: string
-      replyTo: string
-      sent: string
-      queued: string
-      printed: string
-    }
-    excel: {
-      title: string
-      hint: string
-      hintSelected: string
-      download: string
-      done: string
-    }
-    form: {
-      createTitle: string
-      editTitle: string
-      carTitle: string
-      year: string
-      make: string
-      model: string
-      color: string
-      editCar: string
-      data: string
-      company: string
-      department: string
-      groupGeneral: string
-      groupReferences: string
-      name: string
-      phone: string
-      email: string
-      number: string
-      numberAuto: string
-      date: string
-      setDate: string
-      miles: string
-      salesperson: string
-      advisor: string
-      technician: string
-      notes: string
-      delivery: string
-      spot: string
-      promise: string
-      status: string
-      services: string
-      addService: string
-      service: string
-      qty: string
-      note: string
-      price: string
-      piecework: string
-      total: string
-      comment: string
-      commentRequired: string
-      pieceworkByEmployee: string
-      removeService: string
-      autoInvoice: string
-      employees: string
-      attachments: string
-      history: string
-      save: string
-      required: string
-      servicesRequired: string
-      duplicateTitle: string
-      duplicateText: string
-      duplicateConfirm: string
-      created: string
-      edited: string
-      inHouse: string
-      estimated: string
-    }
-    duplicated: {
-      byName: string
-      outOfRange: string
-      carHistory: string
-      deleteService: string
-      repeated: string
-      hint: string
-    }
-    vendors: {
-      vendor: string
-      total: string
-      done: string
-      waiting: string
-      workOrders: string
-    }
   }
   woToBeBilled: {
     title: string
@@ -1176,6 +780,9 @@ export interface Messages {
     filterAuthorsChip: string
     filterAuthorsExcludeChip: string
     filterExactMatch: string
+    filterDistrictLabel: string
+    filterDistrictPlaceholder: string
+    filterDistrictChip: string
     filterCheckDateLabel: string
     filterCheckDatePlaceholder: string
     filterCheckDateChip: string
@@ -1322,18 +929,6 @@ export interface Messages {
     role: string
     dealer: string
     systemAdmin: string
-  }
-  imageViewer: {
-    counter: string
-    previous: string
-    next: string
-    empty: string
-    loadError: string
-  }
-  attachments: {
-    hint: string
-    fileTooBig: string
-    fileType: string
   }
   common: {
     dontShowAgain: string
@@ -1710,8 +1305,6 @@ export interface Messages {
     yesterdayLoadFailed: string
   }
   filters: {
-    districts: string
-    allDistricts: string
     selectDates: string
     selectDate: string
     dateFrom: string
@@ -2464,13 +2057,6 @@ export interface Messages {
     }
   }
   reportRules: {
-    workOrders: {
-      title: string
-      item1: string
-      item2: string
-      item3: string
-      item4: string
-    }
     reconciliations: {
       title: string
       item1: string
@@ -2995,10 +2581,13 @@ export interface Messages {
     // Attachment
     uploadFailed: string
     retryUpload: string
+    attachmentHint: string
     upload: string
     uploading: string
     download: string
     open: string
+    fileTooBig: string
+    fileType: string
     uploaded: string
     attachmentLogFailed: string
     // Toasts

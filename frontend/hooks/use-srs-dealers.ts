@@ -19,14 +19,13 @@ type UseSrsDealersResult = {
   reload: () => void
 }
 
-export function useSrsDealers(enabled = true): UseSrsDealersResult {
+export function useSrsDealers(): UseSrsDealersResult {
   const apiRequest = useApiRequest<DealerOption[], undefined, DealersResponse>(
     UrlEnum.DEALERS,
   )
 
   const query = useQuery({
     queryKey: dealersQueryKey,
-    enabled,
     queryFn: async () => {
       const json = await apiRequest.getRaw()
       if (json.error) {

@@ -63,6 +63,7 @@ export default function InvoicesPage() {
     invoiceDateTo,
     selectedDealers,
     filtersHydrated,
+    setDealerIdAllowList,
     // Vive en el contexto porque el switch está en el control de fechas del header.
     invoiceIgnorePeriod: ignorePeriod,
     setInvoiceIgnorePeriod: setIgnorePeriod,
@@ -98,11 +99,12 @@ export default function InvoicesPage() {
 
   useEffect(() => {
     return () => {
+      setDealerIdAllowList(null)
       // Al salir de Invoices el header deja de mostrar el rango ignorado.
       setInvoiceIgnorePeriodLocked(false)
       setIgnorePeriod(false)
     }
-  }, [setInvoiceIgnorePeriodLocked, setIgnorePeriod])
+  }, [setDealerIdAllowList, setInvoiceIgnorePeriodLocked, setIgnorePeriod])
 
   const handleAdvancedChange = (next: InvoiceAdvancedFilterState) => {
     setAdvanced(next)

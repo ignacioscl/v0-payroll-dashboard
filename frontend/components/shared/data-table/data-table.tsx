@@ -489,8 +489,6 @@ export interface DataTableProps<TData, TValue = unknown> {
   footer?: React.ReactNode
 
   // ---------- Toolbar ----------
-  /** Only the table: no toolbar and no pagination. For a short table with every row in it, inside a dialog or a detail. */
-  bare?: boolean
   enableViewOptions?: boolean
   /**
    * Export button of the grid (right end of the toolbar). Every export carries Report Info (rule
@@ -584,7 +582,6 @@ export function DataTable<TData, TValue = unknown>({
   subComponentLayout = 'content',
   infiniteScroll,
   footer,
-  bare = false,
   enableViewOptions = true,
   exportAction,
   toolbarLeading,
@@ -1171,28 +1168,26 @@ export function DataTable<TData, TValue = unknown>({
         className,
       )}
     >
-      {bare ? null : (
-        <DataTableToolbar
-          table={table}
-          totalRows={pagination?.totalRows}
-          isLoading={isLoading}
-          enableGlobalFilter={enableGlobalFilter}
-          globalFilterPlaceholder={globalFilterPlaceholder}
-          enableViewOptions={enableViewOptions}
-          exportAction={exportAction}
-          pageSizeOptions={pageSizeOptions}
-          includeAllPageSize={includeAllPageSize}
-          showPageSize={showPageSizeInInfiniteScroll || !isInfinite}
-          leading={toolbarLeading}
-          trailing={toolbarTrailing}
-          recordsCount={recordsCount}
-          recordsCountLabel={recordsCountLabel}
-          recordsCountNote={recordsCountNote}
-          enableTableFocus={enableTableFocus}
-          isTableFocused={isTableFocused}
-          onFocusTable={handleFocusTable}
-        />
-      )}
+      <DataTableToolbar
+        table={table}
+        totalRows={pagination?.totalRows}
+        isLoading={isLoading}
+        enableGlobalFilter={enableGlobalFilter}
+        globalFilterPlaceholder={globalFilterPlaceholder}
+        enableViewOptions={enableViewOptions}
+        exportAction={exportAction}
+        pageSizeOptions={pageSizeOptions}
+        includeAllPageSize={includeAllPageSize}
+        showPageSize={showPageSizeInInfiniteScroll || !isInfinite}
+        leading={toolbarLeading}
+        trailing={toolbarTrailing}
+        recordsCount={recordsCount}
+        recordsCountLabel={recordsCountLabel}
+        recordsCountNote={recordsCountNote}
+        enableTableFocus={enableTableFocus}
+        isTableFocused={isTableFocused}
+        onFocusTable={handleFocusTable}
+      />
 
       {/* Top horizontal scrollbar mirror — `position: sticky` makes it follow
           the user as the page scrolls so they never have to scroll past all
@@ -1481,7 +1476,7 @@ export function DataTable<TData, TValue = unknown>({
 
       {footer ? <div className="border-t border-border">{footer}</div> : null}
 
-      {!isInfinite && !bare && (
+      {!isInfinite && (
         <DataTablePagination table={table} totalRows={pagination?.totalRows} />
       )}
     </Card>
