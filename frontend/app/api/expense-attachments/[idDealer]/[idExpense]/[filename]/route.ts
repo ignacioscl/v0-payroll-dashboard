@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 
 import { authorizeAttachmentAccess, fetchNodeTickets, nodeTicketsUrl } from '@/lib/expense-attachments-server'
 import { upstreamErrorResponse } from '@/lib/upstream-error'
-import { servedAttachmentHeaders } from '@/lib/expense-attachments-validate'
+import { servedAttachmentHeaders } from '@/lib/attachments/validate'
 
 type RouteContext = { params: Promise<{ idDealer: string; idExpense: string; filename: string }> }
 

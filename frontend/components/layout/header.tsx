@@ -34,7 +34,6 @@ export function Header() {
   const { t } = useTranslation()
   const pathname = usePathname()
   const { collapsed, setMobileOpen } = useSidebar()
-  const { dealers: allDealerOptions, loading: dealersLoading } = useSrsDealers()
   const {
     selectedDealers,
     setSelectedDealers,
@@ -56,25 +55,49 @@ export function Header() {
     setInvoiceIgnorePeriod,
     invoiceIgnorePeriodLocked,
     closingPayPeriodMode,
+    selectedDistricts,
+    setSelectedDistricts,
+    setDealerIdAllowList,
+    workOrdersDateRange,
+    setWorkOrdersDateRange,
+    headerSample,
   } = useFilters()
+  // Qué filtros van en cada pantalla: una tabla por ruta (lib/header-filters.ts; plans/plan-buenas-practicas-v0, 4.7).
+  const filters = getHeaderFilters(pathname)
+  // La maqueta de Work Orders (solo en desarrollo) trae sus dealers y distritos fijos: no pide los reales.
+  const { dealers: allDealerOptions, loading: dealersLoading } = useSrsDealers(!filters.sample)
+  const sample = filters.sample ? headerSample : null
+  const screenDealers = filters.sample ? sample?.dealers : allDealerOptions
   const dealerOptions = useMemo(() => {
-    if (!dealerIdAllowList || dealerIdAllowList.length === 0) return allDealerOptions
+    const all = screenDealers ?? []
+    // `null` = sin distrito elegido. Un distrito sin dealers es una lista vacía: no se puede elegir ninguno.
+    if (!dealerIdAllowList) return all
     const allow = new Set(dealerIdAllowList)
-    return allDealerOptions.filter((d) => allow.has(d.id))
-  }, [allDealerOptions, dealerIdAllowList])
+    return all.filter((d) => allow.has(d.id))
+  }, [screenDealers, dealerIdAllowList])
+  // Los distritos elegidos son de la pantalla donde se eligieron: al salir se sueltan, con los dealers que permitían.
+  // Si no, la siguiente pantalla con distritos los heredaría.
+  useEffect(() => {
+    if (!filters.district) return
+    return () => {
+      setSelectedDistricts([])
+      setDealerIdAllowList(null)
+    }
+  }, [filters.district, setSelectedDistricts, setDealerIdAllowList])
   const didSanitizeDealers = useRef(false)
   const [filtersOpen, setFiltersOpen] = useState(false)
 
   useEffect(() => {
-    if (didSanitizeDealers.current || dealerOptions.length === 0) return
+    // En la maqueta los elegidos son los de ejemplo: la limpieza espera a una pantalla real.
+    if (didSanitizeDealers.current || filters.sample || allDealerOptions.length === 0) return
     didSanitizeDealers.current = true
 
     setSelectedDealers((prev) => {
       if (prev.length === 0) return prev
-      const valid = new Set(dealerOptions.map((d) => d.id))
+      const valid = new Set(allDealerOptions.map((d) => d.id))
       return prev.filter((id) => valid.has(id))
     })
-  }, [dealerOptions, setSelectedDealers])
+  }, [allDealerOptions, filters.sample, setSelectedDealers])
 
   // Invoices guarda el período como dos fechas sueltas (fecha_desde / fecha_hasta del
   // statement); el picker compartido habla en rangos. Se traduce acá y nadie más se entera.
@@ -105,8 +128,6 @@ export function Header() {
     [setInvoiceDateFrom, setInvoiceDateTo, setInvoiceDateMode],
   )
 
-  // Qué filtros van en cada pantalla: una tabla por ruta (lib/header-filters.ts; plans/plan-buenas-practicas-v0, 4.7).
-  const filters = getHeaderFilters(pathname)
   // Monthly Closing o Window Tint Closing: el combo de quincenas pide la lista con el permiso de la pantalla.
   const closingScope = closingScopeOfPath(pathname)
   // WO to be Billed: su propio dealer (de a uno) y su rango (lib/header-filters.ts, `woToBeBilled`).
@@ -153,9 +174,14 @@ export function Header() {
   // Count active filters for mobile badge
   const activeFilterCount =
     (dealerValue.length > 0 ? 1 : 0) +
+    (filters.district && selectedDistricts.length > 0 ? 1 : 0) +
     (filters.date
       ? filters.date === 'woToBeBilled'
         ? woDateRange?.from
+          ? 1
+          : 0
+        : filters.date === 'workOrders'
+        ? workOrdersDateRange?.from
           ? 1
           : 0
         : filters.date === 'invoice'
@@ -212,7 +238,7 @@ export function Header() {
           ) : null}
 
           {filters.district ? (
-            <DistrictMultiSelect className="w-[170px] shrink-0" />
+            <DistrictMultiSelect source={filters.district} sample={sample?.districts} className="w-[170px] shrink-0" />
           ) : null}
 
           <DealerMultiSelect
@@ -220,7 +246,7 @@ export function Header() {
             value={dealerValue}
             onChange={onDealerChange}
             single={woHeader}
-            loading={dealersLoading}
+            loading={filters.sample ? !sample : dealersLoading}
             className="w-[200px] shrink-0"
           />
 
@@ -235,6 +261,8 @@ export function Header() {
               <AsOfFilter className="shrink-0" withLabel />
             ) : filters.date === 'woToBeBilled' ? (
               <DateRangePicker value={woDateRange} onChange={setWoDateRange} triggerMarker={WO_DATE_TRIGGER} />
+            ) : filters.date === 'workOrders' ? (
+              <DateRangePicker value={workOrdersDateRange} onChange={setWorkOrdersDateRange} />
             ) : (
               <DateRangePicker
                 value={dateRange}
@@ -292,10 +320,20 @@ export function Header() {
                 value={dealerValue}
                 onChange={onDealerChange}
                 single={woHeader}
-                loading={dealersLoading}
+                loading={filters.sample ? !sample : dealersLoading}
                 className="w-full"
               />
             </div>
+
+            {/* Districts: narrows the dealers above, same as on desktop */}
+            {filters.district ? (
+              <DistrictMultiSelect
+                source={filters.district}
+                sample={sample?.districts}
+                label={t('filters.districts')}
+                className="w-full"
+              />
+            ) : null}
 
             {/* Date range / invoice period — hidden on Roles */}
             {filters.date ? (
@@ -319,6 +357,8 @@ export function Header() {
                   <AsOfFilter className="w-full" />
                 ) : filters.date === 'woToBeBilled' ? (
                   <DateRangePicker value={woDateRange} onChange={setWoDateRange} triggerMarker={WO_DATE_TRIGGER} />
+                ) : filters.date === 'workOrders' ? (
+                  <DateRangePicker value={workOrdersDateRange} onChange={setWorkOrdersDateRange} />
                 ) : (
                   <DateRangePicker
                     value={dateRange}

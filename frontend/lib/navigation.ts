@@ -168,7 +168,7 @@ export const EXPENSES_NAV_HREFS = [
  * clasificado (plans/plan-buenas-practicas-v0, 4.6). Están acá para que `navigation.test.ts` pueda exigir que toda
  * pantalla de `app/(dashboard)` esté clasificada.
  */
-export const DEV_ONLY_HREFS = ['/components', '/reports/payroll-report'] as const
+export const DEV_ONLY_HREFS = ['/components', '/components/work-orders-mock', '/reports/payroll-report'] as const
 
 export function isDevEnvironment() {
   return process.env.NODE_ENV === 'development'

@@ -4,11 +4,25 @@
  */
 import { describe, expect, it } from 'vitest'
 
-import { getHeaderFilters } from './header-filters'
+import { getHeaderFilters, WORK_ORDERS_MOCK_HREF } from './header-filters'
 
 describe('getHeaderFilters', () => {
   it('Invoices: buscador, distrito y período de la factura', () => {
-    expect(getHeaderFilters('/billing/invoices')).toEqual({ search: true, district: true, date: 'invoice' })
+    expect(getHeaderFilters('/billing/invoices')).toEqual({ search: true, district: 'invoices', date: 'invoice' })
+  })
+  it('WO to be Billed y Reconciliations: un dealer a la vez y su rango, sin buscador ni distritos', () => {
+    for (const p of ['/billing/wo-to-be-billed', '/billing/reconciliations']) {
+      expect(getHeaderFilters(p), p).toEqual({ search: false, district: false, date: 'woToBeBilled', dealer: 'woToBeBilled' })
+    }
+  })
+  it('Work Orders: distritos y su propio rango, con los dealers de todas las pantallas y sin buscador', () => {
+    for (const p of ['/work-orders', '/work-orders/123']) {
+      expect(getHeaderFilters(p), p).toEqual({ search: false, district: 'workOrders', date: 'workOrders' })
+    }
+  })
+  it('la maqueta de Work Orders: la misma barra con datos fijos en desarrollo; en un build, la común', () => {
+    expect(getHeaderFilters(WORK_ORDERS_MOCK_HREF, true)).toEqual({ ...getHeaderFilters('/work-orders'), sample: true })
+    expect(getHeaderFilters(WORK_ORDERS_MOCK_HREF, false)).toEqual({ search: true, district: false, date: 'range' })
   })
   it('Roles y Role Templates: sin fecha', () => {
     expect(getHeaderFilters('/roles').date).toBeNull()
