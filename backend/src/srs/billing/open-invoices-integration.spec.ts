@@ -1,6 +1,6 @@
 /**
  * Reports › Open Invoices against the local copy of PROD (§7.2 and §7.4 of plans/plan-reporte-javier/PLAN.md).
- * Read only. Skips itself, with a warning, when the database is not the local copy.
+ * Read only. Without the database it fails.
  *
  * Certification of the money (rule «queries de plata certificadas»): the report's query (shared engine,
  * T1 + T2) against an independent control that does not use the engine — GET_STATEMENT_ROW_AMOUNTS kind 1
@@ -13,11 +13,9 @@ import { srsDataSourceOptions } from 'src/srs/srs.datasource'
 import { OpenInvoicesRepository, type OpenInvoicesFilter } from './repository/open-invoices.repository'
 import { bindSqlParams, valuedLinesCtesSql } from './invoice-valued-lines-sql'
 import { moneyToCents } from '../shared/kpi/srs-kpi-row-money'
+import { localCopy } from 'src/testing/local-copy'
 
-const LOCAL_COPY = 'srssui5_srs_20261112'
-const ready = process.env.DB_DATABASE === LOCAL_COPY && process.env.DB_PORT === '3307'
-if (!ready) console.warn(`SKIPPED open-invoices-integration.spec.ts: the database is not the local copy ${LOCAL_COPY} on 127.0.0.1:3307`)
-const describeIf = ready ? describe : describe.skip
+localCopy()
 
 const AUTO_WAX = 79
 const AUTO_WAX_ADMIN = 76
@@ -66,7 +64,7 @@ function diffs(a: Map<number, number>, b: Map<number, number>): string[] {
   return out
 }
 
-describeIf('Open Invoices — integration against the local copy (read only)', () => {
+describe('Open Invoices — integration against the local copy (read only)', () => {
   let srs: DataSource
   let repo: OpenInvoicesRepository
 
@@ -111,13 +109,23 @@ describeIf('Open Invoices — integration against the local copy (read only)', (
     expect(ms).toBeLessThan(30_000)
   }, 600_000)
 
-  it('As of 2026-11-08: the TTK of the week created after the Sunday enter; no Generic with DATE TO after it', async () => {
-    // In this copy the TTK of the week 09/21–09/27 are already paid; the week 11/02–11/08 is not.
-    const rows = await repo.openRows(filter('2026-11-08', AUTONATION))
-    const ttkCreatedAfter = rows.filter((r) => r.statementType === 5 && r.createdYmd > '2026-11-08')
+  it('As of a Sunday: the TTK of the week created after it enter; no Generic with DATE TO after it', async () => {
+    // The last Sunday with a TTK of its week created later and without any payment, so it is still open.
+    const [week]: { sunday: string | null }[] = await srs.query(
+      `SELECT DATE_FORMAT(MAX(s.fecha_hasta), '%Y-%m-%d') AS sunday FROM INVOICE_STATEMENT s
+        WHERE s.id_dealer_provider = ? AND s.estado = 1 AND s.statement_type = 5 AND s.id_dealer IN (${AUTONATION.join(',')})
+          AND DAYOFWEEK(s.fecha_hasta) = 1 AND s.fecha_create >= DATE_ADD(DATE(s.fecha_hasta), INTERVAL 1 DAY)
+          AND IS_STATEMENT_PARTIAL_OR_FULL_BILLED(s.id) = 0
+          AND JSON_VALUE(GET_STATEMENT_ROW_AMOUNTS(?, s.id, 1, NULL, NULL), '$.total') > 0`,
+      [AUTO_WAX, AUTO_WAX],
+    )
+    expect(week.sunday).toBeTruthy()
+    const sunday = String(week.sunday)
+    const rows = await repo.openRows(filter(sunday, AUTONATION))
+    const ttkCreatedAfter = rows.filter((r) => r.statementType === 5 && r.createdYmd > sunday)
     expect(ttkCreatedAfter.length).toBeGreaterThan(0)
-    expect(ttkCreatedAfter.every((r) => r.dateToYmd != null && r.dateToYmd <= '2026-11-08')).toBe(true)
-    expect(rows.every((r) => !(r.statementType === 6 && r.dateToYmd != null && r.dateToYmd > '2026-11-08'))).toBe(true)
+    expect(ttkCreatedAfter.every((r) => r.dateToYmd != null && r.dateToYmd <= sunday)).toBe(true)
+    expect(rows.every((r) => !(r.statementType === 6 && r.dateToYmd != null && r.dateToYmd > sunday))).toBe(true)
   }, 300_000)
 
   it('Timesheets split by position adds up to the same Timesheets of before (v5) to the cent', async () => {

@@ -17,15 +17,13 @@
  */
 import { expect, test, type APIRequestContext } from '@playwright/test'
 import { E2E_MISSING_USER, E2E_MISSING_USER_REASON, LEGACY, legacyLogin } from './helpers'
-import { exec, ids, localDbMissing, query, scalar, sqlText } from './local-db'
+import { exec, ids, mustHave, query, requireLocalDb, scalar, sqlText, unpaidInvoices } from './local-db'
 
 test.skip(E2E_MISSING_USER, E2E_MISSING_USER_REASON)
-const dbMissing = localDbMissing()
-test.skip(dbMissing != null, dbMissing ?? '')
+requireLocalDb()
 
 const PROVIDER = 79
 const OWN_DEALER = 664
-const OPEN_INVOICE = 611884 // CPP50280, dealer 664, sin cheque
 const HISTORY = `${LEGACY}/modulos/billing/api/api.datatable_reconciliation.php`
 const RECON = `${LEGACY}/modulos/billing/api/api.reconciliation.php`
 const BILLING = `${LEGACY}/modulos/billing/api/api.billing.php`
@@ -168,6 +166,7 @@ test('Legacy Reconciliation: el historial filtra con datos, toma la empresa de l
   expect(Number(scalar('SELECT MAX(id) FROM BILLING;'))).toBe(before)
 
   // 4. Punta a punta: alta, tilde, Complete y Delete.
+  const OPEN_INVOICE = mustHave(unpaidInvoices(OWN_DEALER, 2), 0, `unpaid work order invoice of dealer ${OWN_DEALER}`).id
   let idCheck = 0
   try {
     const checkNumber = `E2E-T7-${Date.now()}`

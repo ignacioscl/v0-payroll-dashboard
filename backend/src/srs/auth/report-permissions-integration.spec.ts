@@ -1,8 +1,7 @@
 /**
- * Un permiso por reporte (tema 10 de plans/plan-reunion-juan-18-11) contra la copia local (`srssui5_srs_20261112` en
- * 127.0.0.1:3307), con el permiso de verdad (`SrsPermissionRepository` contra ROL_ACCION_REL) y el módulo de verdad
+ * Un permiso por reporte (tema 10 de plans/plan-reunion-juan-18-11) contra la copia local, con el permiso de verdad (`SrsPermissionRepository` contra ROL_ACCION_REL) y el módulo de verdad
  * (los tres checks de `CONTRATISTA`). Necesita las migrations 033 y 048 y el usuario NO admin del e2e (`e2e.reports`, de
- * `plans/plan-reunion-juan-18-11/usuario-e2e-reportes.php`); sin ellos se salta, con aviso.
+ * `plans/plan-reunion-juan-18-11/usuario-e2e-reportes.php`). Si algo de eso falta, falla.
  *
  * Le saca a su rol los seis permisos de reportes, le da solo Monthly Closing (151) y al final lo deja como estaba.
  * Ninguna consulta llega a los datos del reporte: el mes inválido corta con 400 después del permiso y del módulo.
@@ -24,26 +23,24 @@ import { SrsMonthlyClosingModule } from '../monthly-closing/monthly-closing.modu
 import { MonthlyClosingService } from '../monthly-closing/service/monthly-closing.service'
 import { BillingKpiService } from '../billing/service/billing-kpi.service'
 import { OpenInvoicesService } from '../billing/service/open-invoices.service'
+import { localCopy } from 'src/testing/local-copy'
 
-const LOCAL_COPY = 'srssui5_srs_20261112'
-const ready = process.env.DB_DATABASE === LOCAL_COPY && process.env.DB_PORT === '3307'
-if (!ready) console.warn(`SKIPPED report-permissions-integration.spec.ts: la base no es la copia local ${LOCAL_COPY} en 127.0.0.1:3307`)
-const describeIf = ready ? describe : describe.skip
+localCopy()
 
 const AUTO_WAX = 79 // con los tres checks de cierre
-const GC = 188 // sin ninguno
 const E2E_LOGIN = 'e2e.reports'
 const REPORT_IDS = [148, 149, 150, 151, 152, 153]
 const KPI = { fechaDesde: '2026-10-01', fechaHasta: '2026-10-31', idDealer: '76' } as never
 
-describeIf('Un permiso por reporte — contra la copia local', () => {
+describe('Un permiso por reporte — contra la copia local', () => {
   let moduleRef: TestingModule
   let srs: DataSource
   let closing: MonthlyClosingService
   let billing: BillingKpiService
   let openInvoices: OpenInvoicesService
   let user: { id: number; rol: number } | null = null
-  let before: number[] = []
+  /** Las filas que tenía el rol; `null` hasta leerlas: sin respaldo la limpieza no toca nada. */
+  let before: { id: number; action: number }[] | null = null
 
   const ctxOf = (idUsuario: number, idRol: number, idDealerProvider: number): SrsContext => ({
     idUsuario,
@@ -81,32 +78,31 @@ describeIf('Un permiso por reporte — contra la copia local', () => {
         WHERE u.login = ? AND u.id_contratista_owner = ? AND urr.id_rol NOT IN (1, 2)`,
       [E2E_LOGIN, AUTO_WAX],
     )
-    if (Number(migrated[0]?.n) !== 6 || rows.length !== 1) {
-      console.warn('SKIPPED report-permissions-integration.spec.ts: falta la migration 033 o el usuario e2e.reports')
-      return
+    if (Number(migrated[0]?.n) !== 6) throw new Error('A la copia local le faltan los permisos 148 a 153: corré la migration 033')
+    if (rows.length !== 1) {
+      throw new Error(`Falta el usuario ${E2E_LOGIN} en la copia local: crealo con plans/plan-reunion-juan-18-11/usuario-e2e-reportes.php`)
     }
     user = { id: Number(rows[0].id), rol: Number(rows[0].rol) }
-    const had: { id: number }[] = await srs.query(
-      `SELECT id_rol_accion AS id FROM ROL_ACCION_REL WHERE id_rol = ? AND id_rol_accion IN (${REPORT_IDS.join(',')})`,
-      [user.rol],
+    const had: { id: unknown; action: unknown }[] = await srs.query(
+      `SELECT id, id_rol_accion AS action FROM ROL_ACCION_REL WHERE id_rol = ? AND id_rol_accion IN (${REPORT_IDS.join(',')})`,
+      [user!.rol],
     )
-    before = had.map((r) => Number(r.id))
-    await srs.query(`DELETE FROM ROL_ACCION_REL WHERE id_rol = ? AND id_rol_accion IN (${REPORT_IDS.join(',')})`, [user.rol])
+    before = had.map((r) => ({ id: Number(r.id), action: Number(r.action) }))
+    await srs.query(`DELETE FROM ROL_ACCION_REL WHERE id_rol = ? AND id_rol_accion IN (${REPORT_IDS.join(',')})`, [user!.rol])
   }, 60000)
 
   afterAll(async () => {
-    if (user) {
-      await srs.query(`DELETE FROM ROL_ACCION_REL WHERE id_rol = ? AND id_rol_accion IN (${REPORT_IDS.join(',')})`, [user.rol])
-      for (const id of before) {
-        await srs.query('INSERT INTO ROL_ACCION_REL (id_rol, id_rol_accion) VALUES (?, ?)', [user.rol, id])
+    if (user && before) {
+      await srs.query(`DELETE FROM ROL_ACCION_REL WHERE id_rol = ? AND id_rol_accion IN (${REPORT_IDS.join(',')})`, [user!.rol])
+      for (const r of before) {
+        await srs.query('INSERT INTO ROL_ACCION_REL (id, id_rol, id_rol_accion) VALUES (?, ?, ?)', [r.id, user.rol, r.action])
       }
     }
     await moduleRef?.close()
   })
 
   it('sin ninguno de los seis: 403 en Business KPIs, Income by Dealer, los dos cierres y Open Invoices', async () => {
-    if (!user) return
-    const me = ctxOf(user.id, user.rol, AUTO_WAX)
+    const me = ctxOf(user!.id, user!.rol, AUTO_WAX)
     await expect(billing.getBillingKpis(me, KPI)).rejects.toBeInstanceOf(ForbiddenException)
     await expect(billing.getIncomeByDealer(me, KPI)).rejects.toBeInstanceOf(ForbiddenException)
     await expect(closing.getSummary(me, badMonth('all'))).rejects.toBeInstanceOf(ForbiddenException)
@@ -115,27 +111,30 @@ describeIf('Un permiso por reporte — contra la copia local', () => {
   })
 
   it('con solo Monthly Closing (151): pasa Monthly Closing y nada más', async () => {
-    if (!user) return
     await srs.query('INSERT INTO ROL_ACCION_REL (id_rol, id_rol_accion) VALUES (?, ?)', [
-      user.rol,
+      user!.rol,
       ROL_ACCION_REPORT_MONTHLY_CLOSING,
     ])
-    const me = ctxOf(user.id, user.rol, AUTO_WAX)
+    const me = ctxOf(user!.id, user!.rol, AUTO_WAX)
     await expect(closing.getSummary(me, badMonth('all'))).rejects.toBeInstanceOf(BadRequestException)
     await expect(closing.getSummary(me, badMonth('tint'))).rejects.toBeInstanceOf(ForbiddenException)
     await expect(openInvoices.getReport(me, openInvoicesQuery)).rejects.toBeInstanceOf(ForbiddenException)
     await expect(billing.getBillingKpis(me, KPI)).rejects.toBeInstanceOf(ForbiddenException)
   })
 
-  it('el admin pasa el permiso pero no el módulo: Auto Wax entra, GC Installations no', async () => {
-    if (!user) return
+  it('el admin pasa el permiso pero no el módulo: Auto Wax entra, una empresa sin los checks no', async () => {
     const autoWaxAdmin = ctxOf(76, 2, AUTO_WAX)
-    const gcAdmin = ctxOf(1, 2, GC)
+    const [off]: { id: unknown }[] = await srs.query(
+      `SELECT id FROM CONTRATISTA WHERE estado = 1 AND has_monthly_closing = 0 AND has_tint_closing = 0 AND has_open_invoices = 0
+          AND EXISTS (SELECT 1 FROM DEALER_REL dr WHERE dr.id_dealer_provider = CONTRATISTA.id) ORDER BY id LIMIT 1`,
+    )
+    if (!off) throw new Error('Ninguna empresa de la copia tiene los tres checks apagados: esta prueba necesita una')
+    const offAdmin = ctxOf(1, 2, Number(off.id))
     await expect(closing.getSummary(autoWaxAdmin, badMonth('all'))).rejects.toBeInstanceOf(BadRequestException)
     await expect(closing.getSummary(autoWaxAdmin, badMonth('tint'))).rejects.toBeInstanceOf(BadRequestException)
     await expect(openInvoices.assertAccess(autoWaxAdmin)).resolves.toBeUndefined()
-    await expect(closing.getSummary(gcAdmin, badMonth('all'))).rejects.toBeInstanceOf(ForbiddenException)
-    await expect(closing.getSummary(gcAdmin, badMonth('tint'))).rejects.toBeInstanceOf(ForbiddenException)
-    await expect(openInvoices.assertAccess(gcAdmin)).rejects.toBeInstanceOf(ForbiddenException)
+    await expect(closing.getSummary(offAdmin, badMonth('all'))).rejects.toBeInstanceOf(ForbiddenException)
+    await expect(closing.getSummary(offAdmin, badMonth('tint'))).rejects.toBeInstanceOf(ForbiddenException)
+    await expect(openInvoices.assertAccess(offAdmin)).rejects.toBeInstanceOf(ForbiddenException)
   })
 })

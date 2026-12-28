@@ -1,18 +1,15 @@
 /**
- * WO to be Billed (plans/plan-wo-to-be-billed-v0, T11): las escrituras de Nest contra la copia local de PROD del 12/11
- * (`srssui5_srs_20261112` en 127.0.0.1:3307). **Escribe y deja todo como estaba:**
+ * WO to be Billed (plans/plan-wo-to-be-billed-v0, T11): las escrituras de Nest contra la copia local de PROD. **Escribe y deja todo como estaba:**
  * - lo que se puede deshacer corre dentro de una transacción de afuera que se revierte siempre (`inRollback`, como
  *   `expense-integration.spec.ts`);
  * - lo que necesita transacciones reales (todo o nada, Lock Date con el candado tomado, dos a la vez) borra lo que crea
  *   al terminar cada prueba y otra vez en `afterAll`, y devuelve el Lock Date y el PO# que cambió por otra conexión.
  *
- * Datos (dealer 594 de la empresa 232, alta el 08/11/2026): WO A y B con New Car PDI (dept 980, $65), C con Loaner Wash
- * (dept 981, $7.75) y Z con Delivery en $0. El usuario operativo 3033 (rol 29 de la 232, sin «Lock Date» del dealer) es
+ * Datos (dealer 594 de la empresa 232, el último día que los tenga): WO A y B con New Car PDI (dept 980), C con Loaner Wash
+ * (dept 981) y Z con Delivery en $0. El usuario operativo 3033 (rol 29 de la 232, sin «Lock Date» del dealer) es
  * el que prueba el Lock Date: para un Admin `CHECK_DATE_FREEZE` siempre da 1, y en la copia nadie más que los Admin tiene
  * los dos permisos de Invoices; por eso esas pruebas entran por la transacción (`generateTx` / `generateIndividualTx`)
- * con el filtro ya resuelto, y los permisos de antes quedan en las unitarias.
- *
- * Se salta solo, con aviso, si la base no es esa copia.
+ * con el filtro ya resuelto, y los permisos de antes quedan en las unitarias. Sin la base, o si le falta algo, falla.
  */
 import 'dotenv/config'
 import { ConflictException, ForbiddenException } from '@nestjs/common'
@@ -38,21 +35,23 @@ import { WorkOrderFacadeService } from 'src/features/srs-invoice/service/work-or
 import { SrsInvoiceModule } from 'src/features/srs-invoice/srs-invoice.module'
 import { MSG_WO_ALREADY_INVOICED, msgLogBatch, msgLogIndividual, WoInvoiceFacadeService } from './service/wo-invoice-facade.service'
 import { SrsInvoiceStatementModule } from './srs-invoice-statement.module'
+import { NO_MARK, clearPending, localCopy, pendingMark } from 'src/testing/local-copy'
 
-const LOCAL_COPY = 'srssui5_srs_20261112'
-const ready = process.env.DB_DATABASE === LOCAL_COPY && process.env.DB_PORT === '3307'
-if (!ready) console.warn(`SKIPPED wo-invoice-integration.spec.ts: la base no es la copia local ${LOCAL_COPY} en 127.0.0.1:3307.`)
-const describeIf = ready ? describe : describe.skip
+localCopy()
 
 const PROV = 232
 const ADMIN = 46
 const DEALER = 594
-const DAY = '2026-11-08'
-const A = 4416276 // New Car PDI $65, dept 980
-const B = 4416284 // New Car PDI $65, dept 980
-const C = 4416429 // Loaner Wash $7.75, dept 981
-const Z = 4416275 // Delivery $0, dept 980
-const OUR_WOS = [A, B, C, Z]
+/**
+ * Las WO de la prueba, elegidas en el `beforeAll` (se van facturando en PROD): el último día con dos New Car PDI, un Loaner Wash y un
+ * Delivery en $0 pendientes, cada una con un solo servicio.
+ */
+let DAY = ''
+let A = 0 // New Car PDI, dept 980
+let B = 0 // New Car PDI, dept 980
+let C = 0 // Loaner Wash, dept 981
+let Z = 0 // Delivery $0, dept 980
+let OUR_WOS: number[] = []
 const SVC_PDI = 13910
 const SVC_LOANER = 146692
 const SVC_DELIVERY = 137440
@@ -90,7 +89,7 @@ async function inRollback(fn: () => Promise<void>): Promise<void> {
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
-describeIf('WO to be Billed — las escrituras contra la copia local', () => {
+describe('WO to be Billed — las escrituras contra la copia local', () => {
   jest.setTimeout(120_000)
   let moduleRef: TestingModule
   let db: DataSource
@@ -103,13 +102,14 @@ describeIf('WO to be Billed — las escrituras contra la copia local', () => {
   let logs: LogChangeService
   let permissions: SrsPermissionRepository
 
-  let maxStatementBefore = 0
+  let maxStatementBefore = NO_MARK
   let dealerRel: { id: number; dateFreeze: string | null }
   const created = new Set<number>()
   const restoreInvoice: Array<{ id: number; po: string | null; poSemi: number }> = []
 
   /** Las invoices que tocan nuestras WO y se crearon en esta corrida (por si una prueba se cortó a mitad). */
   const ourStatements = async (): Promise<number[]> => {
+    if (!OUR_WOS.length) return []
     const rows: { id: unknown }[] = await other.query(
       `SELECT DISTINCT r.id_statement AS id FROM INVOICE_STATEMENT_INV_REL r
         WHERE r.id_statement > ? AND r.id_invoice IN (${OUR_WOS.map(() => '?').join(',')})`,
@@ -118,6 +118,7 @@ describeIf('WO to be Billed — las escrituras contra la copia local', () => {
     return rows.map((r) => Number(r.id))
   }
 
+  let pending = NO_MARK
   const purge = async (ids: number[]) => {
     const all = [...new Set([...ids, ...(await ourStatements())])]
     if (!all.length) return
@@ -128,6 +129,7 @@ describeIf('WO to be Billed — las escrituras contra la copia local', () => {
     // La fila de estado de pago va antes: su FK es ON DELETE RESTRICT (migration 038).
     await other.query(`DELETE FROM INVOICE_STATEMENT_PAY_STATUS WHERE id_statement IN (${marks})`, all)
     await other.query(`DELETE FROM INVOICE_STATEMENT WHERE id IN (${marks}) AND id_dealer = ? AND id_dealer_provider = ?`, [...all, DEALER, PROV])
+    await clearPending(other, pending, { id_statement: all, id_invoice: OUR_WOS })
     for (const id of all) created.delete(id)
   }
 
@@ -157,8 +159,29 @@ describeIf('WO to be Billed — las escrituras contra la copia local', () => {
     logs = moduleRef.get(LogChangeService)
     permissions = moduleRef.get(SrsPermissionRepository)
 
+    const pendingWos: { id: unknown; d: string; svc: unknown }[] = await other.query(
+      `SELECT i.id, DATE_FORMAT(i.fecha_alta, '%Y-%m-%d') AS d, isr.id_service_invoice AS svc
+         FROM INVOICE i JOIN DEPARTMENT dp ON dp.id = i.id_department AND dp.id_dealer = ?
+         JOIN INVOICE_SERVICE_REL isr ON isr.id_invoice = i.id
+        WHERE i.id_dealer_provider = ? AND i.estado = 1 AND i.wo_imported = 0 AND i.fecha_alta >= '2026-10-01' AND WO_HAVE_INVOICE(i.id) = 0
+          AND (SELECT COUNT(*) FROM INVOICE_SERVICE_REL x WHERE x.id_invoice = i.id) = 1
+          AND ((isr.id_service_invoice = ? AND isr.price > 0 AND i.id_department = ?) OR (isr.id_service_invoice = ? AND isr.price > 0 AND i.id_department = 981)
+            OR (isr.id_service_invoice = ? AND isr.price = 0 AND i.id_department = ?))
+        ORDER BY d DESC, i.id`,
+      [DEALER, PROV, SVC_PDI, DEP_980, SVC_LOANER, SVC_DELIVERY, DEP_980],
+    )
+    const of = (day: string, svc: number) => pendingWos.filter((w) => w.d === day && Number(w.svc) === svc).map((w) => Number(w.id))
+    const day = [...new Set(pendingWos.map((w) => w.d))].find((d) => of(d, SVC_PDI).length >= 2 && of(d, SVC_LOANER).length >= 1 && of(d, SVC_DELIVERY).length >= 1)
+    if (!day) throw new Error('El dealer 594 no tiene en la copia un día con dos New Car PDI, un Loaner Wash y un Delivery en $0 pendientes')
+    DAY = day
+    ;[A, B] = of(day, SVC_PDI)
+    C = of(day, SVC_LOANER)[0]
+    Z = of(day, SVC_DELIVERY)[0]
+    OUR_WOS = [A, B, C, Z]
+
     const [max]: { m: unknown }[] = await other.query('SELECT COALESCE(MAX(id), 0) AS m FROM INVOICE_STATEMENT')
     maxStatementBefore = Number(max.m)
+    pending = await pendingMark(other)
     const [rel]: { id: unknown; f: string | null }[] = await other.query(
       `SELECT id, DATE_FORMAT(date_freeze, '%Y-%m-%d') AS f FROM DEALER_REL
         WHERE id_dealer_customer = ? AND id_dealer_provider = ? AND fecha_end IS NULL LIMIT 1`,
@@ -192,6 +215,7 @@ describeIf('WO to be Billed — las escrituras contra la copia local', () => {
       for (const r of restoreInvoice) {
         await step(() => other.query('UPDATE INVOICE SET po = ?, po_semi_req = ? WHERE id = ?', [r.po, r.poSemi, r.id]))
       }
+      await step(() => clearPending(other, pending, { id_invoice: OUR_WOS }))
       await step(() => other.destroy())
     }
     await moduleRef?.close()
@@ -240,6 +264,8 @@ describeIf('WO to be Billed — las escrituras contra la copia local', () => {
     generic_qty: null,
     only_timecard: 0,
   })
+  /** `linesOf` viene por WO; las de la prueba se eligen por servicio, en cualquier orden de id. */
+  const byWo = (rows: ReturnType<typeof line>[]) => [...rows].sort((a, b) => a.id_invoice - b.id_invoice)
   /** Lo que la tabla de T3 deja en nulo o con el default del DDL en toda invoice. */
   const fixedColumns = {
     id_dealer: DEALER,
@@ -285,7 +311,7 @@ describeIf('WO to be Billed — las escrituras contra la copia local', () => {
         po: null,
       })
       expect(Number(byService.get(SVC_LOANER)!.row.id_department)).toBe(981)
-      expect(await linesOf(byService.get(SVC_PDI)!.id)).toEqual([line(A, SVC_PDI), line(B, SVC_PDI)])
+      expect(await linesOf(byService.get(SVC_PDI)!.id)).toEqual(byWo([line(A, SVC_PDI), line(B, SVC_PDI)]))
       expect(await linesOf(byService.get(SVC_LOANER)!.id)).toEqual([line(C, SVC_LOANER)])
       expect(await logOf(byService.get(SVC_PDI)!.id)).toEqual([{ id_autor: ADMIN, desc_cambio: msgLogBatch(2), desc_json: null, origen: 'pro' }])
       // Las WO facturadas salen de la lista (la lista muestra todo el día: las tildadas solo cuentan al generar).
@@ -300,7 +326,7 @@ describeIf('WO to be Billed — las escrituras contra la copia local', () => {
       const res = await facade.generate(admin, dto({ invoiceType: 2, departments: [DEP_980], services: [SVC_PDI] }))
       expect(res.invoices).toHaveLength(1)
       expect(await statementRow(res.invoices[0].id)).toMatchObject({ ...fixedColumns, statement_type: 2, id_department: DEP_980, id_invoice_service: SVC_PDI })
-      expect(await linesOf(res.invoices[0].id)).toEqual([line(A, SVC_PDI), line(B, SVC_PDI)])
+      expect(await linesOf(res.invoices[0].id)).toEqual(byWo([line(A, SVC_PDI), line(B, SVC_PDI)]))
     }))
 
   it('3 «Multi-Services» sin servicio: una con todo, department nulo; con department, el elegido', () =>
@@ -316,14 +342,14 @@ describeIf('WO to be Billed — las escrituras contra la copia local', () => {
         invoice_service_sel_rel: null,
         po: null,
       })
-      expect(await linesOf(res.invoices[0].id)).toEqual([line(A, SVC_PDI), line(B, SVC_PDI), line(C, SVC_LOANER)])
+      expect(await linesOf(res.invoices[0].id)).toEqual(byWo([line(A, SVC_PDI), line(B, SVC_PDI), line(C, SVC_LOANER)]))
     }))
 
   it('3 «Multi-Services» con department y servicio: una, con el servicio', () =>
     inRollback(async () => {
       const res = await facade.generate(admin, dto({ invoiceType: 3, departments: [DEP_980], services: [SVC_PDI] }))
       expect(await statementRow(res.invoices[0].id)).toMatchObject({ statement_type: 3, id_department: DEP_980, id_invoice_service: SVC_PDI })
-      expect(await linesOf(res.invoices[0].id)).toEqual([line(A, SVC_PDI), line(B, SVC_PDI)])
+      expect(await linesOf(res.invoices[0].id)).toEqual(byWo([line(A, SVC_PDI), line(B, SVC_PDI)]))
     }))
 
   it('4 «Selected Services»: los nombres en el orden pedido y una fila por servicio elegido, aunque no tenga líneas', () =>
@@ -340,14 +366,14 @@ describeIf('WO to be Billed — las escrituras contra la copia local', () => {
       })
       expect(await selOf(id)).toEqual([SVC_LOANER, SVC_PDI, SVC_DELIVERY])
       // Delivery está en $0: sin «Include Zero Value» no tiene líneas, pero su fila de servicio elegido está.
-      expect(await linesOf(id)).toEqual([line(A, SVC_PDI), line(B, SVC_PDI), line(C, SVC_LOANER)])
+      expect(await linesOf(id)).toEqual(byWo([line(A, SVC_PDI), line(B, SVC_PDI), line(C, SVC_LOANER)]))
     }))
 
   it('«Include Zero Value»: entra la WO en $0; sin él, sola, no hay nada que facturar', () =>
     inRollback(async () => {
       await expect(facade.generate(admin, dto({ invoiceType: 3, woIds: [Z] }))).rejects.toThrow(MSG_NOTHING_TO_INVOICE)
       const res = await facade.generate(admin, dto({ invoiceType: 3, woIds: [A, Z], includeZero: true }))
-      expect(await linesOf(res.invoices[0].id)).toEqual([line(Z, SVC_DELIVERY), line(A, SVC_PDI)])
+      expect(await linesOf(res.invoices[0].id)).toEqual(byWo([line(Z, SVC_DELIVERY), line(A, SVC_PDI)]))
     }))
 
   it('individual: tipo 1, a nombre del autor de la WO (D14), fechas y PO de la WO, log de quien hizo clic', () =>

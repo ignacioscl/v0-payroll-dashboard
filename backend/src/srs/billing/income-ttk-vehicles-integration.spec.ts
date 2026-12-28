@@ -1,7 +1,5 @@
 /**
- * Income by Dealer: facturas TTK y autos de cada servicio, contra la copia local de PROD (`srssui5_srs_20261107` en
- * 127.0.0.1:3307): I1–I3 de plans/plan-income-by-dealer-ttk-y-autos/PLAN.md T7. Solo lecturas. Se salta solo, con aviso, si
- * la base no es la copia local. Los dealers se buscan por nombre; los números fijos son los certificados en el plan y en la
+ * Income by Dealer: facturas TTK y autos de cada servicio, contra la copia local de PROD: I1–I3 de plans/plan-income-by-dealer-ttk-y-autos/PLAN.md T7. Solo lecturas. Sin la base, o si le falta algo, falla. Los dealers se buscan por nombre; los números fijos son los certificados en el plan y en la
  * review de GPT (Pompano, octubre 2026). En el código de PRO no hay nada fijo.
  */
 import 'dotenv/config'
@@ -19,11 +17,9 @@ import { SrsPermissionRepository } from 'src/srs/auth/srs-permission.repository'
 import { toCents } from 'src/srs/shared/kpi/srs-kpi-cents'
 import { SrsBillingModule } from './srs-billing.module'
 import { BillingKpiService } from './service/billing-kpi.service'
+import { localCopy } from 'src/testing/local-copy'
 
-const LOCAL_COPY = 'srssui5_srs_20261107'
-const ready = process.env.DB_DATABASE === LOCAL_COPY && process.env.DB_PORT === '3307'
-if (!ready) console.warn(`SKIPPED income-ttk-vehicles-integration.spec.ts: la base no es la copia local ${LOCAL_COPY} en 127.0.0.1:3307`)
-const describeIf = ready ? describe : describe.skip
+localCopy()
 
 const GC = 188
 const AUTO_WAX = 79
@@ -37,7 +33,7 @@ const ctxGc: SrsContext = { idUsuario: 0, idUsuarioRolrel: null, idRol: 2, idDea
 const ctxAutoWax: SrsContext = { ...ctxGc, idUsuario: AUTO_WAX_ADMIN, idDealerProvider: AUTO_WAX }
 const ctxRestricted: SrsContext = { ...ctxAutoWax, idUsuario: AUTO_WAX_RESTRICTED, idRol: 5 }
 
-describeIf('Income by Dealer: facturas TTK y autos — integración contra la copia local (solo lectura)', () => {
+describe('Income by Dealer: facturas TTK y autos — integración contra la copia local (solo lectura)', () => {
   let moduleRef: TestingModule
   let srs: DataSource
   let service: BillingKpiService

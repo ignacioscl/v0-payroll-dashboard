@@ -1,9 +1,10 @@
 /**
- * Schedule Billing (plans/plan-schedule-billing-v0, §12): el job contra la copia local de PROD del 04/12
- * (`srssui5_srs_20261204` en 127.0.0.1:3307) y su base de jobs, **con la migration 043 aplicada**. Genera invoices de
- * verdad para la noche del 04/12 (la copia es de ese día y el cron de esa noche no llegó a correr) y **deja todo como
- * estaba**: borra lo que crea al terminar cada prueba y otra vez en `afterAll`, y devuelve el Lock Date y la fecha de
- * alta que cambia por otra conexión.
+ * Schedule Billing (plans/plan-schedule-billing-v0, §12): el job contra la copia local de PROD y su base de jobs, **con la migration 043 aplicada**. Genera
+ * invoices de verdad y **deja todo como estaba**: borra lo que crea al terminar cada prueba y otra vez en `afterAll`, y devuelve el
+ * Lock Date y las fechas de alta que cambia por otra conexión.
+ *
+ * La noche no es una fija, porque el job local o PROD ya la facturaron: se pasan las WO del último día de estos dealers al día
+ * siguiente, con sus invoices apagadas mientras dura la prueba, y se corre esa noche.
  *
  * Reglas de la copia que usa:
  * - 155 (dealer 931, empresa 79, «by Services» con servicio fijo, sin emails) y 153 (dealer 861, sin servicio, con
@@ -11,8 +12,7 @@
  * - 159 (dealer 204, autor 9339, operativo): con el Lock Date del dealer puesto, `blocked`;
  * - 8 (dealer fuera de la empresa): `skipped`, sin mail.
  *
- * El mail no sale nunca: sin `SCHEDULE_BILLING_DELIVERY_ENABLED` el job no llama al PHP (`suppressed`, D10).
- * Se salta solo, con aviso, si la base no es esa copia o falta la 043.
+ * El mail no sale nunca: sin `SCHEDULE_BILLING_DELIVERY_ENABLED` el job no llama al PHP (`suppressed`, D10). Sin la base, o si le falta algo, falla.
  */
 import 'dotenv/config'
 import { ConfigModule } from '@nestjs/config'
@@ -34,37 +34,28 @@ import type { JobContext } from 'src/jobs/job.interface'
 import { msgLogSchedule } from 'src/features/srs-invoice-statement/service/wo-invoice-facade.service'
 import { ScheduleBillingJob } from './schedule-billing.job'
 import { ScheduleBillingModule } from './schedule-billing.module'
+import { NO_MARK, clearPending, localCopy, pendingMark } from 'src/testing/local-copy'
 
-const LOCAL_COPY = 'srssui5_srs_20261204'
-const JOBS_DB = process.env.JOBS_DB_DATABASE ?? ''
-/** Las dos bases tienen que ser copias locales: la de negocio, esa copia; la de jobs, una con fecha (nunca la de PROD). */
-const copyOk =
-  ['127.0.0.1', 'localhost'].includes(String(process.env.DB_HOST)) &&
-  process.env.DB_PORT === '3307' &&
-  process.env.DB_DATABASE === LOCAL_COPY &&
-  /^srssui5_srs_jobs_\d{8}$/.test(JOBS_DB)
-if (!copyOk) {
-  console.warn(
-    `SKIPPED schedule-billing-integration.spec.ts: las bases no son la copia local ${LOCAL_COPY} y una base de jobs local con fecha en 127.0.0.1:3307.`,
-  )
-}
-const describeIf = copyOk ? describe : describe.skip
+const { jobsDb: JOBS_DB } = localCopy()
 
-const DATE = '2026-12-04'
+/** La noche de la prueba: el día siguiente al último con WO de estos dealers. Nadie la facturó todavía. */
+let DATE = ''
+let NEXT_DATE = ''
+const DEALERS = [931, 861, 204]
 const PROV = 79
 const R_FIXED = 155 // dealer 931, servicio 148112, autor 9339, sin emails
 const R_BY_SERVICES = 153 // dealer 861, sin servicio, con emails
 const R_BLOCKED = 159 // dealer 204, autor 9339
 const R_OUTSIDE = 8 // dealer fuera de la empresa
 const DEALER_BLOCKED = 204
-const R_CUTOFF = 157 // dealer 204, dept 14723, servicio 147769 (18 WO del 04/12)
+const R_CUTOFF = 157 // dealer 204, dept 14723, servicio 147769
 /** Usuario activo sin Admin ni permisos 75 / 138 sobre el dealer 204: el Lock Date lo frena. */
 const OPERATIVE_NO_FREEZE = 11253
 const OUR_RULES = [R_FIXED, R_BY_SERVICES, R_BLOCKED, R_OUTSIDE, R_CUTOFF]
 /** Tablas de legacy que el job no puede tocar (§8.6): cuenta de filas antes y después. */
 const UNTOUCHED = ['INVOICE', 'INVOICE_SERVICE_REL', 'INVOICE_STATEMENT_SCHEDULE', 'DEALER_REL', 'BILLING', 'BILLING_WO_REL', 'CONTRATISTA', 'CAR']
 
-describeIf('schedule-billing — el job contra la copia local', () => {
+describe('schedule-billing — el job contra la copia local', () => {
   jest.setTimeout(300_000)
   let moduleRef: TestingModule
   /** Otra conexión, fuera de las transacciones del job: prepara datos, mira y limpia. */
@@ -75,6 +66,9 @@ describeIf('schedule-billing — el job contra la copia local', () => {
   let jobRuns: JobRunService
   let jobLogs: JobRunLogService
   let migrated = false
+  let pending = NO_MARK
+  let movedWos: Array<{ id: number; fechaAlta: string }> = []
+  let turnedOff: number[] = []
   /** Hasta leer el máximo no hay nada nuestro que borrar: con `null`, la limpieza no toca nada. */
   let maxStatementBefore: number | null = null
   /** Las corridas que crea la prueba: lo único que se borra de la base de jobs. */
@@ -167,10 +161,7 @@ describeIf('schedule-billing — el job contra la copia local', () => {
       [JOBS_DB],
     )
     migrated = Number(t.n) === 1
-    if (!migrated) {
-      console.warn('SKIPPED schedule-billing-integration.spec.ts: falta la migration 043 en la base de jobs local.')
-      return
-    }
+    if (!migrated) throw new Error('A la base de jobs local le falta SCHEDULE_BILLING_RUN: corré la migration 043')
     moduleRef = await Test.createTestingModule({
       imports: [
         ConfigModule.forRoot({ load: [configuration], isGlobal: true }),
@@ -192,7 +183,14 @@ describeIf('schedule-billing — el job contra la copia local', () => {
 
     const [max]: Array<{ m: unknown }> = await other.query('SELECT COALESCE(MAX(id), 0) AS m FROM INVOICE_STATEMENT')
     maxStatementBefore = Number(max.m)
-    // Ninguna de nuestras reglas tiene invoices de ese período (el cron del 04/12 no corrió en la copia).
+    const [last]: Array<{ d: string; date: string; next: string }> = await other.query(
+      `SELECT DATE_FORMAT(m, '%Y-%m-%d') AS d, DATE_FORMAT(m + INTERVAL 1 DAY, '%Y-%m-%d') AS date, DATE_FORMAT(m + INTERVAL 2 DAY, '%Y-%m-%d') AS next
+         FROM (SELECT DATE(MAX(i.fecha_alta)) AS m FROM INVOICE i JOIN DEPARTMENT dp ON dp.id = i.id_department
+                WHERE i.id_dealer_provider = ? AND i.estado = 1 AND dp.id_dealer IN (${DEALERS.join(',')})) t`,
+      [PROV],
+    )
+    ;[DATE, NEXT_DATE] = [last.date, last.next]
+    // Ninguna de nuestras reglas tiene invoices de ese período.
     const [pre]: Array<{ n: unknown }> = await other.query(
       `SELECT COUNT(*) AS n FROM INVOICE_STATEMENT WHERE fecha_desde = ? AND fecha_hasta = ?
          AND id_invoice_statement_schedule IN (${OUR_RULES.map(() => '?').join(',')})`,
@@ -205,6 +203,22 @@ describeIf('schedule-billing — el job contra la copia local', () => {
       [DATE, ...OUR_RULES],
     )
     expect(Number(preRuns.n)).toBe(0)
+
+    pending = await pendingMark(other)
+    const wos: Array<{ id: unknown; f: string }> = await other.query(
+      `SELECT i.id, DATE_FORMAT(i.fecha_alta, '%Y-%m-%d %H:%i:%s') AS f FROM INVOICE i JOIN DEPARTMENT dp ON dp.id = i.id_department
+        WHERE i.id_dealer_provider = ? AND i.estado = 1 AND dp.id_dealer IN (${DEALERS.join(',')}) AND i.fecha_alta >= ? AND i.fecha_alta < ?`,
+      [PROV, last.d, DATE],
+    )
+    movedWos = wos.map((w) => ({ id: Number(w.id), fechaAlta: w.f }))
+    const inWos = movedWos.map((w) => w.id).join(',')
+    const active: Array<{ id: unknown }> = await other.query(
+      `SELECT DISTINCT s.id FROM INVOICE_STATEMENT s JOIN INVOICE_STATEMENT_INV_REL r ON r.id_statement = s.id
+        WHERE r.id_invoice IN (${inWos}) AND s.estado = 1`,
+    )
+    turnedOff = active.map((s) => Number(s.id))
+    if (turnedOff.length) await other.query(`UPDATE INVOICE_STATEMENT SET estado = 0 WHERE id IN (${turnedOff.join(',')})`)
+    await other.query(`UPDATE INVOICE SET fecha_alta = fecha_alta + INTERVAL 1 DAY WHERE id IN (${inWos})`)
   }, 300_000)
 
   afterAll(async () => {
@@ -224,7 +238,11 @@ describeIf('schedule-billing — el job contra la copia local', () => {
           other.query('UPDATE INVOICE_STATEMENT_SCHEDULE SET id_author = ? WHERE id = ?', [authorRow!.idAuthor, authorRow!.id]),
         )
       }
+      // Primero la que movió la última prueba, después todas a su día.
       for (const r of restoreAlta) await step(() => other.query('UPDATE INVOICE SET fecha_alta = ? WHERE id = ?', [r.fechaAlta, r.id]))
+      for (const w of movedWos) await step(() => other.query('UPDATE INVOICE SET fecha_alta = ? WHERE id = ?', [w.fechaAlta, w.id]))
+      if (turnedOff.length) await step(() => other.query(`UPDATE INVOICE_STATEMENT SET estado = 1 WHERE id IN (${turnedOff.join(',')})`))
+      await step(() => clearPending(other, pending, { id_statement: turnedOff, id_invoice: movedWos.map((w) => w.id) }))
       await step(purgeRuns)
     }
     await step(() => other?.destroy())
@@ -237,9 +255,7 @@ describeIf('schedule-billing — el job contra la copia local', () => {
     if (errors.length) throw errors[0]
   }, 300_000)
 
-  const itIf = (name: string, fn: () => Promise<void>) => it(name, async () => (migrated ? fn() : undefined))
-
-  itIf('genera con la regla, el período, el autor y su Log; repetir no duplica (D1, D5, D14)', async () => {
+  it('genera con la regla, el período, el autor y su Log; repetir no duplica (D1, D5, D14)', async () => {
     const before = await countRows(UNTOUCHED)
     const res = await job.run({ date: DATE, scheduleIds: [R_FIXED, R_BY_SERVICES] }, await ctx())
     expect(res.itemsFailed).toBe(0)
@@ -271,7 +287,7 @@ describeIf('schedule-billing — el job contra la copia local', () => {
     expect(await countRows(UNTOUCHED)).toEqual(before)
   })
 
-  itIf('una fila perdida después del COMMIT se reconstruye sin generar; tampoco si las invoices se eliminaron (D5)', async () => {
+  it('una fila perdida después del COMMIT se reconstruye sin generar; tampoco si las invoices se eliminaron (D5)', async () => {
     const created = (await createdStatements()).filter((s) => s.schedule === R_FIXED)
     expect(created.length).toBeGreaterThan(0)
     await jobsDb.query('DELETE FROM SCHEDULE_BILLING_RUN WHERE id_schedule = ? AND run_date = ?', [R_FIXED, DATE])
@@ -289,7 +305,7 @@ describeIf('schedule-billing — el job contra la copia local', () => {
     expect(await runs.get(R_FIXED, DATE)).toMatchObject({ status: 'generated', invoices: 0 })
   })
 
-  itIf('Lock Date: la regla queda blocked sin mail y las demás corren; la regla 8 queda skipped sin mail (D4, D6, D7)', async () => {
+  it('Lock Date: la regla queda blocked sin mail y las demás corren; la regla 8 queda skipped sin mail (D4, D6, D7)', async () => {
     const [rel]: Array<{ id: unknown; f: string | null }> = await other.query(
       `SELECT id, DATE_FORMAT(date_freeze, '%Y-%m-%d') AS f FROM DEALER_REL
         WHERE id_dealer_customer = ? AND id_dealer_provider = ? AND estado = 1 ORDER BY fecha_ini, id LIMIT 1`,
@@ -301,7 +317,7 @@ describeIf('schedule-billing — el job contra la copia local', () => {
     const [auth]: Array<{ a: unknown }> = await other.query('SELECT id_author AS a FROM INVOICE_STATEMENT_SCHEDULE WHERE id = ?', [R_BLOCKED])
     authorRow = { id: R_BLOCKED, idAuthor: Number(auth.a) }
     await other.query('UPDATE INVOICE_STATEMENT_SCHEDULE SET id_author = ? WHERE id = ?', [OPERATIVE_NO_FREEZE, R_BLOCKED])
-    await other.query('UPDATE DEALER_REL SET date_freeze = ? WHERE id = ?', ['2026-12-05', freezeRow.id])
+    await other.query('UPDATE DEALER_REL SET date_freeze = ? WHERE id = ?', [NEXT_DATE, freezeRow.id])
     const [chk]: Array<{ r: unknown }> = await other.query('SELECT CHECK_DATE_FREEZE(?, ?, ?, ?) AS r', [
       OPERATIVE_NO_FREEZE,
       DEALER_BLOCKED,
@@ -321,7 +337,7 @@ describeIf('schedule-billing — el job contra la copia local', () => {
     authorRow = null
   })
 
-  itIf('dryRun no escribe nada de negocio ni el registro', async () => {
+  it('dryRun no escribe nada de negocio ni el registro', async () => {
     const tables = ['INVOICE_STATEMENT', 'INVOICE_STATEMENT_INV_REL', 'INVOICE_STATEMENT_SEL_SER_REL', 'LOG_CHANGE', ...UNTOUCHED]
     const before = await countRows(tables)
     const [rb]: Array<{ n: unknown }> = await jobsDb.query('SELECT COUNT(*) AS n FROM SCHEDULE_BILLING_RUN')
@@ -331,16 +347,16 @@ describeIf('schedule-billing — el job contra la copia local', () => {
     expect(Number(ra.n)).toBe(Number(rb.n))
   })
 
-  itIf('una WO dada de alta a las 23:57 de esa noche no entra (D12)', async () => {
+  it('una WO dada de alta a las 23:57 de esa noche no entra (D12)', async () => {
     await purge()
-    // Una WO del filtro de la regla 157 (dealer 204), movida a las 23:57 del 04/12.
+    // Una WO del filtro de la regla 157 (dealer 204), movida a las 23:57 de esa noche.
     const [wo]: Array<{ id: unknown; f: string }> = await other.query(
       `SELECT i.id, DATE_FORMAT(i.fecha_alta, '%Y-%m-%d %H:%i:%s') AS f FROM INVOICE i
          JOIN INVOICE_SERVICE_REL isr ON isr.id_invoice = i.id AND isr.id_service_invoice = 147769
         WHERE i.id_dealer_provider = ? AND i.id_department = 14723 AND i.fecha_alta >= ? AND i.fecha_alta < ?
           AND i.estado = 1 AND i.wo_imported = 0 AND isr.price > 0
         ORDER BY i.id LIMIT 1`,
-      [PROV, DATE, '2026-12-05'],
+      [PROV, DATE, NEXT_DATE],
     )
     expect(wo).toBeDefined()
     restoreAlta.push({ id: Number(wo.id), fechaAlta: wo.f })

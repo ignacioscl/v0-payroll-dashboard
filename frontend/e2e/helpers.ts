@@ -106,9 +106,15 @@ export async function pickDatePreset(page: Page, scope: Locator, preset: string)
 export async function filtersScope(page: Page): Promise<{ scope: Locator; apply: () => Promise<void> }> {
   const openFilters = page.getByRole('button', { name: 'Open filters' })
   const mobile = await openFilters.isVisible()
-  if (mobile) await openFilters.click()
   // La hoja se llama «Filters»; el combo de dealers abre otro `dialog` (su popover) adentro.
   const sheet = page.getByRole('dialog', { name: 'Filters' })
+  if (mobile) {
+    // Recién cargada la página, el botón se ve antes de responder: se insiste hasta que la hoja abre.
+    await expect(async () => {
+      if (!(await sheet.isVisible())) await openFilters.click()
+      await expect(sheet).toBeVisible({ timeout: 3_000 })
+    }).toPass({ timeout: 30_000 })
+  }
   return {
     scope: mobile ? sheet : page.locator('header'),
     apply: async () => {

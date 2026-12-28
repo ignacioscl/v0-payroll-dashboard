@@ -1,11 +1,9 @@
 /**
- * Integración de Expenses contra la copia local de PROD (`srssui5_srs_20261030` en 127.0.0.1:3307), T10.5 del
+ * Integración de Expenses contra la copia local de PROD, T10.5 del
  * plan. Todo corre en una transacción que se deshace al final de cada test (runInTransaction + un error propio):
- * nada queda grabado. Se salta solo, con aviso, si la base no es la copia local o si la migration 020 todavía no
- * se corrió (SHOW TABLES LIKE 'EXP_EXPENSE_GROUP' vacío).
+ * nada queda grabado. Sin la base, o si le falta algo, falla.
  */
 import 'dotenv/config'
-import { execSync } from 'child_process'
 import { PassThrough } from 'stream'
 import ExcelJS from 'exceljs'
 import type { Response } from 'express'
@@ -38,37 +36,9 @@ import { SrsLogChangeModule } from 'src/features/srs-log-change/srs-log-change.m
 import { EXPENSE_ESTADO_RETIRED, msgPercentsSum, msgSumOver100, MSG_BRANCH_OUT_OF_SCOPE, MSG_SOME_BRANCHES_OUTSIDE } from './rules/expense-rules'
 import { ExpenseFacadeService } from './service/expense-facade.service'
 import { SrsExpenseModule } from './srs-expense.module'
+import { assertTable, localCopy } from 'src/testing/local-copy'
 
-const LOCAL_COPY = 'srssui5_srs_20261030'
-
-/** Sin escribir en la base: solo SHOW TABLES, por el contenedor local o el cliente de Homebrew. */
-function migration020Applied(): boolean {
-  if (process.env.DB_DATABASE !== LOCAL_COPY || process.env.DB_PORT !== '3307') return false
-  const sql = `SHOW TABLES LIKE 'EXP_EXPENSE_GROUP'`
-  const attempts = [
-    `docker exec srs-mariadb mysql -u${process.env.DB_USERNAME} -p${process.env.DB_PASSWORD} ${LOCAL_COPY} -N -e "${sql}"`,
-    `/opt/homebrew/opt/mysql@8.0/bin/mysql -h 127.0.0.1 -P 3307 -u${process.env.DB_USERNAME} -p${process.env.DB_PASSWORD} ${LOCAL_COPY} -N -e "${sql}"`,
-  ]
-  for (const cmd of attempts) {
-    try {
-      const out = execSync(cmd, { stdio: ['ignore', 'pipe', 'ignore'], timeout: 15000 }).toString()
-      if (out.includes('EXP_EXPENSE_GROUP')) return true
-      return false
-    } catch {
-      // probar el siguiente cliente
-    }
-  }
-  return false
-}
-
-const ready = migration020Applied()
-if (!ready) {
-  console.warn(
-    `SKIPPED expense-integration.spec.ts: la base no es la copia local ${LOCAL_COPY} en 127.0.0.1:3307 o la migration 020 ` +
-      `(EXP_EXPENSE_GROUP) todavía no se corrió. Correrla: docker exec -i srs-mariadb mysql -usrssui5_srs -p... ${LOCAL_COPY} < public/sql/migrations/020_expenses_pro.sql`,
-  )
-}
-const describeIf = ready ? describe : describe.skip
+localCopy()
 
 /** Fixtures de la copia del 30/10 (Auto Wax = 79). */
 const PROVIDER = 79
@@ -145,7 +115,7 @@ async function sheetRows(buffer: Buffer, sheet: string): Promise<unknown[][]> {
   return rows
 }
 
-describeIf('Expenses — integración contra la copia local (transacción que se deshace)', () => {
+describe('Expenses — integración contra la copia local (transacción que se deshace)', () => {
   let moduleRef: TestingModule
   let db: DataSource
   let facade: ExpenseFacadeService
@@ -176,9 +146,10 @@ describeIf('Expenses — integración contra la copia local (transacción que se
     })
       // Los permisos (ROL_ACCION) se prueban aparte; acá se prueban empresa, alcance de dealers y plata.
       .overrideProvider(SrsPermissionRepository)
-      .useValue({ userHasRolAccion: async () => true, assertRolAccion: async () => undefined })
+      .useValue({ userHasRolAccion: async () => true, assertRolAccion: async () => undefined, isExternalSession: async () => false })
       .compile()
     db = moduleRef.get(DataSource)
+    await assertTable(db, 'EXP_EXPENSE_GROUP', '020')
     facade = moduleRef.get(ExpenseFacadeService)
     reportService = moduleRef.get(ExpenseReportService)
     report = moduleRef.get(ExpenseReportRepository)
@@ -669,7 +640,7 @@ describeIf('Expenses — integración contra la copia local (transacción que se
       expect(info[0]).toEqual(['Field', 'Value'])
       expect(info.some((r) => r[0] === 'Screen' && r[1] === 'Expenses › Expenses List')).toBe(true)
       const data = await sheetRows(buffer(), 'Expenses')
-      expect(data[1]).toEqual(['Date', 'Company', 'Category', 'Dealer', 'Amount', 'Assigned to', 'Created by', 'Status', 'Description', 'Receipt #', 'Notes'])
+      expect(data[1]).toEqual(['Date', 'Company', 'Category', 'Dealer', 'Amount', 'Assigned to', 'Deducted from', 'Created by', 'Status', 'Description', 'Receipt #', 'Notes'])
       expect(data.length - 2).toBeGreaterThanOrEqual(3)
     }))
 

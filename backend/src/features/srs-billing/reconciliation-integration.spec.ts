@@ -1,14 +1,13 @@
 /**
  * Billing › Reconciliations (plans/plan-reconciliations-v0, T5, T6 y T11.2): las escrituras de Nest contra la copia
- * local de PROD del 12/11 (`srssui5_srs_20261112` en 127.0.0.1:3307), con las migrations 037 y 038 aplicadas.
+ * local de PROD, con las migrations 037 y 038 aplicadas.
  * **Escribe y deja todo como estaba:**
  * - lo que se puede deshacer corre dentro de una transacción de afuera que se revierte siempre (`inRollback`);
  * - lo que necesita transacciones reales (dos a la vez, borrar el cheque 22341) borra lo que crea al terminar, devuelve
  *   las filas que borró con sus mismos ids y recalcula el estado de pago de lo que tocó.
  *
- * Datos (Auto Wax, empresa 79, dealer 664): invoices de WO de octubre/noviembre 2026 sin cobrar (611884 con 31 líneas,
- * 612699 con 20), una individual (603766), una Generic sin horas (612531) y una TTK (613846). El admin 76 (Admin
- * Company de la 79). Se salta solo, con aviso, si la base no es esa copia o le faltan las migrations.
+ * Datos (Auto Wax, empresa 79, dealer 664): dos invoices de WO con diez líneas o más, una individual, una Generic sin horas y una
+ * TTK, las cinco sin cobrar. El admin 76 (Admin Company de la 79). Sin la base, o si le falta algo, falla.
  */
 import 'dotenv/config'
 import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common'
@@ -31,20 +30,21 @@ import { ReconciliationConflictError, ReconciliationFieldError } from './reconci
 import { MSG_COMPLETE_EMPTY, MSG_ITEM_REPEATED, MSG_WHOLE_AND_LINES, MSG_WHOLE_ONLY, ReconciliationFacadeService } from './service/reconciliation-facade.service'
 import { ReconciliationRulesRepository } from './repository/reconciliation-rules.repository'
 import { SrsBillingFeatureModule } from './srs-billing.module'
+import { NO_MARK, localCopy } from 'src/testing/local-copy'
 
-const LOCAL_COPY = 'srssui5_srs_20261112'
-const ready = process.env.DB_DATABASE === LOCAL_COPY && process.env.DB_PORT === '3307'
-if (!ready) console.warn(`SKIPPED reconciliation-integration.spec.ts: la base no es la copia local ${LOCAL_COPY} en 127.0.0.1:3307.`)
-const describeIf = ready ? describe : describe.skip
+localCopy()
 
 const PROV = 79
 const DEALER = 664
-const WO1 = 611884
-const WO2 = 612699
-const IND = 603766
-const GEN = 612531
-const TTK = 613846
-const TTK_LINE = 3825303
+/** Sin ningún cobro, elegidas en el `beforeAll`: las que se escriben acá se cobran en PROD al tiempo. */
+let WO1 = 0 // by Services, la que más líneas tiene
+let WO2 = 0 // by Services, la segunda
+let IND = 0 // individual
+let GEN = 0 // Generic sin horas
+let TTK = 0
+let TTK_LINE = 0
+let WO1_NRO = ''
+let WO2_NRO = ''
 const OTHER_DEALER_INV = 617482 // dealer 353 de la 79
 const FOREIGN_INV = 617522 // empresa 188
 const GEN_PAID_BY_LINES = 595724 // dealer 290: Generic cobrada por todas sus líneas libres (D21)
@@ -96,7 +96,7 @@ async function caught(p: Promise<unknown>): Promise<any> {
 let seq = 0
 const checkNumber = () => `9${Date.now() % 1_000_000_000}${seq++}`
 
-describeIf('Reconciliations — las escrituras contra la copia local', () => {
+describe('Reconciliations — las escrituras contra la copia local', () => {
   jest.setTimeout(300_000)
   let moduleRef: TestingModule
   let db: DataSource
@@ -107,8 +107,8 @@ describeIf('Reconciliations — las escrituras contra la copia local', () => {
   let writer: PaymentStatusWriter
   const created = new Set<number>()
   const touchedInvoices = new Set<number>()
-  let maxPendingBefore = 0
-  let maxLogBefore = 0
+  let maxPendingBefore = NO_MARK
+  let maxLogBefore = NO_MARK
   const lines: Record<number, number[]> = {}
 
   const start = (ctx = AW, patch: Record<string, unknown> = {}) =>
@@ -157,6 +157,34 @@ describeIf('Reconciliations — las escrituras contra la copia local', () => {
     maxPendingBefore = Number(p.m)
     const [l]: Array<{ m: unknown }> = await other.query('SELECT COALESCE(MAX(id), 0) AS m FROM LOG_CHANGE')
     maxLogBefore = Number(l.m)
+    const unpaid: Array<{ id: unknown; nro: string; t: unknown; n: unknown; hours: unknown }> = await other.query(
+      `SELECT s.id, s.full_nro AS nro, s.statement_type AS t, COUNT(r.id) AS n, COUNT(r.id_employee_work) AS hours
+         FROM INVOICE_STATEMENT s JOIN INVOICE_STATEMENT_INV_REL r ON r.id_statement = s.id
+         -- Con su estado ya calculado: la limpieza lo recalcula y no tiene que agregar una fila que no estaba.
+         JOIN INVOICE_STATEMENT_PAY_STATUS p ON p.id_statement = s.id AND p.payment_status = 0
+        WHERE s.id_dealer_provider = ? AND s.id_dealer = ? AND s.estado = 1 AND s.fecha_desde >= '2026-10-01'
+          AND s.statement_type IN (1, 2, 5, 6) AND GET_STATEMENT_PAYMENT_STATUS(s.id) = 0
+          AND NOT EXISTS (SELECT 1 FROM BILLING_WO_REL bw WHERE bw.id_statement = s.id)
+          AND NOT EXISTS (SELECT 1 FROM BILLING_WO_REL bw JOIN INVOICE_STATEMENT_INV_REL x ON x.id = bw.id_statement_inv_rel WHERE x.id_statement = s.id)
+          AND GET_TOTAL_BY_STATEMENT(s.id, s.discount, NULL, s.discount_type, NULL) > 0
+        GROUP BY s.id ORDER BY n DESC, s.id DESC`,
+      [PROV, DEALER],
+    )
+    const pick = (type: number, what: string, ok: (r: (typeof unpaid)[number]) => boolean = () => true, skip = 0) => {
+      const found = unpaid.filter((r) => Number(r.t) === type && ok(r))[skip]
+      if (!found) throw new Error(`El dealer ${DEALER} no tiene en la copia ${what} sin cobrar`)
+      return found
+    }
+    const [first, second] = [0, 1].map((skip) => pick(2, 'dos invoices «by Services» con diez líneas', (r) => Number(r.n) >= 10, skip))
+    ;[WO1, WO1_NRO, WO2, WO2_NRO] = [Number(first.id), first.nro, Number(second.id), second.nro]
+    IND = Number(pick(1, 'una individual').id)
+    GEN = Number(pick(6, 'una Generic sin horas', (r) => Number(r.hours) === 0).id)
+    TTK = Number(pick(5, 'una TTK', (r) => Number(r.hours) > 0).id)
+    const [punch]: Array<{ id: unknown }> = await other.query(
+      'SELECT id FROM INVOICE_STATEMENT_INV_REL WHERE id_statement = ? AND id_employee_work IS NOT NULL ORDER BY id LIMIT 1',
+      [TTK],
+    )
+    TTK_LINE = Number(punch.id)
     for (const sid of [WO1, WO2]) {
       const rows: Array<{ id: unknown }> = await other.query('SELECT id FROM INVOICE_STATEMENT_INV_REL WHERE id_statement = ? ORDER BY id', [sid])
       lines[sid] = rows.map((r) => Number(r.id))
@@ -464,24 +492,24 @@ describeIf('Reconciliations — las escrituras contra la copia local', () => {
       const find = async (q: string, idBilling?: number) =>
         (await screen.openInvoices(AW, { idDealer: DEALER, q, ...(idBilling ? { idBilling } : {}) } as any)).results
       const [wholeRow] = await rowsOf(check.id)
-      expect((await find('CPP50280', check.id)).find((r) => r.idStatement === WO1)).toMatchObject({
+      expect((await find(WO1_NRO, check.id)).find((r) => r.idStatement === WO1)).toMatchObject({
         inThisCheck: 'whole',
         idBillingWoRel: Number(wholeRow.id),
         open: 0,
       })
-      expect((await find('CPP50359', check.id)).find((r) => r.idStatement === WO2)).toMatchObject({
+      expect((await find(WO2_NRO, check.id)).find((r) => r.idStatement === WO2)).toMatchObject({
         inThisCheck: 'lines',
         hasPaidLines: true,
         idBillingWoRel: null,
       })
       // Sin el cheque (otra pantalla, otro cheque), la entera cobrada ya no se ofrece.
-      expect((await find('CPP50280')).find((r) => r.idStatement === WO1)).toBeUndefined()
+      expect((await find(WO1_NRO)).find((r) => r.idStatement === WO1)).toBeUndefined()
       // Un cheque de otro dealer no se puede usar para ver estas invoices.
       const otherDealerCheck: Array<{ id: unknown }> = await db.query(
         'SELECT id FROM BILLING WHERE id_dealer_provider = ? AND id_dealer <> ? AND estado = 1 AND is_partial = 0 LIMIT 1',
         [PROV, DEALER],
       )
-      expect(await caught(find('CPP50280', Number(otherDealerCheck[0].id)))).toBeInstanceOf(NotFoundException)
+      expect(await caught(find(WO1_NRO, Number(otherDealerCheck[0].id)))).toBeInstanceOf(NotFoundException)
     })
   })
 
@@ -491,7 +519,7 @@ describeIf('Reconciliations — las escrituras contra la copia local', () => {
       [WO1],
     )
     const ids = async (dateFrom: string, dateTo: string) =>
-      (await screen.openInvoices(AW, { idDealer: DEALER, q: 'CPP50280', dateFrom, dateTo } as any)).results.map((r) => r.idStatement)
+      (await screen.openInvoices(AW, { idDealer: DEALER, q: WO1_NRO, dateFrom, dateTo } as any)).results.map((r) => r.idStatement)
     expect(await ids(String(inv.d), String(inv.h))).toContain(WO1)
     // Un día de menos en cualquier punta deja la invoice afuera (la misma regla que Invoices: Date From ≥ y Date To ≤).
     const next = (d: string) => new Date(Date.parse(`${d}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10)

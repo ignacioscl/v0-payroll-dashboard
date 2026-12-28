@@ -1,17 +1,13 @@
 /**
- * Expense Piecework (plans/plan-reunion-juan-18-11, temas 3 y 4, D4–D8), camino entero contra la copia local de PROD
- * del 12/11 (`srssui5_srs_20261112` en 127.0.0.1:3307) con la migration 032: la tabla de WO del modal, el alta, el
+ * Expense Piecework (plans/plan-reunion-juan-18-11, temas 3 y 4, D4–D8), camino entero contra la copia local de PROD con la migration 032: la tabla de WO del modal, el alta, el
  * Monthly Closing de ese mes, la edición, el borrado y el Restore. Vendor: Francol Services LLC (6985, Auto Wax).
  *
  * A diferencia de expense-integration.spec.ts, ESCRIBE de verdad (el Monthly Closing lee por otra conexión y no vería
  * una transacción abierta). Todo lo que crea lo borra en el afterAll, también si falla algo: las filas de
  * EXP_EXPENSE_PIECEWORK_WO, EXP_EXPENSE, EXP_EXPENSE_GROUP y LOG_GENERIC de esas expenses, y la compañía y la
- * categoría creadas al vuelo si no existían antes. No toca nada que no haya creado.
- *
- * Se salta solo, con aviso, si la base no es esa copia o si la migration 032 no se corrió.
+ * categoría creadas al vuelo si no existían antes. No toca nada que no haya creado. Sin la base, o si le falta algo, falla.
  */
 import 'dotenv/config'
-import { execSync } from 'child_process'
 import { ConflictException, ForbiddenException } from '@nestjs/common'
 import { ConfigModule } from '@nestjs/config'
 import { Test, TestingModule } from '@nestjs/testing'
@@ -50,37 +46,9 @@ import { toCents } from './rules/expense-rules'
 import { ExpenseFacadeService } from './service/expense-facade.service'
 import { ExpensePieceworkService, PieceworkWorkOrderDto } from './service/expense-piecework.service'
 import { SrsExpenseModule } from './srs-expense.module'
+import { NO_MARK, assertTable, localCopy } from 'src/testing/local-copy'
 
-const LOCAL_COPY = 'srssui5_srs_20261112'
-
-/** Sin escribir en la base: solo SHOW TABLES, por el cliente de Homebrew o el contenedor local. */
-function migration032Applied(): boolean {
-  if (process.env.DB_DATABASE !== LOCAL_COPY || process.env.DB_PORT !== '3307') return false
-  const sql = `SHOW TABLES LIKE 'EXP_EXPENSE_PIECEWORK_WO'`
-  const env = { ...process.env, MYSQL_PWD: process.env.DB_PASSWORD ?? '' }
-  const attempts = [
-    `/opt/homebrew/opt/mysql@8.0/bin/mysql -h 127.0.0.1 -P 3307 -u${process.env.DB_USERNAME} ${LOCAL_COPY} -N -e "${sql}"`,
-    `docker exec -e MYSQL_PWD srs-mariadb mysql -u${process.env.DB_USERNAME} ${LOCAL_COPY} -N -e "${sql}"`,
-  ]
-  for (const cmd of attempts) {
-    try {
-      const out = execSync(cmd, { stdio: ['ignore', 'pipe', 'ignore'], timeout: 15000, env }).toString()
-      return out.includes('EXP_EXPENSE_PIECEWORK_WO')
-    } catch {
-      // probar el siguiente cliente
-    }
-  }
-  return false
-}
-
-const ready = migration032Applied()
-if (!ready) {
-  console.warn(
-    `SKIPPED expense-piecework-integration.spec.ts: la base no es la copia local ${LOCAL_COPY} en 127.0.0.1:3307 o la ` +
-      `migration 032 (EXP_EXPENSE_PIECEWORK_WO) todavía no se corrió.`,
-  )
-}
-const describeIf = ready ? describe : describe.skip
+localCopy()
 
 const PROVIDER = 79 // Auto Wax
 const ADMIN_USER = 76 // Javier Maldonado, Admin Company de Auto Wax
@@ -142,7 +110,7 @@ interface ServiceRow {
   cents: number
 }
 
-describeIf('Expense Piecework — camino entero contra la copia local (escribe y limpia)', () => {
+describe('Expense Piecework — camino entero contra la copia local (escribe y limpia)', () => {
   let moduleRef: TestingModule
   let db: DataSource
   let srs: DataSource
@@ -154,7 +122,7 @@ describeIf('Expense Piecework — camino entero contra la copia local (escribe y
   let allDealers: string
 
   // Lo que había antes, para limpiar solo lo creado.
-  let maxPieceworkRowId = 0
+  let maxPieceworkRowId = NO_MARK
   let catalogBefore: { id: number; estado: number }[] = []
   const createdExpenseIds = new Set<number>()
   const createdGroupIds = new Set<number>()
@@ -210,6 +178,8 @@ describeIf('Expense Piecework — camino entero contra la copia local (escribe y
       .filter((r) => r.cents !== 0)
   }
 
+  let wasVendor: number | null = null
+
   beforeAll(async () => {
     initializeTransactionalContext()
     moduleRef = await Test.createTestingModule({
@@ -225,6 +195,11 @@ describeIf('Expense Piecework — camino entero contra la copia local (escribe y
       ],
     }).compile()
     db = moduleRef.get(DataSource)
+    await assertTable(db, 'EXP_EXPENSE_PIECEWORK_WO', '032')
+    // Quién es vendor cambia en PROD: la prueba lo marca y el afterAll lo devuelve.
+    const [vendorRow]: { v: unknown }[] = await db.query('SELECT is_vendor AS v FROM usuarios WHERE id_usuario = ?', [FRANCOL])
+    wasVendor = Number(vendorRow.v)
+    await db.query('UPDATE usuarios SET is_vendor = 1 WHERE id_usuario = ?', [FRANCOL])
     srs = moduleRef.get(`${SRS_CONNECTION}DataSource`) as DataSource
     facade = moduleRef.get(ExpenseFacadeService)
     piecework = moduleRef.get(ExpensePieceworkService)
@@ -317,6 +292,7 @@ describeIf('Expense Piecework — camino entero contra la copia local (escribe y
         }
       })
     }
+    if (wasVendor !== null) await step(() => db.query('UPDATE usuarios SET is_vendor = ? WHERE id_usuario = ?', [wasVendor, FRANCOL]))
     await moduleRef?.close()
     if (errors.length) throw errors[0]
   }, 120000)

@@ -25,17 +25,24 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { expect, test } from '@playwright/test'
 import { E2E_MISSING_USER, E2E_MISSING_USER_REASON, LEGACY, legacyLogin, login } from './helpers'
-import { deletedSnapshotsSql, exec, ids, localDbMissing, query, scalar, sqlText } from './local-db'
+import { NO_MARK, addDays, clearPending, deletedSnapshotsSql, exec, ids, lastWorkDay, mustHave, pendingMark, query, requireLocalDb, scalar, sqlText } from './local-db'
 
 test.skip(E2E_MISSING_USER, E2E_MISSING_USER_REASON)
-const dbMissing = localDbMissing()
-test.skip(dbMissing != null, dbMissing ?? '')
+requireLocalDb()
 
 const PROVIDER = 79
+/** Los rangos se eligen al empezar (`setRanges`): los últimos cinco días con trabajo de la copia, que todavía no se facturaron. */
 /** Dealer con muchas WO pendientes en el rango (todas Completed). */
-const D408 = { id: 408, from: '2026-11-09', to: '2026-11-12' }
+const D408 = { id: 408, from: '', to: '' }
 /** Dealer con WO In Transit y Completed pendientes: para los casos de Status. */
-const D169 = { id: 169, from: '2026-11-09', to: '2026-11-12' }
+const D169 = { id: 169, from: '', to: '' }
+/** Dealer con más de 100 servicios en su catálogo: un solo día. */
+const D613 = { id: 613, from: '', to: '' }
+function setRanges() {
+  const to = lastWorkDay(PROVIDER)
+  for (const d of [D408, D169]) Object.assign(d, { from: addDays(to, -4), to })
+  Object.assign(D613, { from: to, to })
+}
 const DEP_845 = 845
 const DEP_846 = 846
 const PDI = 11339
@@ -52,7 +59,7 @@ type Case = {
   department?: number
   services?: number[]
   includeZero: boolean
-  /** Índices de las WO pendientes (por id) que se tildan. */
+  /** Índices de las WO que se tildan, entre las pendientes (por id) que el caso puede facturar. */
   ticked?: number[]
   status?: number[]
 }
@@ -86,7 +93,18 @@ function pendingWos(d: Dealer): number[] {
   ).map((r) => Number(r.id))
 }
 
-let maxStatement = 0
+/** Las pendientes que factura un caso: con alguno de sus servicios y, sin «Include Zero Value», con precio. */
+function billableWos(c: Case): number[] {
+  const wos = before.get(c.dealer.id)!
+  return query(
+    `SELECT DISTINCT id_invoice FROM INVOICE_SERVICE_REL WHERE id_invoice IN (${ids(wos)})
+        ${c.includeZero ? '' : 'AND price > 0'} ${c.services ? `AND id_service_invoice IN (${ids(c.services)})` : ''} ORDER BY id_invoice;`,
+    ['id'],
+  ).map((r) => Number(r.id))
+}
+
+let maxStatement = NO_MARK
+let pending = NO_MARK
 const before = new Map<number, number[]>()
 
 /** Las invoices activas que creó esta corrida para el dealer. */
@@ -148,6 +166,7 @@ function purge() {
      DELETE FROM INVOICE_STATEMENT_PAY_STATUS WHERE id_statement IN (${list});
      DELETE FROM INVOICE_STATEMENT WHERE id IN (${list});`,
   )
+  clearPending(pending, { statements: created })
 }
 
 const results: string[] = []
@@ -158,13 +177,16 @@ test.describe('paridad PRO ↔ legacy al generar', () => {
   test.beforeAll(({}, testInfo) => {
     test.skip(testInfo.project.name !== 'desktop', 'Parity does not depend on the screen size')
     maxStatement = Number(scalar('SELECT COALESCE(MAX(id), 0) FROM INVOICE_STATEMENT;'))
+    pending = pendingMark()
+    setRanges()
     for (const d of [D408, D169]) before.set(d.id, pendingWos(d))
     expect(before.get(D408.id)!.length, 'dealer 408 has pending work orders in the range').toBeGreaterThan(10)
     expect(before.get(D169.id)!.length, 'dealer 169 has pending work orders in the range').toBeGreaterThan(3)
   })
 
   test.afterAll(({}, testInfo) => {
-    if (testInfo.project.name !== 'desktop') return
+    // Sin las WO leídas todavía no se escribió nada.
+    if (testInfo.project.name !== 'desktop' || !before.has(D169.id)) return
     purge()
     for (const d of [D408, D169]) expect(pendingWos(d), `dealer ${d.id}: the work orders are pending again, as before`).toEqual(before.get(d.id))
     const file = resolve(__dirname, '../test-results/wo-to-be-billed-parity.md')
@@ -185,7 +207,8 @@ test.describe('paridad PRO ↔ legacy al generar', () => {
   for (const c of CASES) {
     test(c.name, async ({ page }) => {
       const d = c.dealer
-      const ticked = (c.ticked ?? []).map((i) => before.get(d.id)![i])
+      const billable = c.ticked ? billableWos(c) : []
+      const ticked = (c.ticked ?? []).map((i) => billable[i])
       expect(ticked.every((id) => id != null), 'the ticked work orders exist').toBe(true)
 
       // 1. PRO: lo que manda la pantalla al confirmar «Generate Invoices».
@@ -278,9 +301,10 @@ function restoreWos(rows: Row[]) {
     const set = INVOICE_COLUMNS.filter((c) => c !== 'id').map((c) => `${c} = ${sqlText(row[c])}`).join(', ')
     exec(`UPDATE INVOICE SET ${set} WHERE id = ${Number(row.id)};`)
   }
+  clearPending(pending, { workOrders: rows.map((r) => Number(r.id)) })
 }
 
-let maxLog = 0
+let maxLog = NO_MARK
 /** El log que dejó la acción para esas WO (sin id ni fecha). */
 function newLogs(woIds: number[]) {
   return query(
@@ -292,13 +316,14 @@ function purgeLogs(woIds: number[]) {
   exec(`DELETE FROM LOG_CHANGE WHERE id > ${maxLog} AND id_invoice IN (${ids(woIds)});`)
 }
 
-const D613 = { id: 613, from: '2026-11-12', to: '2026-11-12' }
-/** «Xzilon Treatment» del dealer 613: con su uso en cero queda en el puesto 136 de 146 del catálogo de legacy. */
-const XZILON = 144884
-const WO_INDIVIDUAL = 4416822 // AM50533, dealer 408, un servicio con precio
-const WO_ONLY_ZERO = 4419103 // AM50541, dealer 408, solo un servicio en $0
-const WO_DELETE = 4417467 // AM50534, dealer 408
-const WO_DELETE_TWO = [4417909, 4418087] // AM50535 y AM50536, dealer 408
+/** El servicio que se manda al final del catálogo: el pendiente de ese día con el nombre más tarde en el abecedario. */
+let LAST_SERVICE = 0
+let LAST_SERVICE_NAME = ''
+/** Las WO del dealer 408, elegidas en el `beforeAll` entre las pendientes. */
+let WO_INDIVIDUAL = 0 // un servicio con precio
+let WO_ONLY_ZERO = 0 // solo un servicio en $0
+let WO_DELETE = 0
+let WO_DELETE_TWO: number[] = []
 const WO_BILLED = 4302089 // TOPWO277, ya facturada
 const WO_RO_REQUIRED = 4294534 // MBCW4685, con un servicio que pide RO#
 const API_BILLING = '/api/srs-kpis/billing'
@@ -310,27 +335,53 @@ const row = (name: string, pro: unknown, legacy: unknown, same: boolean, note = 
 
 test.describe('paridad PRO ↔ legacy en la individual, eliminar WO, RO# / PO# y el tope de 100 servicios', () => {
   test.describe.configure({ mode: 'serial' })
-  const touched = [WO_INDIVIDUAL, WO_ONLY_ZERO, WO_DELETE, ...WO_DELETE_TWO, WO_BILLED, WO_RO_REQUIRED]
+  let touched: number[] = []
   let original: Row[] = []
-  let xzilonUse = ''
+  let lastServiceUse = ''
   let pending613: number[] = []
 
   test.beforeAll(({}, testInfo) => {
     test.skip(testInfo.project.name !== 'desktop', 'Parity does not depend on the screen size')
     maxStatement = Number(scalar('SELECT COALESCE(MAX(id), 0) FROM INVOICE_STATEMENT;'))
+    pending = pendingMark()
     maxLog = Number(scalar('SELECT COALESCE(MAX(id), 0) FROM LOG_CHANGE;'))
+    setRanges()
+    const single = query(
+      `SELECT i.id, SUM(isr.price) FROM INVOICE i JOIN INVOICE_SERVICE_REL isr ON isr.id_invoice = i.id
+        WHERE i.id IN (${ids(pendingWos(D408))}) AND WO_HAVE_INVOICE(i.id) = 0 GROUP BY i.id HAVING COUNT(*) = 1 ORDER BY i.id;`,
+      ['id', 'price'],
+    )
+    const priced = single.filter((r) => Number(r.price) > 0).map((r) => Number(r.id))
+    const zero = single.filter((r) => Number(r.price) === 0).map((r) => Number(r.id))
+    mustHave(priced, 3, 'four pending work orders of dealer 408 with one priced service')
+    ;[WO_INDIVIDUAL, WO_DELETE] = priced
+    WO_DELETE_TWO = priced.slice(2, 4)
+    WO_ONLY_ZERO = mustHave(zero, 0, 'pending work order of dealer 408 with one $0 service')
+    touched = [WO_INDIVIDUAL, WO_ONLY_ZERO, WO_DELETE, ...WO_DELETE_TWO, WO_BILLED, WO_RO_REQUIRED]
     original = woRows(touched)
     expect(original.map((r) => Number(r.id))).toEqual([...touched].sort((a, b) => a - b))
-    xzilonUse = String(scalar(`SELECT use_qty FROM INVOICE_SERVICE WHERE id = ${XZILON};`))
     pending613 = pendingWos(D613)
+    const last = mustHave(
+      query(
+        `SELECT sv.id, sv.nombre, sv.use_qty FROM INVOICE_SERVICE sv JOIN INVOICE_SERVICE_REL isr ON isr.id_service_invoice = sv.id
+          WHERE isr.id_invoice IN (${ids(pending613)}) ORDER BY sv.nombre DESC, sv.use_qty LIMIT 1;`,
+        ['id', 'name', 'use'],
+      ),
+      0,
+      'pending service of dealer 613',
+    )
+    LAST_SERVICE = Number(last.id)
+    LAST_SERVICE_NAME = String(last.name)
+    lastServiceUse = String(last.use)
   })
 
   test.afterAll(({}, testInfo) => {
-    if (testInfo.project.name !== 'desktop') return
+    // Sin elegir los datos todavía no se escribió nada.
+    if (testInfo.project.name !== 'desktop' || !LAST_SERVICE) return
     purge()
     restoreWos(original)
     purgeLogs(touched)
-    exec(`UPDATE INVOICE_SERVICE SET use_qty = ${Number(xzilonUse)} WHERE id = ${XZILON};`)
+    exec(`UPDATE INVOICE_SERVICE SET use_qty = ${Number(lastServiceUse)} WHERE id = ${LAST_SERVICE};`)
     expect(woRows(touched), 'the work orders are as before').toEqual(original)
     expect(pendingWos(D613), 'dealer 613 is as before').toEqual(pending613)
     const file = resolve(__dirname, '../test-results/wo-to-be-billed-parity-actions.md')
@@ -349,13 +400,14 @@ test.describe('paridad PRO ↔ legacy en la individual, eliminar WO, RO# / PO# y
   })
 
   for (const c of [
-    { name: 'Invoice individual de una WO con precio', wo: WO_INDIVIDUAL, includeZero: false },
-    { name: 'Invoice individual de una WO solo en $0, con Include Zero Value', wo: WO_ONLY_ZERO, includeZero: true },
+    { name: 'Invoice individual de una WO con precio', wo: () => WO_INDIVIDUAL, includeZero: false },
+    { name: 'Invoice individual de una WO solo en $0, con Include Zero Value', wo: () => WO_ONLY_ZERO, includeZero: true },
   ]) {
     test(c.name, async ({ page }) => {
-      const d = { id: DEALER_OF(c.wo), from: '', to: '' }
+      const wo = c.wo()
+      const d = { id: DEALER_OF(wo), from: '', to: '' }
       await login(page)
-      const proRes = await page.request.post(`${API_BILLING}/wo-to-be-billed/${c.wo}/individual`, { data: { includeZero: c.includeZero }, timeout: 120_000 })
+      const proRes = await page.request.post(`${API_BILLING}/wo-to-be-billed/${wo}/individual`, { data: { includeZero: c.includeZero }, timeout: 120_000 })
       expect(proRes.status(), await proRes.text()).toBe(200)
       const pro = snapshot(d)
       const created = createdActive(d)
@@ -367,7 +419,7 @@ test.describe('paridad PRO ↔ legacy en la individual, eliminar WO, RO# / PO# y
       // Legacy: «Yes, Invoice it!» de la fila manda el formulario del PDF con generate_inv=1 (`printPdf(id, 1)`).
       await legacyLogin(page)
       const legacyRes = await page.request.post(`${LEGACY}/modulos/invoices/php/invoice_pdf.php`, {
-        form: { id_invoice: String(c.wo), ids_invoices: '', generate_inv: '1', exclude_cero: c.includeZero ? '1' : '' },
+        form: { id_invoice: String(wo), ids_invoices: '', generate_inv: '1', exclude_cero: c.includeZero ? '1' : '' },
         timeout: 120_000,
       })
       expect(legacyRes.status()).toBe(200)
@@ -380,29 +432,30 @@ test.describe('paridad PRO ↔ legacy en la individual, eliminar WO, RO# / PO# y
   }
 
   for (const c of [
-    { name: 'Eliminar una WO', wos: [WO_DELETE] },
-    { name: 'Eliminar dos WO tildadas («Delete selected»)', wos: WO_DELETE_TWO },
-    { name: 'Eliminar una WO ya facturada: no se elimina', wos: [WO_BILLED] },
+    { name: 'Eliminar una WO', wos: () => [WO_DELETE] },
+    { name: 'Eliminar dos WO tildadas («Delete selected»)', wos: () => WO_DELETE_TWO },
+    { name: 'Eliminar una WO ya facturada: no se elimina', wos: () => [WO_BILLED] },
   ]) {
     test(c.name, async ({ page }) => {
-      const before = woRows(c.wos)
+      const wos = c.wos()
+      const before = woRows(wos)
       await login(page)
-      const proRes = await page.request.post(`${API_BILLING}/work-orders/delete`, { data: { ids: c.wos, bulk: c.wos.length > 1 } })
+      const proRes = await page.request.post(`${API_BILLING}/work-orders/delete`, { data: { ids: wos, bulk: wos.length > 1 } })
       const proBody = await proRes.json().catch(() => null)
-      const pro = { changes: changes(before, woRows(c.wos)), logs: newLogs(c.wos) }
+      const pro = { changes: changes(before, woRows(wos)), logs: newLogs(wos) }
       restoreWos(before)
-      purgeLogs(c.wos)
+      purgeLogs(wos)
 
       // Legacy: la papelera de la fila y «Delete selected» llaman, de a una, a `deleteInvoice` (`eliminarAllDoWO`).
       await legacyLogin(page)
       const legacyMsgs: string[] = []
-      for (const wo of c.wos) {
+      for (const wo of wos) {
         const res = await page.request.post(`${LEGACY}/modulos/invoices/api/api.invoice.php`, { form: { 'data[tipo]': 'deleteInvoice', 'data[id_invoice]': String(wo) } })
         legacyMsgs.push((await res.text()).slice(0, 200))
       }
-      const legacy = { changes: changes(before, woRows(c.wos)), logs: newLogs(c.wos) }
+      const legacy = { changes: changes(before, woRows(wos)), logs: newLogs(wos) }
       restoreWos(before)
-      purgeLogs(c.wos)
+      purgeLogs(wos)
 
       const same = JSON.stringify(pro) === JSON.stringify(legacy)
       row(c.name, { ...pro, response: proBody }, { ...legacy, response: legacyMsgs }, same)
@@ -411,27 +464,28 @@ test.describe('paridad PRO ↔ legacy en la individual, eliminar WO, RO# / PO# y
   }
 
   for (const c of [
-    { name: 'RO#: escribir «abc1»', wo: WO_DELETE, field: 'ro' as const, value: 'abc1' },
-    { name: 'PO#: escribir «p-9»', wo: WO_DELETE, field: 'po' as const, value: 'p-9' },
-    { name: 'RO# vacío en una WO que lo pide: no se guarda', wo: WO_RO_REQUIRED, field: 'ro' as const, value: '' },
+    { name: 'RO#: escribir «abc1»', wo: () => WO_DELETE, field: 'ro' as const, value: 'abc1' },
+    { name: 'PO#: escribir «p-9»', wo: () => WO_DELETE, field: 'po' as const, value: 'p-9' },
+    { name: 'RO# vacío en una WO que lo pide: no se guarda', wo: () => WO_RO_REQUIRED, field: 'ro' as const, value: '' },
   ]) {
     test(c.name, async ({ page }) => {
-      const before = woRows([c.wo])
+      const wo = c.wo()
+      const before = woRows([wo])
       await login(page)
-      const proRes = await page.request.put(`${API_BILLING}/work-orders/${c.wo}/ro-po`, { data: { field: c.field, value: c.value } })
+      const proRes = await page.request.put(`${API_BILLING}/work-orders/${wo}/ro-po`, { data: { field: c.field, value: c.value } })
       const proStatus = proRes.status()
-      const pro = { changes: changes(before, woRows([c.wo])), logs: newLogs([c.wo]) }
+      const pro = { changes: changes(before, woRows([wo])), logs: newLogs([wo]) }
       restoreWos(before)
-      purgeLogs([c.wo])
+      purgeLogs([wo])
 
       // Legacy: la edición en la celda de la grilla (`api.datatable.edit.php`, `edit_datatable`).
       await legacyLogin(page)
       await page.request.post(`${LEGACY}/modulos/invoices/api/api.datatable.edit.php`, {
-        form: { tipo: 'edit_datatable', id: String(c.wo), column: c.field, value: c.value },
+        form: { tipo: 'edit_datatable', id: String(wo), column: c.field, value: c.value },
       })
-      const legacy = { changes: changes(before, woRows([c.wo])), logs: newLogs([c.wo]) }
+      const legacy = { changes: changes(before, woRows([wo])), logs: newLogs([wo]) }
       restoreWos(before)
-      purgeLogs([c.wo])
+      purgeLogs([wo])
 
       const same = JSON.stringify(pro) === JSON.stringify(legacy)
       row(c.name, { ...pro, status: proStatus }, legacy, same)
@@ -439,8 +493,8 @@ test.describe('paridad PRO ↔ legacy en la individual, eliminar WO, RO# / PO# y
     })
   }
 
-  test('Tope de 100 servicios (D9): «by Services» sin servicio, con un servicio pendiente en el puesto 136 del catálogo', async ({ page }) => {
-    exec(`UPDATE INVOICE_SERVICE SET use_qty = 0 WHERE id = ${XZILON};`)
+  test('Tope de 100 servicios (D9): «by Services» sin servicio, con un servicio pendiente después del puesto 100 del catálogo', async ({ page }) => {
+    exec(`UPDATE INVOICE_SERVICE SET use_qty = 0 WHERE id = ${LAST_SERVICE};`)
     try {
       await login(page)
       const proRes = await page.request.post('/api/srs-kpis/billing/wo-to-be-billed/generate', {
@@ -475,22 +529,22 @@ test.describe('paridad PRO ↔ legacy en la individual, eliminar WO, RO# / PO# y
       const legacy = snapshot(D613)
       purge()
 
-      // Lo esperado (D9): todo igual, salvo la invoice del servicio del puesto 136, que legacy no factura.
-      const proWithoutXzilon = pro.filter((i) => i.service !== String(XZILON))
-      const xzilon = pro.filter((i) => i.service === String(XZILON))
+      // Lo esperado (D9): todo igual, salvo la invoice del servicio que pasa el puesto 100, que legacy no factura.
+      const proWithoutLast = pro.filter((i) => i.service !== String(LAST_SERVICE))
+      const last = pro.filter((i) => i.service === String(LAST_SERVICE))
       const cents = (s: ReturnType<typeof snapshot>) => s.reduce((a, i) => a + i.cents, 0)
       row(
-        'Tope de 100 servicios (D9), dealer 613, 11/12/2026',
+        'Tope de 100 servicios (D9), dealer 613',
         { invoices: pro.length, total: cents(pro) / 100 },
         { invoices: legacy.length, total: cents(legacy) / 100 },
         false,
-        `diferencia esperada: PRO factura también «Xzilon Treatment» (${xzilon.map((i) => i.lines.length)} WO, $${cents(xzilon) / 100}); el resto, igual`,
+        `diferencia esperada: PRO factura también «${LAST_SERVICE_NAME}» (${last.map((i) => i.lines.length)} WO, $${cents(last) / 100}); el resto, igual`,
       )
-      expect(xzilon.length, 'PRO invoices the service past the 100th').toBe(1)
-      expect(legacy.some((i) => i.service === String(XZILON)), 'legacy does not').toBe(false)
-      expect(proWithoutXzilon).toEqual(legacy)
+      expect(last.length, 'PRO invoices the service past the 100th').toBe(1)
+      expect(legacy.some((i) => i.service === String(LAST_SERVICE)), 'legacy does not').toBe(false)
+      expect(proWithoutLast).toEqual(legacy)
     } finally {
-      exec(`UPDATE INVOICE_SERVICE SET use_qty = ${Number(xzilonUse)} WHERE id = ${XZILON};`)
+      exec(`UPDATE INVOICE_SERVICE SET use_qty = ${Number(lastServiceUse)} WHERE id = ${LAST_SERVICE};`)
     }
   })
 })

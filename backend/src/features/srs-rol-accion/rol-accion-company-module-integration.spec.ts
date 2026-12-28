@@ -20,19 +20,17 @@ import { dataSourceOptions } from 'src/typeorm.config'
 import { COMPANY_MODULE_COLUMN } from '../srs-contratista/service/contratista.service'
 import { RolAccionService } from './service/rol-accion.service'
 import { SrsRolAccionModule } from './srs-rol-accion.module'
+import { localCopy } from 'src/testing/local-copy'
 
-const local = process.env.DB_PORT === '3307' && ['127.0.0.1', 'localhost'].includes(process.env.DB_HOST ?? '')
-if (!local) console.warn('SKIPPED rol-accion-company-module-integration.spec.ts: the database is not the local copy')
-const describeIf = local ? describe : describe.skip
+localCopy()
 
 const COMPANIES = [79, 188, 749] // Auto Wax, GC Installations, MOOI
 const CLOSING: Record<string, number> = { monthlyClosing: 151, tintClosing: 152, openInvoices: 153 }
 
-describeIf('Permissions by company check — against the local copy', () => {
+describe('Permissions by company check — against the local copy', () => {
   let moduleRef: TestingModule
   let db: DataSource
   let acciones: RolAccionService
-  let migrated = false
 
   const list = async (idCompanyFilter: number, enabledModules: string[], tipo = 1) =>
     (
@@ -55,8 +53,7 @@ describeIf('Permissions by company check — against the local copy', () => {
     db = moduleRef.get(DataSource)
     acciones = moduleRef.get(RolAccionService)
     const cols: unknown[] = await db.query("SHOW COLUMNS FROM ROL_ACCION LIKE 'company_module'")
-    migrated = cols.length === 1
-    if (!migrated) console.warn('SKIPPED rol-accion-company-module-integration.spec.ts: migration 048 is missing')
+    if (cols.length !== 1) throw new Error('The local copy has no ROL_ACCION.company_module: run migration 048')
   }, 60000)
 
   afterAll(async () => {
@@ -64,7 +61,6 @@ describeIf('Permissions by company check — against the local copy', () => {
   })
 
   it('every company_module of ROL_ACCION is a known module', async () => {
-    if (!migrated) return
     const rows: { m: string }[] = await db.query('SELECT DISTINCT company_module AS m FROM ROL_ACCION WHERE company_module IS NOT NULL')
     expect(rows.length).toBeGreaterThan(0)
     expect(rows.map((r) => r.m).filter((m) => !Object.keys(COMPANY_MODULE_COLUMN).includes(m))).toEqual([])
@@ -74,7 +70,6 @@ describeIf('Permissions by company check — against the local copy', () => {
   const combinations = Array.from({ length: 2 ** keys.length }, (_, n) => keys.filter((_k, i) => n & (1 << i)))
 
   it.each(combinations.map((on) => [on.join(' + ') || 'none', on] as const))('%s: shows exactly those', async (_name, on) => {
-    if (!migrated) return
     for (const company of COMPANIES) {
       expect(closingOf(await list(company, ['expenses', ...on]))).toEqual(on.map((k) => CLOSING[k]).sort())
       if (!on.length) expect(closingOf(await list(company, []))).toEqual([])
@@ -84,7 +79,6 @@ describeIf('Permissions by company check — against the local copy', () => {
   })
 
   it('the rest of the list is the one of the rule of always', async () => {
-    if (!migrated) return
     for (const company of COMPANIES) {
       const rows: { id: number }[] = await db.query(
         `SELECT ra.id FROM ROL_ACCION ra
@@ -106,7 +100,6 @@ describeIf('Permissions by company check — against the local copy', () => {
   })
 
   it('findIdsWithModuleOff: only the ones whose check is off', async () => {
-    if (!migrated) return
     expect((await acciones.findIdsWithModuleOff([1, 151, 152, 153], ['monthlyClosing'])).sort()).toEqual([152, 153])
     expect(await acciones.findIdsWithModuleOff([1], [])).toEqual([])
     expect(await acciones.findIdsWithModuleOff([], [])).toEqual([])

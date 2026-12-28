@@ -1,7 +1,6 @@
 /**
  * Reports › Open Invoices with a weekday «As of» (plans/plan-wo-not-invoiced-y-bug-buscador-recurring, part D; Tammy,
- * Auto Wax, 12/18/2026: before, only Sundays). Against the local copy of PROD of 12/04/2026, read only. Skips itself,
- * with a warning, when the database is not that copy.
+ * Auto Wax, 12/18/2026: before, only Sundays). Against the local copy of PROD of 12/04/2026, read only. Without the database it fails.
  *
  * The date only decides which invoices enter: WO created by that day; TTK and Generic with DATE TO by that day. The
  * money is checked to the cent against an independent control that does not use the engine (GET_STATEMENT_ROW_AMOUNTS
@@ -14,11 +13,9 @@ import { srsDataSourceOptions } from 'src/srs/srs.datasource'
 import { OpenInvoicesRepository, type OpenInvoicesFilter } from './repository/open-invoices.repository'
 import { isValidOpenInvoicesAsOf } from './dto/open-invoices.dto'
 import { moneyToCents } from '../shared/kpi/srs-kpi-row-money'
+import { localCopy } from 'src/testing/local-copy'
 
-const LOCAL_COPY = 'srssui5_srs_20261204'
-const ready = process.env.DB_DATABASE === LOCAL_COPY && process.env.DB_PORT === '3307'
-if (!ready) console.warn(`SKIPPED open-invoices-as-of-weekday-integration.spec.ts: the database is not the local copy ${LOCAL_COPY} on 127.0.0.1:3307`)
-const describeIf = ready ? describe : describe.skip
+localCopy()
 
 const AUTO_WAX = 79
 const AUTO_WAX_ADMIN = 76
@@ -62,7 +59,7 @@ function diffs(a: Map<number, number>, b: Map<number, number>): string[] {
   return out
 }
 
-describeIf('Open Invoices — «As of» on a weekday (local copy, read only)', () => {
+describe('Open Invoices — «As of» on a weekday (local copy, read only)', () => {
   let srs: DataSource
   let repo: OpenInvoicesRepository
 

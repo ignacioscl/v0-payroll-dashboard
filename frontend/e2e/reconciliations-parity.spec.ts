@@ -22,25 +22,26 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
 import { E2E_MISSING_USER, E2E_MISSING_USER_REASON, LEGACY, legacyLogin, login } from './helpers'
-import { exec, ids, localDbMissing, query, scalar, sqlText } from './local-db'
+import { NO_MARK, exec, ids, lastWorkDay, mustHave, query, requireLocalDb, scalar, sqlText, unpaidInvoices } from './local-db'
 
 test.skip(E2E_MISSING_USER, E2E_MISSING_USER_REASON)
-const dbMissing = localDbMissing()
-test.skip(dbMissing != null, dbMissing ?? '')
+requireLocalDb()
 
 const PROVIDER = 79
 const D664 = 664 // AutoNation Chevrolet Pembroke Pines
 const D290 = 290
-const WO1 = 611884 // invoice de WO, 31 líneas
-const WO1_NUMBER = 'CPP50280'
-const WO2 = 612699 // invoice de WO (CPP50359), 20 líneas
-const WO2_LINES = [3820021, 3820022]
-const GEN = 612531 // Generic sin ponchadas
-const GEN_LINE = 3819719
-const TTK = 613846
-const DISCOUNT = 586421 // dealer 290, con descuento
+/** Sin cobrar, elegidas en el `beforeAll`. */
+let WO1 = 0 // invoice de WO
+let WO1_NUMBER = ''
+let WO2 = 0 // otra invoice de WO
+let WO2_LINES: number[] = []
+let GEN = 0 // Generic sin ponchadas
+let GEN_LINE = 0
+let TTK = 0
+let DISCOUNT = 0 // dealer 290, con descuento
+let ready = false
 /** Dos WO de dos invoices distintas, para el filtro de WO (salen por línea). */
-const WOS_FILTER = ['CPP50278', 'CPP50354']
+let WOS_FILTER: string[] = []
 /** Un Check # que el dealer 664 ya tiene. */
 const TAKEN_CHECK = '3400334504'
 
@@ -60,51 +61,57 @@ type Plan = {
   edit?: { checkNumber: string; amount: number; checkDate: string }
   remove?: boolean
 }
-type Case = { name: string; plan?: Plan; duplicate?: boolean; skip?: string; genericPunches?: boolean }
+type Case = { name: string; plan?: () => Plan; duplicate?: boolean; skip?: string; genericPunches?: boolean }
 
 /**
  * Caso 6: la copia no tiene ninguna Generic con ponchadas sin cobrar, así que la prueba crea una con el pedido de la
  * pantalla de Generic de legacy (`generateInvoice`, `public/php/api/modulos/invoice/InvoiceHelper.php`): las ponchadas sin
  * facturar de un Valet del dealer 628, que tiene tarifa (importe > 0). Se borra al terminar.
  */
-const GEN_PUNCH = { dealer: 628, employee: 9956, from: '2026-10-01', to: '2026-11-12' }
-const genericsToDelete: number[] = []
+const GEN_PUNCH = { dealer: 628, employee: 9956, from: '2026-10-01', to: '' }
+let maxStatement = NO_MARK
+/** Las que creó la corrida, por la base y no por la respuesta: legacy puede grabarla y la respuesta perderse. */
+const createdGenerics = () =>
+  query(
+    `SELECT id FROM INVOICE_STATEMENT WHERE id > ${maxStatement} AND id_dealer_provider = ${PROVIDER} AND id_dealer = ${GEN_PUNCH.dealer} AND statement_type = 6;`,
+    ['id'],
+  ).map((r) => Number(r.id))
 
 const TODAY = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(new Date())
 const YESTERDAY = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(new Date(Date.now() - 86_400_000))
 
 const CASES: Case[] = [
-  { name: '1. Invoice entera', plan: { dealer: D664, amount: 500, items: [{ whole: WO1 }] } },
+  { name: '1. Invoice entera', plan: () => ({ dealer: D664, amount: 500, items: [{ whole: WO1 }] }) },
   {
     name: '2. Varias líneas de una invoice de WO',
-    plan: { dealer: D664, amount: 100, items: WO2_LINES.map((line) => ({ line, invoice: WO2 })) },
+    plan: () => ({ dealer: D664, amount: 100, items: WO2_LINES.map((line) => ({ line, invoice: WO2 })) }),
   },
-  { name: '3. Filtro de varias WO (líneas de dos invoices)', plan: { dealer: D664, amount: 100, items: [], wos: WOS_FILTER } },
-  { name: '4. Generic, por línea', plan: { dealer: D664, amount: 50, items: [{ line: GEN_LINE, invoice: GEN, generic: true }] } },
-  { name: '5. TTK entera', plan: { dealer: D664, amount: 1000, items: [{ whole: TTK }] } },
+  { name: '3. Filtro de varias WO (líneas de dos invoices)', plan: () => ({ dealer: D664, amount: 100, items: [], wos: WOS_FILTER }) },
+  { name: '4. Generic, por línea', plan: () => ({ dealer: D664, amount: 50, items: [{ line: GEN_LINE, invoice: GEN, generic: true }] }) },
+  { name: '5. TTK entera', plan: () => ({ dealer: D664, amount: 1000, items: [{ whole: TTK }] }) },
   {
     name: '6. Generic con ponchadas, entera (y PRO no la deja por línea)',
     genericPunches: true,
   },
-  { name: '7. Invoice con descuento', plan: { dealer: D290, amount: 500, items: [{ whole: DISCOUNT }] } },
-  { name: '8. Cheque con saldo, completo', plan: { dealer: D664, amount: 5000, items: [{ whole: WO1 }], complete: true } },
+  { name: '7. Invoice con descuento', plan: () => ({ dealer: D290, amount: 500, items: [{ whole: DISCOUNT }] }) },
+  { name: '8. Cheque con saldo, completo', plan: () => ({ dealer: D664, amount: 5000, items: [{ whole: WO1 }], complete: true }) },
   {
     name: '9. Complete con Balance $0.00 y Notes',
-    plan: { dealer: D664, amount: 'open', notes: 'e2e parity', items: [{ whole: WO1 }], complete: true },
+    plan: () => ({ dealer: D664, amount: 'open', notes: 'e2e parity', items: [{ whole: WO1 }], complete: true }),
   },
   {
     name: '10. Editar un Reconciled (Check #, Amount y Check Date)',
-    plan: { dealer: D664, amount: 300, items: [{ whole: WO1 }], complete: true, edit: { checkNumber: '', amount: 321.5, checkDate: YESTERDAY } },
+    plan: () => ({ dealer: D664, amount: 300, items: [{ whole: WO1 }], complete: true, edit: { checkNumber: '', amount: 321.5, checkDate: YESTERDAY } }),
   },
-  { name: '11. Delete', plan: { dealer: D664, amount: 200, items: [{ whole: WO1 }, ...WO2_LINES.map((line) => ({ line, invoice: WO2 }))], remove: true } },
+  { name: '11. Delete', plan: () => ({ dealer: D664, amount: 200, items: [{ whole: WO1 }, ...WO2_LINES.map((line) => ({ line, invoice: WO2 }))], remove: true }) },
   { name: '12. Check # repetido', duplicate: true },
 ]
 
 // ------------------------------------------------------------------ la base
 
-let maxBilling = 0
-let maxLog = 0
-let maxPending = 0
+let maxBilling = NO_MARK
+let maxLog = NO_MARK
+let maxPending = NO_MARK
 
 function createdChecks(): number[] {
   return query(`SELECT id FROM BILLING WHERE id > ${maxBilling};`, ['id']).map((r) => Number(r.id))
@@ -325,7 +332,6 @@ async function genericWithPunchesPlan(page: Page): Promise<Plan> {
     scalar(`SELECT MAX(id) FROM INVOICE_STATEMENT WHERE id > ${before} AND statement_type = 6 AND id_dealer = ${GEN_PUNCH.dealer} AND estado = 1;`),
   )
   expect(id, 'legacy created the Generic').toBeGreaterThan(before)
-  genericsToDelete.push(id)
   const punches = query(
     `SELECT id, IFNULL(amount, 0) FROM INVOICE_STATEMENT_INV_REL WHERE id_statement = ${id} AND id_employee_work IS NOT NULL ORDER BY id;`,
     ['id', 'amount'],
@@ -352,7 +358,7 @@ async function genericWithPunchesPlan(page: Page): Promise<Plan> {
 
 /** Borra las Generic que creó el caso 6, con sus líneas, log y anotaciones. */
 function deleteGenerics() {
-  for (const id of genericsToDelete) {
+  for (const id of createdGenerics()) {
     exec(
       `DELETE FROM LOG_CHANGE WHERE id_invoice_statement = ${id};
        DELETE FROM INVOICE_STATEMENT_INV_REL WHERE id_statement = ${id};
@@ -361,7 +367,7 @@ function deleteGenerics() {
     )
   }
   exec(`DELETE FROM PAY_STATUS_PENDING WHERE id > ${maxPending};`)
-  expect(Number(scalar(`SELECT COUNT(*) FROM INVOICE_STATEMENT WHERE id IN (${ids(genericsToDelete)});`))).toBe(0)
+  expect(createdGenerics()).toEqual([])
 }
 
 // ------------------------------------------------------------------ los casos
@@ -375,16 +381,48 @@ test.describe('paridad legacy ↔ PRO al conciliar', () => {
 
   test.beforeAll(({}, testInfo) => {
     test.skip(testInfo.project.name !== 'desktop', 'Parity does not depend on the screen size')
+    maxStatement = Number(scalar('SELECT COALESCE(MAX(id), 0) FROM INVOICE_STATEMENT;'))
     maxBilling = Number(scalar('SELECT COALESCE(MAX(id), 0) FROM BILLING;'))
     maxLog = Number(scalar('SELECT COALESCE(MAX(id), 0) FROM LOG_CHANGE;'))
     maxPending = Number(scalar('SELECT COALESCE(MAX(id), 0) FROM PAY_STATUS_PENDING;'))
+    const unpaidWo = unpaidInvoices(D664, 2, { minLines: 3 })
+    const [one, two] = [0, 1].map((n) => mustHave(unpaidWo, n, `two unpaid work order invoices of dealer ${D664}`))
+    ;[WO1, WO1_NUMBER, WO2] = [one.id, one.nro, two.id]
+    GEN = mustHave(unpaidInvoices(D664, 6, { punches: false }), 0, `unpaid Generic without punches of dealer ${D664}`).id
+    TTK = mustHave(unpaidInvoices(D664, 5), 0, `unpaid TTK invoice of dealer ${D664}`).id
+    DISCOUNT = mustHave(unpaidInvoices(D290, 2, { discount: true }), 0, `unpaid invoice with discount of dealer ${D290}`).id
+    const linesOf = (s: number) =>
+      query(`SELECT id FROM INVOICE_STATEMENT_INV_REL WHERE id_statement = ${s} ORDER BY id;`, ['id']).map((r) => Number(r.id))
+    WO2_LINES = linesOf(WO2).slice(0, 2)
+    GEN_LINE = linesOf(GEN)[0]
+    // Una WO de cada una que no esté en otra invoice activa: el filtro tiene que encontrar justo esas dos.
+    WOS_FILTER = [WO1, WO2].map((s) =>
+      String(
+        mustHave(
+          query(
+            `SELECT i.full_nro FROM INVOICE_STATEMENT_INV_REL r JOIN INVOICE i ON i.id = r.id_invoice
+              WHERE r.id_statement = ${s}
+                AND (SELECT COUNT(DISTINCT s2.id) FROM INVOICE_STATEMENT_INV_REL r2 JOIN INVOICE_STATEMENT s2 ON s2.id = r2.id_statement AND s2.estado = 1
+                      WHERE r2.id_invoice = i.id) = 1
+              ORDER BY r.id LIMIT 1;`,
+            ['nro'],
+          ),
+          0,
+          `work order only in invoice ${s}`,
+        ).nro,
+      ),
+    )
+    GEN_PUNCH.to = lastWorkDay()
     for (const s of [WO1, WO2, GEN, TTK, DISCOUNT]) {
       expect(scalar(`SELECT GET_STATEMENT_PAYMENT_STATUS(${s});`), `invoice ${s} is unpaid in the copy`).toBe('0')
     }
+    ready = true
   })
 
   test.afterAll(({}, testInfo) => {
     if (testInfo.project.name !== 'desktop') return
+    // Si no terminó de elegirlas, no escribió nada.
+    if (!ready) return
     purge([WO1, WO2, GEN, TTK, DISCOUNT])
     deleteGenerics()
     const file = resolve(__dirname, '../test-results/reconciliations-parity.md')
@@ -437,8 +475,7 @@ test.describe('paridad legacy ↔ PRO al conciliar', () => {
         return
       }
 
-      let plan = c.plan!
-      if (c.genericPunches) plan = await genericWithPunchesPlan(page)
+      const plan = c.genericPunches ? await genericWithPunchesPlan(page) : c.plan!()
       const checkNumber = `77${String(Date.now()).slice(-7)}`
       const amount = plan.amount === 'open' ? await openAmount(page, plan.dealer, WO1) : plan.amount
       const edit = plan.edit ? { ...plan.edit, checkNumber: `${checkNumber}1` } : undefined

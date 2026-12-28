@@ -1,7 +1,6 @@
 /**
- * Income by Dealer por servicio contra la copia local de PROD (`srssui5_srs_20261107` en 127.0.0.1:3307): I1–I6 de
- * plans/plan-income-by-dealer-por-servicio/PLAN.md T6. Solo lecturas. Se salta solo, con aviso, si la base no es la
- * copia local. Los números fijos son los del Excel que aprobó GC (plans/plan-excel-gc-por-servicio/PLAN.md §4 B y C);
+ * Income by Dealer por servicio contra la copia local de PROD: I1–I6 de
+ * plans/plan-income-by-dealer-por-servicio/PLAN.md T6. Solo lecturas. Sin la base, o si le falta algo, falla. Los números se comparan con el control independiente del Excel que aprobó GC (plans/plan-excel-gc-por-servicio/PLAN.md §4 B y C);
  * en el código de PRO no hay nada fijo.
  */
 import 'dotenv/config'
@@ -25,11 +24,10 @@ import { SrsBillingModule } from './srs-billing.module'
 import { BillingKpiService, splitRangeByYear } from './service/billing-kpi.service'
 import { BillingKpiRepository } from './repository/billing-kpi.repository'
 import type { IncomeByDealerDto, IncomeServicesByDealerDto } from './dto/billing-kpi.dto'
+import { legacyClosing } from 'src/testing/legacy-closing'
+import { localCopy } from 'src/testing/local-copy'
 
-const LOCAL_COPY = 'srssui5_srs_20261107'
-const ready = process.env.DB_DATABASE === LOCAL_COPY && process.env.DB_PORT === '3307'
-if (!ready) console.warn(`SKIPPED income-services-integration.spec.ts: la base no es la copia local ${LOCAL_COPY} en 127.0.0.1:3307`)
-const describeIf = ready ? describe : describe.skip
+const { db: LOCAL_COPY } = localCopy()
 
 const GC = 188 // GC Installations
 const AUTO_WAX = 79
@@ -44,26 +42,26 @@ const BENTLEY = 199
 const Y2025 = { fechaDesde: '2025-01-01', fechaHasta: '2025-12-31' }
 const Y2026 = { fechaDesde: '2026-01-01', fechaHasta: '2026-10-31' }
 
-/** Excel v3 §4 B: por dealer, WO Qty · Vehicles · WO Income. */
-const EXCEL_B: Record<number, Record<number, [number, number, number]>> = {
-  2025: {
-    755: [6043, 4712, 484770.0],
-    199: [9288, 3255, 504724.0],
-    200: [5151, 4302, 402995.0],
-    196: [2552, 2123, 226805.0],
-  },
-  2026: {
-    199: [7951, 3077, 445789.0],
-    755: [4978, 3960, 420725.0],
-    200: [4046, 3602, 348675.0],
-    196: [1918, 1771, 180535.0],
-    902: [2002, 1506, 133660.0],
-  },
-}
-/** Excel v3 §4 B y Summary: total del año de los 5 dealers. */
-const EXCEL_YEAR = {
-  2025: { woQty: 23034, vehicles: 13594, woIncome: 1619294.0, income: 1770096.99 },
-  2026: { woQty: 20895, vehicles: 13412, woIncome: 1529384.0, income: 1613186.97 },
+/**
+ * El control independiente de `plans/plan-excel-gc-por-servicio/scripts/control-independiente-gc.ts`, que no usa ninguna consulta
+ * de PRO: WO Qty, autos distintos (VIN) y price × qty de las WO activas con alta en el período, sin las líneas de $0. El 09/11/2026
+ * dio exactamente el Excel que aprobó GC; los números de ese día no van acá porque las WO se siguen corrigiendo en PROD.
+ */
+async function independentWo(db: DataSource, range: { fechaDesde: string; fechaHasta: string }, byDealer: boolean) {
+  const rows: Array<{ dealer: unknown; qty: unknown; vins: unknown; income: unknown }> = await db.query(
+    `SELECT ${byDealer ? 'd.id_dealer' : '0'} AS dealer, SUM(IFNULL(sr.qty, 1)) AS qty,
+            COUNT(DISTINCT UPPER(TRIM(car.vin))) AS vins, ROUND(SUM(sr.price * IFNULL(sr.qty, 1)), 2) AS income
+       FROM INVOICE w
+       JOIN DEPARTMENT d ON d.id = w.id_department
+       JOIN INVOICE_SERVICE_REL sr ON sr.id_invoice = w.id
+       JOIN CAR car ON car.id = w.id_car
+      WHERE w.estado = 1 AND w.id_dealer_provider = ? AND d.id_dealer IN (${EXCEL_DEALERS.join(',')})
+        AND w.fecha_alta >= ? AND w.fecha_alta < DATE_ADD(?, INTERVAL 1 DAY)
+        AND sr.price * IFNULL(sr.qty, 1) <> 0
+      GROUP BY 1`,
+    [GC, range.fechaDesde, range.fechaHasta],
+  )
+  return rows.map((r) => ({ dealer: Number(r.dealer), qty: Number(r.qty), vehicles: Number(r.vins), cents: toCents(Number(r.income)) }))
 }
 
 const ctxGc: SrsContext = { idUsuario: 0, idUsuarioRolrel: null, idRol: 2, idDealerProvider: GC, isUserDealer: false, isActive: true }
@@ -85,7 +83,7 @@ function centsDiffs(services: IncomeServicesByDealerDto, income: IncomeByDealerD
   return diffs
 }
 
-describeIf('Income by Dealer por servicio — integración contra la copia local (solo lectura)', () => {
+describe('Income by Dealer por servicio — integración contra la copia local (solo lectura)', () => {
   let moduleRef: TestingModule
   let srs: DataSource
   let service: BillingKpiService
@@ -109,7 +107,7 @@ describeIf('Income by Dealer por servicio — integración contra la copia local
     })
       // El permiso se prueba en billing-kpi-income-services.spec.ts; acá, empresa, alcance y plata.
       .overrideProvider(SrsPermissionRepository)
-      .useValue({ userHasRolAccion: async () => true, assertRolAccion: async () => undefined })
+      .useValue({ userHasRolAccion: async () => true, assertRolAccion: async () => undefined, isExternalSession: async () => false })
       .compile()
     srs = moduleRef.get(`${SRS_CONNECTION}DataSource`) as DataSource
     service = moduleRef.get(BillingKpiService)
@@ -165,12 +163,22 @@ describeIf('Income by Dealer por servicio — integración contra la copia local
       }
     }, 300000)
 
-    it('I2: WO Qty, Vehicles y WO Income de cada dealer, y los totales del año, = el Excel', () => {
-      for (const year of [2025, 2026] as const) {
-        const got = Object.fromEntries(results[year].dealers.map((d) => [d.dealerId, [d.wo.qty, d.wo.vehicles, d.wo.income]]))
-        expect(got).toEqual(EXCEL_B[year])
+    it('I2: WO Qty, Vehicles y WO Income de cada dealer, y los totales del año, = el control independiente', async () => {
+      for (const [year, range] of [
+        [2025, Y2025],
+        [2026, Y2026],
+      ] as const) {
         const y = results[year]
-        expect({ woQty: y.woQty, vehicles: y.vehicles, woIncome: y.woIncome, income: y.income }).toEqual(EXCEL_YEAR[year])
+        const control = await independentWo(srs, range, true)
+        expect(control.length).toBeGreaterThan(0)
+        const got = y.dealers
+          .filter((d) => d.wo.qty !== 0)
+          .map((d) => ({ dealer: d.dealerId, qty: d.wo.qty, vehicles: d.wo.vehicles, cents: toCents(d.wo.income) }))
+        const byId = (a: { dealer: number }, b: { dealer: number }) => a.dealer - b.dealer
+        expect(got.sort(byId)).toEqual(control.sort(byId))
+        const [all] = await independentWo(srs, range, false)
+        expect({ qty: y.woQty, vehicles: y.vehicles, cents: toCents(y.woIncome) }).toEqual({ qty: all.qty, vehicles: all.vehicles, cents: all.cents })
+        expect(toCents(y.income)).toBe(y.dealers.reduce((a, d) => a + toCents(d.income), 0))
         // Vehicles del año es el distinto del conjunto: no la suma de los dealers.
         expect(y.vehicles).toBeLessThanOrEqual(y.dealers.reduce((a, d) => a + d.wo.vehicles, 0))
         // Cada dealer: secciones = su Income.
@@ -179,7 +187,20 @@ describeIf('Income by Dealer por servicio — integración contra la copia local
           expect(d.wo.services.reduce((a, s) => a + toCents(s.income), 0)).toBe(toCents(d.wo.income))
         }
       }
-    })
+    }, 300000)
+
+    it('I3: el Income de cada dealer (WO, TTK y Generic) y el total del año = el Closing de legacy', () => {
+      for (const [year, range] of [
+        [2025, Y2025],
+        [2026, Y2026],
+      ] as const) {
+        const legacy = legacyClosing(LOCAL_COPY, GC, range.fechaDesde, range.fechaHasta)
+        const control = EXCEL_DEALERS.map((id) => [id, legacy.get(id) ?? 0])
+        const got = new Map(results[year].dealers.map((d) => [d.dealerId, toCents(d.income)]))
+        expect({ year, dealers: EXCEL_DEALERS.map((id) => [id, got.get(id) ?? 0]) }).toEqual({ year, dealers: control })
+        expect(toCents(results[year].income)).toBe(control.reduce((a, [, c]) => a + c, 0))
+      }
+    }, 600000)
 
     it('I3: la suma de los 5 = la tarjeta Income de Business KPIs', async () => {
       for (const [year, range] of [
@@ -192,7 +213,7 @@ describeIf('Income by Dealer por servicio — integración contra la copia local
       }
     }, 300000)
 
-    it('I3: Bentley 2025 = la suma de los 12 meses del Monthly Closing (511,076.50)', async () => {
+    it('I3: Bentley 2025 = la suma de los 12 meses del Monthly Closing', async () => {
       let cents = 0
       for (let m = 1; m <= 12; m++) {
         const month = `2025-${String(m).padStart(2, '0')}`
@@ -201,7 +222,7 @@ describeIf('Income by Dealer por servicio — integración contra la copia local
       }
       const bentley = results[2025].dealers.find((d) => d.dealerId === BENTLEY)!
       expect(cents).toBe(toCents(bentley.income))
-      expect(bentley.income).toBe(511076.5)
+      expect(cents).toBeGreaterThan(0)
     }, 600000)
   })
 

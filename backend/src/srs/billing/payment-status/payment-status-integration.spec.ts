@@ -1,10 +1,9 @@
 /**
- * El estado de pago de cada invoice (plans/plan-reconciliations-v0, T14 y T15; migration 038) contra la copia local de PROD
- * del 12/11 (`srssui5_srs_20261112` en 127.0.0.1:3307). **Escribe y deja todo como estaba:** lo que se puede deshacer
+ * El estado de pago de cada invoice (plans/plan-reconciliations-v0, T14 y T15; migration 038) contra la copia local de PROD. **Escribe y deja todo como estaba:** lo que se puede deshacer
  * corre dentro de una transacción que se revierte; lo que necesita dos conexiones reales borra lo que crea al terminar,
  * borra las anotaciones que dejó y recalcula el estado de pago de lo que tocó.
  *
- * - Bajas (review 1, G2): quitar la última línea impaga de ISA97 por el camino de legacy y sacar un servicio de una WO.
+ * - Bajas (review 1, G2): quitar la única línea impaga de una invoice por el camino de legacy y sacar un servicio de una WO.
  * - Concurrencia: dos sesiones que graban a la vez sobre la misma invoice no se traban ni dan 1442.
  * - Orden (review 1, G3): una tanda del job mientras la conciliación cobra la misma invoice termina con el estado nuevo.
  * - Paridad (T15): «Open invoices» leída con la tabla da las mismas invoices que leída con las funciones (3 dealers).
@@ -27,17 +26,16 @@ import { payStatusJoinSql } from '../reconciliation-sql'
 import { PaymentStatusModule } from './payment-status.module'
 import { PaymentStatusRefreshJob, type PendingAnnotation } from './payment-status-refresh.job'
 import { PaymentStatusWriter } from './payment-status.writer'
+import { NO_MARK, localCopy } from 'src/testing/local-copy'
 
-const LOCAL_COPY = 'srssui5_srs_20261112'
-const ready = process.env.DB_DATABASE === LOCAL_COPY && process.env.DB_PORT === '3307'
-if (!ready) console.warn(`SKIPPED payment-status-integration.spec.ts: la base no es la copia local ${LOCAL_COPY} en 127.0.0.1:3307.`)
-const describeIf = ready ? describe : describe.skip
+localCopy()
 
 const PROV = 79
 const DEALER = 664
-const ISA97 = 323487 // dealer de la 79: 12 líneas, 11 cobradas
-const ISA97_UNPAID_LINE = 2447820
-const WO1 = 611884 // CPP50280, dealer 664, sin cobro
+/** Elegidas en el `beforeAll`, porque en PROD se terminan de cobrar: una a la que le falta cobrar una sola línea y una sin ningún cobro. */
+let PARTIAL = 0
+let PARTIAL_UNPAID_LINE = 0
+let WO1 = 0 // dealer 664, by Services con dos líneas o más
 const BIG_DEALER = 301 // el que más invoices abiertas tiene en la 79 (14.077)
 const PARITY_DEALERS = [DEALER, 340, BIG_DEALER]
 
@@ -62,7 +60,7 @@ async function inRollback(fn: () => Promise<void>): Promise<void> {
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
-describeIf('Estado de pago — triggers, job y lectores contra la copia local', () => {
+describe('Estado de pago — triggers, job y lectores contra la copia local', () => {
   jest.setTimeout(600_000)
   let moduleRef: TestingModule
   let db: DataSource
@@ -70,9 +68,11 @@ describeIf('Estado de pago — triggers, job y lectores contra la copia local', 
   let job: PaymentStatusRefreshJob
   let writer: PaymentStatusWriter
   let reads: ReconciliationRepository
-  let maxPendingBefore = 0
-  let maxBillingBefore = 0
+  let maxPendingBefore = NO_MARK
+  let maxBillingBefore = NO_MARK
   const touched = new Set<number>()
+  /** El `beforeAll` terminó: las invoices elegidas tenían el estado de la función, y recalcularlo solo les cambia la fecha. */
+  let ready = false
 
   /** Las anotaciones nuevas, leídas por la conexión de la prueba (dentro de la transacción si la hay). */
   const newAnnotations = async (): Promise<PendingAnnotation[]> => {
@@ -134,8 +134,30 @@ describeIf('Estado de pago — triggers, job y lectores contra la copia local', 
     maxPendingBefore = Number(p.m)
     const [b]: Array<{ m: unknown }> = await other.query('SELECT COALESCE(MAX(id), 0) AS m FROM BILLING')
     maxBillingBefore = Number(b.m)
-    expect(await stored(ISA97, other)).toEqual({ stored: -1, fn: -1 })
+    const [almost]: Array<{ sid: unknown; line: unknown }> = await other.query(
+      `SELECT s.id AS sid, MAX(IF(b.id IS NULL, r.id, NULL)) AS line
+         FROM INVOICE_STATEMENT s
+         JOIN INVOICE_STATEMENT_PAY_STATUS p ON p.id_statement = s.id AND p.payment_status = -1
+         JOIN INVOICE_STATEMENT_INV_REL r ON r.id_statement = s.id
+         LEFT JOIN BILLING_WO_REL b ON b.id_statement_inv_rel = r.id
+        WHERE s.id_dealer_provider = ? AND s.estado = 1 AND s.statement_type IN (2, 3, 4)
+          AND NOT EXISTS (SELECT 1 FROM BILLING_WO_REL w WHERE w.id_statement = s.id)
+        GROUP BY s.id HAVING SUM(b.id IS NULL) = 1 AND COUNT(DISTINCT r.id) > 2 ORDER BY s.id DESC LIMIT 1`,
+      [PROV],
+    )
+    if (!almost) throw new Error('Ninguna invoice de la copia tiene una sola línea sin cobrar')
+    ;[PARTIAL, PARTIAL_UNPAID_LINE] = [Number(almost.sid), Number(almost.line)]
+    const [free]: Array<{ id: unknown }> = await other.query(
+      `SELECT s.id FROM INVOICE_STATEMENT s JOIN INVOICE_STATEMENT_PAY_STATUS p ON p.id_statement = s.id AND p.payment_status = 0
+        WHERE s.id_dealer_provider = ? AND s.id_dealer = ? AND s.estado = 1 AND s.statement_type = 2
+          AND (SELECT COUNT(*) FROM INVOICE_STATEMENT_INV_REL r WHERE r.id_statement = s.id) >= 2 ORDER BY s.id DESC LIMIT 1`,
+      [PROV, DEALER],
+    )
+    if (!free) throw new Error(`El dealer ${DEALER} no tiene en la copia una invoice de WO sin cobrar`)
+    WO1 = Number(free.id)
+    expect(await stored(PARTIAL, other)).toEqual({ stored: -1, fn: -1 })
     expect(await stored(WO1, other)).toEqual({ stored: 0, fn: 0 })
+    ready = true
   }, 120_000)
 
   afterAll(async () => {
@@ -155,7 +177,13 @@ describeIf('Estado de pago — triggers, job y lectores contra la copia local', 
         await step(() => other.query(`DELETE FROM BILLING_WO_REL WHERE id_billing IN (${marks})`, ids))
         await step(() => other.query(`DELETE FROM BILLING WHERE id IN (${marks})`, ids))
       }
-      const invoices = [...touched, WO1, ISA97]
+      const invoices = [...touched, WO1, PARTIAL]
+      // Si la preparación no terminó, no se escribió nada.
+      if (!ready) {
+        await other.destroy()
+        await moduleRef?.close()
+        return
+      }
       await step(() => runInTransaction(() => writer.refreshBatchTx(invoices, [])))
       // Solo las anotaciones de esta prueba (las de otras sesiones no se tocan).
       await step(() => {
@@ -169,7 +197,7 @@ describeIf('Estado de pago — triggers, job y lectores contra la copia local', 
         )
       })
       await step(async () => expect(await stored(WO1, other)).toEqual({ stored: 0, fn: 0 }))
-      await step(async () => expect(await stored(ISA97, other)).toEqual({ stored: -1, fn: -1 }))
+      await step(async () => expect(await stored(PARTIAL, other)).toEqual({ stored: -1, fn: -1 }))
       await step(() => other.destroy())
     }
     await moduleRef?.close()
@@ -178,21 +206,21 @@ describeIf('Estado de pago — triggers, job y lectores contra la copia local', 
 
   // ------------------------------------------------------------------ Bajas (G2)
 
-  it('quitar la última línea impaga de ISA97 por el camino de legacy: la anotación lleva a ISA97 y el job la deja paga', async () => {
+  it('quitar la única línea impaga de una invoice por el camino de legacy: la anotación lleva a esa invoice y el job la deja paga', async () => {
     await inRollback(async () => {
       // `api.billing.php` removeServFromwo → `InvoiceStatementService::deleteFisical` → `InvoiceStatementDao.php:659,669`.
-      await db.query('DELETE FROM BILLING_WO_REL WHERE id_statement_inv_rel = ? AND IS_BILLING_ACTIVE(id_billing) = 0', [ISA97_UNPAID_LINE])
-      await db.query('DELETE FROM INVOICE_STATEMENT_INV_REL WHERE id = ?', [ISA97_UNPAID_LINE])
+      await db.query('DELETE FROM BILLING_WO_REL WHERE id_statement_inv_rel = ? AND IS_BILLING_ACTIVE(id_billing) = 0', [PARTIAL_UNPAID_LINE])
+      await db.query('DELETE FROM INVOICE_STATEMENT_INV_REL WHERE id = ?', [PARTIAL_UNPAID_LINE])
       const annotations = await newAnnotations()
-      expect(annotations.map((a) => a.idStatement)).toEqual([ISA97])
+      expect(annotations.map((a) => a.idStatement)).toEqual([PARTIAL])
       const resolved = await job.resolve(annotations)
-      expect([...resolved.values()]).toEqual([[ISA97]])
-      expect(await stored(ISA97)).toEqual({ stored: -1, fn: 1 })
-      await writer.refreshBatchTx([ISA97], annotations.map((a) => a.id))
-      expect(await stored(ISA97)).toEqual({ stored: 1, fn: 1 })
+      expect([...resolved.values()]).toEqual([[PARTIAL]])
+      expect(await stored(PARTIAL)).toEqual({ stored: -1, fn: 1 })
+      await writer.refreshBatchTx([PARTIAL], annotations.map((a) => a.id))
+      expect(await stored(PARTIAL)).toEqual({ stored: 1, fn: 1 })
       expect(await newAnnotations()).toEqual([])
     })
-    expect(await stored(ISA97, other)).toEqual({ stored: -1, fn: -1 })
+    expect(await stored(PARTIAL, other)).toEqual({ stored: -1, fn: -1 })
   })
 
   it('sacar un servicio de una WO ya facturada (`api.invoice.php` removeService): las anotaciones llevan a su invoice', async () => {
@@ -339,9 +367,21 @@ describeIf('Estado de pago — triggers, job y lectores contra la copia local', 
 
   // ------------------------------------------------------------------ Lectores (T15)
 
-  it('«Open invoices» con la tabla da las mismas invoices que con las funciones (3 dealers), con la tabla al día', async () => {
-    // §11.7 para la empresa: sin diferencias entre la tabla y la función (las anotaciones de esta prueba ya se procesaron).
-    const [diff]: Array<{ c: unknown }> = await other.query(
+  it('«Open invoices» con la tabla da las mismas invoices que con las funciones (3 dealers), con la tabla al día', () => inRollback(async () => {
+    // En local el job no corre siempre: primero se procesa lo pendiente, como haría él, y al final se deshace.
+    const n = (v: unknown) => (v == null ? null : Number(v))
+    const queued: Array<Record<string, unknown>> = await db.query(
+      'SELECT id, id_statement, id_statement_inv_rel, id_billing, id_invoice, id_employee_work FROM PAY_STATUS_PENDING ORDER BY id',
+    )
+    const resolved = await job.resolve(
+      queued.map((r) => ({
+        id: Number(r.id), idStatement: n(r.id_statement), idStatementInvRel: n(r.id_statement_inv_rel), idBilling: n(r.id_billing),
+        idInvoice: n(r.id_invoice), idEmployeeWork: n(r.id_employee_work),
+      })),
+    )
+    await writer.refreshBatchTx([...new Set([...resolved.values()].flat())], [])
+    // §11.7 para la empresa: sin diferencias entre la tabla y la función.
+    const [diff]: Array<{ c: unknown }> = await db.query(
       `SELECT COUNT(*) AS c FROM INVOICE_STATEMENT s LEFT JOIN INVOICE_STATEMENT_PAY_STATUS ps ON ps.id_statement = s.id
         WHERE s.id_dealer_provider = ? AND (ps.id_statement IS NULL OR ps.payment_status <> GET_STATEMENT_PAYMENT_STATUS(s.id))`,
       [PROV],
@@ -352,7 +392,7 @@ describeIf('Estado de pago — triggers, job y lectores contra la copia local', 
         // `includeZero: true`: el universo entero, sin el switch «Hide $0 invoices» (plan ocultar-invoices-en-cero).
         const where = reads.openWhere({ idDealerProvider: PROV, idDealer, q: null, wos: [], readersEnabled, includeZero: true })
         const started = Date.now()
-        const rows: Array<{ id: unknown }> = await other.query(
+        const rows: Array<{ id: unknown }> = await db.query(
           `SELECT s.id FROM INVOICE_STATEMENT s ${payStatusJoinSql(readersEnabled)} WHERE ${where.sql} ORDER BY s.id`,
           where.params,
         )
@@ -364,7 +404,7 @@ describeIf('Estado de pago — triggers, job y lectores contra la copia local', 
       expect(table.ids.length).toBeGreaterThan(0)
       expect(table.ids).toEqual(functions.ids)
     }
-  })
+  }))
 
   it('medición: el costo de los triggers al cargar 100 líneas de WO en una invoice (§7.10)', async () => {
     // Líneas sueltas (sin WO): la clave única (invoice, WO, servicio) no las choca; el trigger es el mismo.

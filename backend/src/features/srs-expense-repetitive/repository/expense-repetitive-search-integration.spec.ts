@@ -1,7 +1,6 @@
 /**
  * Recurring Expenses: el buscador busca por descripción, compañía y categoría (plans/plan-wo-not-invoiced-y-bug-buscador-recurring,
- * parte B; pedido de Juan del 09/12: «el search no filtra»). Corre contra la copia local de PROD del 04/12/2026
- * (`srssui5_srs_20261204` en 127.0.0.1:3307), solo lectura. Se salta solo, con aviso, si la base no es esa copia.
+ * parte B; pedido de Juan del 09/12: «el search no filtra»). Corre contra la copia local de PROD, solo lectura. Sin la base, o si le falta algo, falla.
  */
 import 'dotenv/config'
 import { Test, TestingModule } from '@nestjs/testing'
@@ -10,13 +9,9 @@ import { TypeOrmModule } from '@nestjs/typeorm'
 import { dataSourceOptions } from 'src/typeorm.config'
 import { ExpenseRepetitive } from '../entity/expense-repetitive.entity'
 import { ExpenseRepetitiveRepository } from './expense-repetitive.repository'
+import { localCopy } from 'src/testing/local-copy'
 
-const LOCAL_COPY = 'srssui5_srs_20261204'
-const ready = process.env.DB_DATABASE === LOCAL_COPY && process.env.DB_PORT === '3307'
-if (!ready) {
-  console.warn(`SKIPPED expense-repetitive-search-integration.spec.ts: la base no es la copia local ${LOCAL_COPY} en 127.0.0.1:3307.`)
-}
-const describeIf = ready ? describe : describe.skip
+localCopy()
 
 /** Fixtures de la copia del 04/12 (Auto Wax = 79): las dos reglas activas. */
 const AUTO_WAX = 79
@@ -24,7 +19,7 @@ const GC_INSTALLATIONS = 188
 const RULE_CHEMICAL = 13 // «Expenses October 2026» · Auto Wax USA · Chemical
 const RULE_SOFTWARE = 11 // «Expenses October 2026» · Romaol · Software
 
-describeIf('Recurring Expenses — el buscador (copia local, solo lectura)', () => {
+describe('Recurring Expenses — el buscador (copia local, solo lectura)', () => {
   let moduleRef: TestingModule
   let repo: ExpenseRepetitiveRepository
 

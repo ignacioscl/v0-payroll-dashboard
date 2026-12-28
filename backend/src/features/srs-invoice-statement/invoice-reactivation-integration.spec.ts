@@ -1,11 +1,8 @@
 /**
- * Reactivar una invoice eliminada (plans/plan-reactivar-invoice, T2) contra la copia local de PROD del 04/12
- * (`srssui5_srs_20261204` en 127.0.0.1:3307), con invoices reales de Auto Wax. **Deja todo como estaba:**
+ * Reactivar una invoice eliminada (plans/plan-reactivar-invoice, T2) contra la copia local de PROD, con invoices reales de Auto Wax. **Deja todo como estaba:**
  * - lo de Nest corre dentro de una transacción que se deshace siempre (`inRollback`);
  * - eliminar lo hace el PHP de verdad (`InvoiceStatementDeleteService`, en el contenedor `php-dev-apache`), sobre HGO4362, y
- *   `afterAll` la devuelve a activa y borra su foto y su log.
- *
- * Se salta solo, con aviso, si la base no es esa copia.
+ *   `afterAll` la devuelve a activa y borra su foto y su log. Sin la base, o si le falta algo, falla.
  */
 import 'dotenv/config'
 import { execFileSync } from 'node:child_process'
@@ -30,11 +27,9 @@ import { InvoiceReactivationDto } from './dto/invoice-reactivation.dto'
 import { InvoiceReactivationRulesRepository } from './repository/invoice-reactivation-rules.repository'
 import { InvoiceReactivationFacadeService } from './service/invoice-reactivation-facade.service'
 import { SrsInvoiceStatementModule } from './srs-invoice-statement.module'
+import { NO_MARK, clearPending, localCopy, pendingMark } from 'src/testing/local-copy'
 
-const LOCAL_COPY = 'srssui5_srs_20261204'
-const ready = process.env.DB_DATABASE === LOCAL_COPY && process.env.DB_PORT === '3307'
-if (!ready) console.warn(`SKIPPED invoice-reactivation-integration.spec.ts: la base no es la copia local ${LOCAL_COPY} en 127.0.0.1:3307.`)
-const describeIf = ready ? describe : describe.skip
+const { db: LOCAL_COPY, container: LOCAL_INSTANCE } = localCopy()
 
 const PROV = 79
 const USER = 9339
@@ -50,7 +45,7 @@ const LF1029 = 619262 // Generic: el registro es de su alta, y el PO y el RO se 
 const TMI2061 = 503689 // By Services: una de sus WO se editó después y perdió su servicio
 const PSIO385 = 607980 // By Services de octubre, sin choque
 const CON_RENGLON = 616490 // 4746 de la empresa 217: un renglón con el servicio de otra WO
-const HGO4362 = 624834 // By Services activa: 27 Full Detail de $60. Esas WO tienen además Perma safe en la HGO4361
+const HGO4362 = 624834 // By Services activa: 27 Full Detail. Esas WO tienen además Perma safe en la HGO4361
 const HGO4361 = 624833
 
 class Rollback extends Error {}
@@ -78,7 +73,8 @@ function phpDelete(id: number): void {
 $_SERVER['REQUEST_URI']='/'; $_SERVER['HTTP_HOST']='srs.com'; $_SERVER['PHP_SELF']='/index.php';
 $path='/var/www/srs.com/public'; chdir($path); error_reporting(0);
 foreach (['/config.php','/php/utils/DB_connect.php','/php/utils/RequestUtil.php','/php/utils/GeneralUtils.php','/php/utils/DataTableManager.php','/php/services/UsuarioService.php','/php/services/InvoiceService.php','/php/services/DealerRelService.php','/php/services/invoice/InvoiceStatementService.php','/php/services/invoice/InvoiceStatementDeleteService.php'] as $f) include_once $path.$f;
-if (DB_DATABASE !== '${LOCAL_COPY}') { echo 'otra base: '.DB_DATABASE; exit; }
+$where = DB_Connect::connect()->query('SELECT CONCAT(@@hostname, " ", DATABASE())')->fetchColumn();
+if ($where !== '${LOCAL_INSTANCE} ${LOCAL_COPY}') { echo 'otra base: '.$where; exit; }
 $usr = new Usuario(${USER}); $usr->contratistaOwner = new Contratista(${PROV}); $usr->empresa = new Contratista(${PROV});
 $ok = (new InvoiceStatementDeleteService())->delete((new InvoiceStatementService())->getById(${id}), $usr);
 echo DB_DATABASE.' '.($ok ? 'deleted' : 'already');`
@@ -86,7 +82,7 @@ echo DB_DATABASE.' '.($ok ? 'deleted' : 'already');`
   expect(out).toBe(`${LOCAL_COPY} deleted`)
 }
 
-describeIf('Reactivar una invoice — contra la copia local', () => {
+describe('Reactivar una invoice — contra la copia local', () => {
   jest.setTimeout(120_000)
   let moduleRef: TestingModule
   let db: DataSource
@@ -94,19 +90,22 @@ describeIf('Reactivar una invoice — contra la copia local', () => {
   let facade: InvoiceReactivationFacadeService
   let rules: InvoiceReactivationRulesRepository
   let permissions: SrsPermissionRepository
-  let maxLog = 0
+  let maxLog = NO_MARK
   /** La eliminó esta corrida: solo entonces se devuelve a activa y se borran su foto y su Log. */
   let deletedHere = false
+  let pending = NO_MARK
+  let maxPhoto = NO_MARK
 
   const restore = async () => {
     if (!deletedHere) return
     await other.query(
-      `DELETE l FROM INVOICE_STATEMENT_DELETED_LINE l JOIN INVOICE_STATEMENT_DELETED d ON d.id = l.id_statement_deleted WHERE d.id_statement = ?`,
-      [HGO4362],
+      `DELETE l FROM INVOICE_STATEMENT_DELETED_LINE l JOIN INVOICE_STATEMENT_DELETED d ON d.id = l.id_statement_deleted WHERE d.id_statement = ? AND d.id > ?`,
+      [HGO4362, maxPhoto],
     )
-    await other.query('DELETE FROM INVOICE_STATEMENT_DELETED WHERE id_statement = ?', [HGO4362])
+    await other.query('DELETE FROM INVOICE_STATEMENT_DELETED WHERE id_statement = ? AND id > ?', [HGO4362, maxPhoto])
     await other.query('DELETE FROM LOG_CHANGE WHERE id > ? AND id_invoice_statement = ?', [maxLog, HGO4362])
     await other.query('UPDATE INVOICE_STATEMENT SET estado = 1 WHERE id = ?', [HGO4362])
+    await clearPending(other, pending, { id_statement: [HGO4362] })
   }
 
   beforeAll(async () => {
@@ -130,13 +129,15 @@ describeIf('Reactivar una invoice — contra la copia local', () => {
     permissions = moduleRef.get(SrsPermissionRepository)
     const [m]: { m: unknown }[] = await other.query('SELECT MAX(id) AS m FROM LOG_CHANGE')
     maxLog = Number(m.m)
-    // Tiene que estar activa y sin fotos: si no, alguien la está usando y no se toca.
-    const [state]: { base: string; estado: unknown; fotos: unknown }[] = await other.query(
-      `SELECT DATABASE() AS base, s.estado, (SELECT COUNT(*) FROM INVOICE_STATEMENT_DELETED d WHERE d.id_statement = s.id) AS fotos
+    // Tiene que estar activa: si no, alguien la está usando y no se toca. Las fotos que ya tenga (de probarla a mano) se quedan.
+    const [state]: { base: string; estado: unknown; photo: unknown }[] = await other.query(
+      `SELECT DATABASE() AS base, s.estado, (SELECT COALESCE(MAX(d.id), 0) FROM INVOICE_STATEMENT_DELETED d) AS photo
          FROM INVOICE_STATEMENT s WHERE s.id = ?`,
       [HGO4362],
     )
-    expect({ base: state.base, estado: Number(state.estado), fotos: Number(state.fotos) }).toEqual({ base: LOCAL_COPY, estado: 1, fotos: 0 })
+    expect({ base: state.base, estado: Number(state.estado) }).toEqual({ base: LOCAL_COPY, estado: 1 })
+    maxPhoto = Number(state.photo)
+    pending = await pendingMark(other)
     deletedHere = true
     phpDelete(HGO4362)
   }, 120_000)
@@ -210,8 +211,14 @@ describeIf('Reactivar una invoice — contra la copia local', () => {
   describe('TTK y Generic eliminadas antes de este cambio', () => {
     it('TMI2178: le corrigieron las horas, frena; con ella activa, la TMI2179 frena por las mismas ponchadas', async () => {
       await inRollback(async () => {
-        // Como estaba en PROD, aunque en la copia la hayan reactivado para probar.
-        await db.query(`DELETE FROM LOG_CHANGE WHERE id_invoice_statement = ? AND desc_cambio = 'Invoice reactivated'`, [TMI2178])
+        // Como estaba en PROD, aunque en la copia la hayan reactivado y eliminado de nuevo para probar.
+        await db.query('DELETE l FROM INVOICE_STATEMENT_DELETED_LINE l JOIN INVOICE_STATEMENT_DELETED d ON d.id = l.id_statement_deleted WHERE d.id_statement = ?', [TMI2178])
+        await db.query('DELETE FROM INVOICE_STATEMENT_DELETED WHERE id_statement = ?', [TMI2178])
+        const [back]: { id: unknown }[] = await db.query(
+          `SELECT MIN(id) AS id FROM LOG_CHANGE WHERE id_invoice_statement = ? AND desc_cambio = 'Invoice reactivated'`,
+          [TMI2178],
+        )
+        if (back.id !== null) await db.query('DELETE FROM LOG_CHANGE WHERE id_invoice_statement = ? AND id >= ?', [TMI2178, Number(back.id)])
         await db.query('UPDATE INVOICE_STATEMENT SET estado = 0 WHERE id = ?', [TMI2178])
         const r = await review(TMI2178)
         expect(r).toMatchObject({ canReactivate: false, reason: 'PUNCHES_CORRECTED', total: 1131.03 })
@@ -269,10 +276,25 @@ describeIf('Reactivar una invoice — contra la copia local', () => {
         [HGO4362, value],
       )
 
+    /** El precio de la WO y el total de hoy: en la copia se los cambia quien prueba la pantalla a mano. */
+    const current = async (): Promise<{ price: number; total: number }> => {
+      const [r]: { price: unknown; total: unknown }[] = await db.query(
+        `SELECT isr.price, GET_TOTAL_BY_STATEMENT(s.id, s.discount, NULL, s.discount_type, NULL) AS total
+           FROM INVOICE_STATEMENT s JOIN INVOICE_STATEMENT_INV_REL r ON r.id_statement = s.id JOIN INVOICE i ON i.id = r.id_invoice
+           JOIN INVOICE_SERVICE_REL isr ON isr.id_invoice = r.id_invoice AND isr.id_service_invoice = r.id_invoice_service
+          WHERE s.id = ? AND i.full_nro = 'HG025549'`,
+        [HGO4362],
+      )
+      return { price: Number(r.price), total: Number(r.total) }
+    }
+    const money = (n: number) => `$${n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+
     it('idéntica: no avisa nada, tampoco por Perma safe, que está en la HGO4361 (D1)', async () => {
+      const { total } = await current()
+      expect(total).toBeGreaterThan(0)
       const r = await review(HGO4362)
       expect(r).toMatchObject({
-        canReactivate: true, snapshot: true, comparable: true, differences: [], total: 1620, totalBefore: 1620, workOrders: [], hasPayment: false,
+        canReactivate: true, snapshot: true, comparable: true, differences: [], total, totalBefore: total, workOrders: [], hasPayment: false,
       })
     })
 
@@ -288,11 +310,12 @@ describeIf('Reactivar una invoice — contra la copia local', () => {
     it('cambia un precio: los dos precios y los dos totales; con la huella vieja no se reactiva', async () => {
       await inRollback(async () => {
         const seen = await review(HGO4362)
-        await price(65)
+        const before = await current()
+        await price(before.price + 5)
         const r = await review(HGO4362)
         expect(r.differences).toEqual([
-          { item: 'HG025549 · Full Detail', change: 'PRICE', before: '$60.00', now: '$65.00', edited: null },
-          { item: 'HGO4362', change: 'TOTAL', before: '$1,620.00', now: '$1,625.00', edited: null },
+          { item: 'HG025549 · Full Detail', change: 'PRICE', before: money(before.price), now: money(before.price + 5), edited: null },
+          { item: 'HGO4362', change: 'TOTAL', before: money(before.total), now: money(before.total + 5), edited: null },
         ])
         // Después de eliminarla: la última edición de la WO, no que alguien leyó un servicio.
         const log = (text: string, minutes: number) =>
@@ -352,8 +375,8 @@ describeIf('Reactivar una invoice — contra la copia local', () => {
         expect(await row()).toEqual({ ...before, estado: 1 })
         expect(await lines()).toEqual(linesBefore)
         const logs: { d: string; u: unknown; o: string }[] = await db.query(
-          "SELECT desc_cambio AS d, id_autor AS u, origen AS o FROM LOG_CHANGE WHERE id_invoice_statement = ? AND desc_cambio = 'Invoice reactivated'",
-          [HGO4362],
+          "SELECT desc_cambio AS d, id_autor AS u, origen AS o FROM LOG_CHANGE WHERE id_invoice_statement = ? AND desc_cambio = 'Invoice reactivated' AND id > ?",
+          [HGO4362, maxLog],
         )
         expect(logs.map((l) => ({ ...l, u: Number(l.u) }))).toEqual([{ d: 'Invoice reactivated', u: USER, o: 'pro' }])
         // La prueba que cierra el círculo: ninguna de sus líneas vivas está en otra activa.

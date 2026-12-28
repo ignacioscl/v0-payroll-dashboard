@@ -1,22 +1,19 @@
 /**
  * T5b — «la expense Piecework sigue a sus WO» (plans/plan-reunion-juan-18-11 v9, tema 4, sección v6, D18–D20, reviews
- * R1–R4), contra la copia local de PROD del 12/11 (`srssui5_srs_20261112` en 127.0.0.1:3307) con las migrations 032 y
+ * R1–R4), contra la copia local de PROD con las migrations 032 y
  * 034. Camino entero con **el job del snapshot de Payroll corrido a mano** (`PayrollSnapshotJob.run`, force, con rango):
  * se cambia la WO en la base como lo hace el legacy, corre el job y se mira la expense, su histórico y Monthly Closing.
  *
  * ESCRIBE de verdad (el Monthly Closing lee por otra conexión). En el afterAll deja todo como estaba, también si falla
  * algo: devuelve las WO tocadas a sus valores (estado, departamento, fecha, piecework del servicio, empleados), borra lo
  * creado (histórico, filas Piecework, expenses, grupos, LOG_GENERIC) y vuelve a correr el job de octubre y noviembre
- * para que el snapshot quede con los datos de siempre.
- *
- * Se salta solo, con aviso, si la base no es esa copia o si la migration 034 no se corrió.
+ * para que el snapshot quede con los datos de siempre. Sin la base, o si le falta algo, falla.
  */
 import 'dotenv/config'
-import { execSync } from 'child_process'
 import { ConfigModule } from '@nestjs/config'
 import { Test, TestingModule } from '@nestjs/testing'
 import { TypeOrmModule } from '@nestjs/typeorm'
-import { DataSource } from 'typeorm'
+import { DataSource, QueryRunner } from 'typeorm'
 import { addTransactionalDataSource, initializeTransactionalContext } from 'typeorm-transactional'
 
 import configuration from 'src/configuration'
@@ -34,35 +31,13 @@ import { PayrollSnapshotJob } from 'src/srs/payroll/snapshot/payroll-snapshot.jo
 import { PayrollSnapshotModule } from 'src/srs/payroll/snapshot/payroll-snapshot.module'
 import { PIECEWORK_REASON } from './rules/expense-piecework-recalc'
 import { fromCents, toCents } from './rules/expense-rules'
+import { ExpensePieceworkWoRepository } from './repository/expense-piecework-wo.repository'
 import { ExpenseFacadeService } from './service/expense-facade.service'
 import { ExpensePieceworkService } from './service/expense-piecework.service'
 import { SrsExpenseModule } from './srs-expense.module'
+import { NO_MARK, assertTable, clearPending, localCopy, pendingMark } from 'src/testing/local-copy'
 
-const LOCAL_COPY = 'srssui5_srs_20261112'
-
-function migration034Applied(): boolean {
-  if (process.env.DB_DATABASE !== LOCAL_COPY || process.env.DB_PORT !== '3307') return false
-  const sql = `SHOW TABLES LIKE 'EXP_EXPENSE_PIECEWORK_WO_HISTORY'`
-  const env = { ...process.env, MYSQL_PWD: process.env.DB_PASSWORD ?? '' }
-  const attempts = [
-    `/opt/homebrew/opt/mysql@8.0/bin/mysql -h 127.0.0.1 -P 3307 -u${process.env.DB_USERNAME} ${LOCAL_COPY} -N -e "${sql}"`,
-    `docker exec -e MYSQL_PWD srs-mariadb mysql -u${process.env.DB_USERNAME} ${LOCAL_COPY} -N -e "${sql}"`,
-  ]
-  for (const cmd of attempts) {
-    try {
-      return execSync(cmd, { stdio: ['ignore', 'pipe', 'ignore'], timeout: 15000, env }).toString().includes('EXP_EXPENSE_PIECEWORK_WO_HISTORY')
-    } catch {
-      // el siguiente cliente
-    }
-  }
-  return false
-}
-
-const ready = migration034Applied()
-if (!ready) {
-  console.warn(`SKIPPED expense-piecework-recalc-integration.spec.ts: la base no es ${LOCAL_COPY} o falta la migration 034.`)
-}
-const describeIf = ready ? describe : describe.skip
+localCopy()
 
 const PROVIDER = 79 // Auto Wax
 const ADMIN_USER = 76
@@ -91,6 +66,9 @@ const DEALER = 627
 const OTHER_DEPARTMENT = 1060 // departamento del dealer 613
 const OTHER_DEALER = 613
 
+/** Todo menos `Date`: la base y las esperas usan los relojes de verdad. */
+const REAL_TIMERS: NonNullable<Extract<Parameters<typeof jest.useFakeTimers>[0], object>['doNotFake']> = ['hrtime', 'nextTick', 'performance', 'queueMicrotask', 'setImmediate', 'clearImmediate', 'setInterval', 'clearInterval', 'setTimeout', 'clearTimeout']
+
 const PERIOD_A = { desde: '2026-10-01', hasta: '2026-10-15' }
 const PERIOD_B = { desde: '2026-10-16', hasta: '2026-10-30' }
 
@@ -102,7 +80,7 @@ function rowsOf(detail: ExpenseDetail): ExpenseSingleRow[] {
 
 const jobCtx: JobContext = { runId: 0 /* se pisa en el beforeAll con una corrida de JOB_RUN (FK de PAYROLL_PERIOD_STATE) */, trigger: 'manual' as JobContext['trigger'], dryRun: false, force: true, log: async () => undefined }
 
-describeIf('T5b — la expense Piecework sigue a sus WO (job corrido a mano, escribe y limpia)', () => {
+describe('T5b — la expense Piecework sigue a sus WO (job corrido a mano, escribe y limpia)', () => {
   let moduleRef: TestingModule
   let db: DataSource
   let facade: ExpenseFacadeService
@@ -112,12 +90,56 @@ describeIf('T5b — la expense Piecework sigue a sus WO (job corrido a mano, esc
   let job: PayrollSnapshotJob
   let allDealers: string
 
-  let original: { id: number; estado: number; idDepartment: number; fechaAlta: string }[] = []
-  let originalServicePiecework: string | null = null
+  let original: { id: number; estado: number; idDepartment: number; fechaAlta: string; uqFullNro: string | null }[] = []
+  /** Las compañías y categorías que ya había: el alta crea la del vendor y «Piecework» si faltan. */
+  let catalogBefore: Map<number, number> | null = null
+  /** `undefined` hasta leerlo: sin el valor original no se devuelve nada. */
+  let originalServicePiecework: string | null | undefined
   let insertedEmployeeRel: number | null = null
   const createdExpenseIds = new Set<number>()
   const createdGroupIds = new Set<number>()
   let expenseId = 0
+
+  /**
+   * El job borra y vuelve a escribir el payroll de los períodos que calcula. Antes de correrlo se copian las filas de Auto Wax desde
+   * septiembre en una tabla temporal (de esa conexión), y al terminar vuelven con los mismos ids, montos y fechas.
+   */
+  const payrollBackups: { runner: QueryRunner; table: string; columns: string }[] = []
+  const PAYROLL_ROWS = `id_contratista = ${PROVIDER} AND periodo_desde >= '2026-09-01'`
+  const backupPayroll = async (source: DataSource, table: string) => {
+    const runner = source.createQueryRunner()
+    await runner.connect()
+    const cols: { c: string }[] = await runner.query(
+      `SELECT COLUMN_NAME AS c FROM information_schema.COLUMNS
+        WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND EXTRA NOT LIKE '%GENERATED%' ORDER BY ORDINAL_POSITION`,
+      [table],
+    )
+    const columns = cols.map((r) => `\`${r.c}\``).join(', ')
+    await runner.query(`CREATE TEMPORARY TABLE spec_backup AS SELECT ${columns} FROM ${table} WHERE ${PAYROLL_ROWS}`)
+    payrollBackups.push({ runner, table, columns })
+  }
+  const restorePayroll = async ({ runner, table, columns }: (typeof payrollBackups)[number]) => {
+    try {
+      await runner.startTransaction()
+      await runner.query(`DELETE FROM ${table} WHERE ${PAYROLL_ROWS}`)
+      await runner.query(`INSERT INTO ${table} (${columns}) SELECT ${columns} FROM spec_backup`)
+      await runner.commitTransaction()
+    } catch (e) {
+      if (runner.isTransactionActive) await runner.rollbackTransaction()
+      throw e
+    } finally {
+      await runner.release()
+    }
+  }
+
+  /** La compañía del vendor y la categoría «Piecework»: el alta las crea si faltan y las reactiva si estaban inactivas. */
+  const catalogRows = async (): Promise<Map<number, number>> => {
+    const rows: { id: unknown; estado: unknown }[] = await db.query(
+      `SELECT id, estado FROM GENERIC_DATA WHERE id_dealer_provider = ? AND id_categoria IN (34, 35)`,
+      [PROVIDER],
+    )
+    return new Map(rows.map((r) => [Number(r.id), Number(r.estado)]))
+  }
 
   const runJob = (desde: string, hasta: string) => job.run({ idContratista: PROVIDER, desde, hasta }, jobCtx)
   const closingNow = (): Promise<MonthlyClosingDto> => closing.getSummary(admin, { month: MONTH, idDealer: allDealers } as any)
@@ -145,6 +167,10 @@ describeIf('T5b — la expense Piecework sigue a sus WO (job corrido a mano, esc
     )
   const totalCents = async () => rowsOf(await detail()).reduce((a, r) => a + toCents(r.amount), 0)
 
+  let pending = NO_MARK
+
+  let wasVendor: number | null = null
+
   beforeAll(async () => {
     initializeTransactionalContext()
     moduleRef = await Test.createTestingModule({
@@ -162,6 +188,13 @@ describeIf('T5b — la expense Piecework sigue a sus WO (job corrido a mano, esc
       ],
     }).compile()
     db = moduleRef.get(DataSource)
+    await assertTable(db, 'EXP_EXPENSE_PIECEWORK_WO_HISTORY', '034')
+    // Quién es vendor cambia en PROD: la prueba lo marca y el afterAll lo devuelve.
+    const [vendorRow]: { v: unknown }[] = await db.query('SELECT is_vendor AS v FROM usuarios WHERE id_usuario = ?', [FRANCOL])
+    wasVendor = Number(vendorRow.v)
+    await db.query('UPDATE usuarios SET is_vendor = 1 WHERE id_usuario = ?', [FRANCOL])
+    pending = await pendingMark(db)
+    catalogBefore = await catalogRows()
     facade = moduleRef.get(ExpenseFacadeService)
     piecework = moduleRef.get(ExpensePieceworkService)
     closing = moduleRef.get(MonthlyClosingService, { strict: false })
@@ -206,11 +239,11 @@ describeIf('T5b — la expense Piecework sigue a sus WO (job corrido a mano, esc
 
     original = (
       await db.query(
-        `SELECT id, estado, id_department AS idDepartment, DATE_FORMAT(fecha_alta, '%Y-%m-%d %H:%i:%s') AS fechaAlta
+        `SELECT id, estado, id_department AS idDepartment, DATE_FORMAT(fecha_alta, '%Y-%m-%d %H:%i:%s') AS fechaAlta, uq_full_nro AS uqFullNro
            FROM INVOICE WHERE id IN (?, ?, ?) AND id_dealer_provider = ?`,
         [WO_A, WO_B, WO_C, PROVIDER],
       )
-    ).map((r: any) => ({ id: Number(r.id), estado: Number(r.estado), idDepartment: Number(r.idDepartment), fechaAlta: String(r.fechaAlta) }))
+    ).map((r: any) => ({ id: Number(r.id), estado: Number(r.estado), idDepartment: Number(r.idDepartment), fechaAlta: String(r.fechaAlta), uqFullNro: r.uqFullNro === null ? null : String(r.uqFullNro) }))
     expect(original).toHaveLength(3)
     const [svc]: { piecework: unknown }[] = await db.query(
       `SELECT piecework FROM INVOICE_SERVICE_REL WHERE id_invoice = ? AND id_service_invoice = ?`,
@@ -223,6 +256,14 @@ describeIf('T5b — la expense Piecework sigue a sus WO (job corrido a mano, esc
       [PROVIDER],
     )
     allDealers = dealers.map((r) => r.id).join(',')
+    // El job recalcula todas las expenses Piecework de la empresa: acá solo las de la prueba, las que ya había no se tocan.
+    const pieceworkRows = moduleRef.get(ExpensePieceworkWoRepository, { strict: false })
+    const unitsTouchingPeriod: typeof pieceworkRows.unitsTouchingPeriod = pieceworkRows.unitsTouchingPeriod.bind(pieceworkRows)
+    jest.spyOn(pieceworkRows, 'unitsTouchingPeriod').mockImplementation(async (...args) =>
+      (await unitsTouchingPeriod(...args)).filter((u) => ('idExpGroup' in u ? createdGroupIds.has(u.idExpGroup) : createdExpenseIds.has(u.idExpense))),
+    )
+    await backupPayroll(db, 'PAYROLL_SNAPSHOT_DAY')
+    await backupPayroll(jobsDb, 'PAYROLL_PERIOD_STATE')
     // El snapshot de octubre, al día con la base antes de empezar.
     await runJob(PERIOD_A.desde, PERIOD_B.hasta)
   }, 600000)
@@ -248,14 +289,19 @@ describeIf('T5b — la expense Piecework sigue a sus WO (job corrido a mano, esc
             PROVIDER,
           ]),
         )
+        // Al volver de otro dealer el trigger de la migration 047 completa este campo: se deja como estaba.
+        await step(() => db.query('UPDATE INVOICE SET uq_full_nro = ? WHERE id = ?', [o.uqFullNro, o.id]))
       }
-      await step(() =>
-        db.query(`UPDATE INVOICE_SERVICE_REL SET piecework = ? WHERE id_invoice = ? AND id_service_invoice = ?`, [
-          originalServicePiecework,
-          WO_A,
-          WO_A_SERVICE,
-        ]),
-      )
+      if (originalServicePiecework !== undefined) {
+        await step(() =>
+          db.query(`UPDATE INVOICE_SERVICE_REL SET piecework = ? WHERE id_invoice = ? AND id_service_invoice = ?`, [
+            originalServicePiecework,
+            WO_A,
+            WO_A_SERVICE,
+          ]),
+        )
+      }
+      await step(() => clearPending(db, pending, { id_invoice: [...original.map((o) => Number(o.id)), WO_A] }))
       if (insertedEmployeeRel) await step(() => db.query(`DELETE FROM INVOICE_EMPLOYEE_REL WHERE id = ?`, [insertedEmployeeRel]))
       await step(async () => {
         const extra: { id: unknown; g: unknown }[] = await db.query(
@@ -279,9 +325,24 @@ describeIf('T5b — la expense Piecework sigue a sus WO (job corrido a mano, esc
         await step(() => db.query(`DELETE FROM EXP_EXPENSE WHERE id IN (${inExp}) AND id_detailer = ?`, [...ids, PROVIDER]))
         if (groups.length) await step(() => db.query(`DELETE FROM EXP_EXPENSE_GROUP WHERE id IN (${inGrp}) AND id_detailer = ?`, [...groups, PROVIDER]))
       }
-      // El snapshot vuelve a los datos de siempre (la WO C pasó por noviembre).
-      await step(() => runJob(PERIOD_A.desde, '2026-11-15'))
+      if (catalogBefore) {
+        await step(async () => {
+          for (const [id, estado] of await catalogRows()) {
+            const prior = catalogBefore!.get(id)
+            if (prior === undefined) {
+              await db.query(
+                `DELETE FROM GENERIC_DATA WHERE id = ? AND id_dealer_provider = ?
+                    AND id NOT IN (SELECT id_company FROM EXP_EXPENSE WHERE id_company IS NOT NULL)
+                    AND id NOT IN (SELECT id_category FROM EXP_EXPENSE WHERE id_category IS NOT NULL)`,
+                [id, PROVIDER],
+              )
+            } else if (prior !== estado) await db.query('UPDATE GENERIC_DATA SET estado = ? WHERE id = ?', [prior, id])
+          }
+        })
+      }
+      for (const backup of payrollBackups) await step(() => restorePayroll(backup))
     }
+    if (wasVendor !== null) await step(() => db.query('UPDATE usuarios SET is_vendor = ? WHERE id_usuario = ?', [wasVendor, FRANCOL]))
     await moduleRef?.close()
     if (errors.length) throw errors[0]
   }, 600000)
@@ -419,17 +480,22 @@ describeIf('T5b — la expense Piecework sigue a sus WO (job corrido a mano, esc
   }, 600000)
 
   it('R2: la WO pasa a un pay period que el Payroll ya no recalcula → queda en $0 en el suyo, sin liberarse', async () => {
-    // Ventana de un mes: con corte 20/11, 10/16–10/30 está vivo y 10/01–10/15 congelado.
+    // Ventana de un mes: con corte 20/11, 10/16–10/30 está vivo y 10/01–10/15 congelado. Solo se fija la fecha, no los relojes.
     process.env.PAYROLL_SNAPSHOT_CHECK_MONTHS = '1'
-    const closingBefore = await closingNow()
-    await db.query(`UPDATE INVOICE SET fecha_alta = '2026-10-05 10:00:00' WHERE id = ?`, [WO_B])
-    await runJob(PERIOD_B.desde, PERIOD_B.hasta)
-    const b = (await pwRows()).find((r) => r.idInvoice === WO_B && !r.deleted)!
-    expect([toCents(b.amount), b.workDate, b.deleted]).toEqual([0, B_DATE, false])
-    expect((await historyOf(WO_B)).at(-1)).toMatchObject({ reason: PIECEWORK_REASON.movedFrozen, detail: `moved_frozen:${B_DATE}>2026-10-05` })
-    const closingAfter = await closingNow()
-    expect(dealerRow(closingAfter, DEALER).payroll).toBe(dealerRow(closingBefore, DEALER).payroll)
-    delete process.env.PAYROLL_SNAPSHOT_CHECK_MONTHS
+    jest.useFakeTimers({ now: new Date('2026-11-21T15:00:00Z'), doNotFake: REAL_TIMERS })
+    try {
+      const closingBefore = await closingNow()
+      await db.query(`UPDATE INVOICE SET fecha_alta = '2026-10-05 10:00:00' WHERE id = ?`, [WO_B])
+      await runJob(PERIOD_B.desde, PERIOD_B.hasta)
+      const b = (await pwRows()).find((r) => r.idInvoice === WO_B && !r.deleted)!
+      expect([toCents(b.amount), b.workDate, b.deleted]).toEqual([0, B_DATE, false])
+      expect((await historyOf(WO_B)).at(-1)).toMatchObject({ reason: PIECEWORK_REASON.movedFrozen, detail: `moved_frozen:${B_DATE}>2026-10-05` })
+      const closingAfter = await closingNow()
+      expect(dealerRow(closingAfter, DEALER).payroll).toBe(dealerRow(closingBefore, DEALER).payroll)
+    } finally {
+      jest.useRealTimers()
+      delete process.env.PAYROLL_SNAPSHOT_CHECK_MONTHS
+    }
     await db.query(`UPDATE INVOICE SET fecha_alta = ? WHERE id = ?`, [original.find((o) => o.id === WO_B)!.fechaAlta, WO_B])
     await runJob(PERIOD_A.desde, PERIOD_B.hasta)
     expect(toCents((await pwRows()).find((r) => r.idInvoice === WO_B && !r.deleted)!.amount)).toBe(B_CENTS)

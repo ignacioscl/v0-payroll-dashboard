@@ -1,6 +1,5 @@
 /**
- * Window Tint Closing contra la copia local de PROD del 04/12 (`srssui5_srs_20261204` en 127.0.0.1:3307; hasta el
- * 10/12 apuntaba a la del 12/11). Solo lecturas. Se salta solo, con aviso, si la base no es esa copia.
+ * Window Tint Closing contra la copia local de PROD. Solo lecturas. Sin la base, o si le falta algo, falla.
  *
  * Reglas (reunión con Juan 18/11, plans/plan-reunion-juan-18-11):
  *  - D14: tintero = empleado de la empresa con un rol que tiene «tint» en el nombre, sin mirar su tipo de pago.
@@ -42,13 +41,9 @@ import {
   payrollKey,
   toCents,
 } from './monthly-closing-math'
+import { localCopy } from 'src/testing/local-copy'
 
-const LOCAL_COPY = 'srssui5_srs_20261204'
-const ready = process.env.DB_DATABASE === LOCAL_COPY && process.env.DB_PORT === '3307'
-if (!ready) {
-  console.warn(`SKIPPED window-tint-closing-tinteros-integration.spec.ts: la base no es la copia local ${LOCAL_COPY} en 127.0.0.1:3307`)
-}
-const describeIf = ready ? describe : describe.skip
+localCopy()
 
 const PROVIDER = 79 // Auto Wax
 const ADMIN_USER = 76 // Admin Company de Auto Wax
@@ -133,7 +128,7 @@ async function companyDealers(srs: DataSource): Promise<string> {
   return rows.map((r) => r.id).join(',')
 }
 
-describeIf('Window Tint Closing — solo servicios con «tint», contra la copia local (solo lectura)', () => {
+describe('Window Tint Closing — solo servicios con «tint», contra la copia local (solo lectura)', () => {
   let moduleRef: TestingModule
   let srs: DataSource
   let service: MonthlyClosingService
@@ -390,7 +385,7 @@ function byServiceOfToday(d: MonthlyClosingDealerDto) {
   return d.byService!.map((r) => ({ department: r.department, service: r.service, vehicles: r.vehicles, amount: r.amount }))
 }
 
-;(ready ? describe : describe.skip)('By service: tinteros (tint) y Monthly Closing — noviembre 2026', () => {
+describe('By service: tinteros (tint) y Monthly Closing — noviembre 2026', () => {
   let moduleRef: TestingModule
   let srs: DataSource
   let service: MonthlyClosingService
@@ -605,7 +600,7 @@ function byServiceOfToday(d: MonthlyClosingDealerDto) {
  * también las líneas de los dealers borrados. La copia no tiene dealers borrados de Auto Wax: las líneas de otro dealer
  * se simulan sumándolas a lo que leen incomeLines, payrollLines y expenseLines. El detalle se queda con las del abierto.
  */
-;(ready ? describe : describe.skip)('Detalle de un dealer con líneas de otro (simulado)', () => {
+describe('Detalle de un dealer con líneas de otro (simulado)', () => {
   let service: MonthlyClosingService
   let allDealers: string
   const OTHER = 999999
@@ -663,7 +658,7 @@ function byServiceOfToday(d: MonthlyClosingDealerDto) {
 /** Edesman Manolo Sales Morales: tintero con WO en Lexus Palm Beach en octubre. */
 const TINTER = 5439
 
-;(ready ? describe : describe.skip)('Window Tint Closing — expense Piecework de un tintero (lecturas simuladas)', () => {
+describe('Window Tint Closing — expense Piecework de un tintero (lecturas simuladas)', () => {
   let moduleRef: TestingModule
   let srs: DataSource
   let service: MonthlyClosingService
