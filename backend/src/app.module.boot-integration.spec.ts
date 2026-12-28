@@ -1,9 +1,8 @@
 /**
- * El AppModule entero arranca contra la copia local de PROD (`srssui5_srs_20261107` en 127.0.0.1:3307), sin los
+ * El AppModule entero arranca contra la copia local de PROD, sin los
  * módulos de la plantilla (plans/plan-buenas-practicas-v0, cambio 1.1; el 7.3 le suma la carga de cada módulo vivo).
  * Solo `compile()`: resuelve toda la inyección y abre las conexiones, pero no corre onModuleInit ni
- * onApplicationBootstrap (ni crons ni la limpieza de corridas del runner de jobs): nada escribe en la base. Se salta
- * solo, con aviso, si la base no es la copia local.
+ * onApplicationBootstrap (ni crons ni la limpieza de corridas del runner de jobs): nada escribe en la base. Sin la base, o si le falta algo, falla.
  */
 import 'dotenv/config'
 import { PATH_METADATA } from '@nestjs/common/constants'
@@ -12,11 +11,9 @@ import { Test, TestingModule } from '@nestjs/testing'
 import { initializeTransactionalContext } from 'typeorm-transactional'
 
 import { AppModule } from './app.module'
+import { localCopy } from 'src/testing/local-copy'
 
-const LOCAL_COPY = 'srssui5_srs_20261107'
-const ready = process.env.DB_DATABASE === LOCAL_COPY && process.env.DB_PORT === '3307'
-if (!ready) console.warn(`SKIPPED app.module.boot-integration.spec.ts: la base no es la copia local ${LOCAL_COPY} en 127.0.0.1:3307`)
-const describeIf = ready ? describe : describe.skip
+localCopy()
 
 /** Lo que borró 1.1: si vuelve, este test lo marca. */
 const TEMPLATE_MODULES = [
@@ -40,7 +37,7 @@ const TEMPLATE_PATHS =
   /^\/?(users|roles|companies|auth|parametric-data|parametric-data-category|general-data|api\/user-company-rel|permission-action|role-permission-action|audit-log)(\/|$)/
 const LIVE_MODULES = ['HealthModule', 'SrsBillingModule', 'SrsProductionModule', 'SrsExpensesModule', 'RolTemplateModule', 'JobsModule']
 
-describeIf('AppModule — arranque contra la copia local (sin escribir)', () => {
+describe('AppModule — arranque contra la copia local (sin escribir)', () => {
   let moduleRef: TestingModule
   let moduleNames: string[]
   let providerNames: string[]

@@ -16,11 +16,10 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
 import { E2E_MISSING_USER, E2E_MISSING_USER_REASON, LEGACY, legacyLogin, login } from './helpers'
-import { localDbMissing, query, scalar } from './local-db'
+import { query, requireLocalDb, scalar } from './local-db'
 
 test.skip(E2E_MISSING_USER, E2E_MISSING_USER_REASON)
-const dbMissing = localDbMissing()
-test.skip(dbMissing != null, dbMissing ?? '')
+requireLocalDb()
 
 const PROVIDER = 79
 const CHECK_3445 = 3445

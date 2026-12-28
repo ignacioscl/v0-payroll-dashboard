@@ -4,24 +4,25 @@
  *
  * - Invoices de PRO: con el cheque, la invoice figura cobrada con su Check #; borrado, ninguna invoice lo nombra.
  * - Invoices de legacy: `IS_STATEMENT_BILLED` (lo que lee su lista, `InvoiceStatementDao.php:187`) en 1 y vuelve a 0.
- * - Open Invoices (As of 2026-11-22): baja exactamente lo abierto de la invoice y vuelve al centavo.
+ * - Open Invoices (As of un domingo posterior a la invoice): baja exactamente lo abierto de la invoice y vuelve al centavo.
  * - Collections: el Outstanding AR del dealer baja lo mismo y vuelve al centavo.
  *
  * Fuera del gate, contra la copia local (Admin Company de Auto Wax). Deja la copia como estaba.
  */
 import { expect, test, type Page } from '@playwright/test'
 import { E2E_MISSING_USER, E2E_MISSING_USER_REASON, login } from './helpers'
-import { exec, ids, localDbMissing, query, scalar } from './local-db'
+import { addDays, exec, ids, lastWorkDay, mustHave, query, requireLocalDb, scalar, unpaidInvoices } from './local-db'
 
 test.skip(E2E_MISSING_USER, E2E_MISSING_USER_REASON)
-const dbMissing = localDbMissing()
-test.skip(dbMissing != null, dbMissing ?? '')
+requireLocalDb()
 
 const DEALER = 664
-const INVOICE = 611884 // invoice de WO del 27/10/2026, sin cobrar
-const AS_OF = '2026-11-22'
-const FROM = '2026-10-01'
-const TO = '2026-11-30'
+/** Se eligen al empezar: una invoice de WO sin cobrar con el período más viejo, y un domingo posterior para «As of». */
+let INVOICE = 0
+let INVOICE_NRO = ''
+let AS_OF = ''
+let FROM = ''
+let TO = ''
 const API = '/api/srs-kpis/billing/reconciliations'
 const TODAY = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(new Date())
 
@@ -54,6 +55,17 @@ async function readers(page: Page, checkNumber: string) {
 test('P4: borrar un cheque en PRO deja Invoices, Open Invoices y Collections como antes', async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== 'desktop', 'Does not depend on the screen size')
   test.setTimeout(300_000)
+  TO = lastWorkDay()
+  // El último domingo antes del último día con trabajo.
+  AS_OF = addDays(TO, -(new Date(`${TO}T00:00:00Z`).getUTCDay() || 7))
+  const invoice = mustHave(
+    unpaidInvoices(DEALER, 2).filter((i) => i.to < AS_OF).sort((a, b) => a.to.localeCompare(b.to)),
+    0,
+    `unpaid work order invoice of dealer ${DEALER} before ${AS_OF}`,
+  )
+  INVOICE = invoice.id
+  INVOICE_NRO = invoice.nro
+  FROM = `${invoice.from.slice(0, 7)}-01`
   await login(page)
   const maxBilling = Number(scalar('SELECT COALESCE(MAX(id), 0) FROM BILLING;'))
   const maxLog = Number(scalar('SELECT COALESCE(MAX(id), 0) FROM LOG_CHANGE;'))
@@ -66,7 +78,7 @@ test('P4: borrar un cheque en PRO deja Invoices, Open Invoices y Collections com
     expect(before.legacyBilled).toBe('0')
     const open = await getJson<{ results: Array<{ idStatement: number; open: number }> }>(
       page,
-      `${API}/open-invoices?idDealer=${DEALER}&q=CPP50280&page=1&pageSize=50`,
+      `${API}/open-invoices?idDealer=${DEALER}&q=${INVOICE_NRO}&page=1&pageSize=50`,
     )
     const invoiceOpen = cents(open.results.find((r) => r.idStatement === INVOICE)!.open)
     expect(invoiceOpen).toBeGreaterThan(0)

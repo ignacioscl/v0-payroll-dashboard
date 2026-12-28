@@ -1,6 +1,6 @@
 /**
  * «WO Not Invoiced» de punta a punta contra la copia local del 04/12/2026 (plans/plan-wo-not-invoiced-y-bug-buscador-recurring,
- * T7). Solo lectura. Se salta solo, con aviso, si la base no es esa copia (la tarea se cierra con 0 salteados).
+ * T7). Solo lectura. Sin la base, o si le falta algo, falla.
  *
  * 1. Las filas del modal + las importadas = la tarjeta (`getBillingKpis.unbilledValue`), al centavo (± 1 con cantidades
  *    con decimales); y el pie del modal (`total`) = la tarjeta.
@@ -21,11 +21,9 @@ import { WoToBeBilledRepository } from './repository/wo-to-be-billed.repository'
 import type { WoToBeBilledFilter } from './wo-to-be-billed-sql'
 import type { SrsKpiFilter } from '../shared/kpi/srs-kpi-filter'
 import { woNotInvoicedCountedLineSql, woNotInvoicedFromWhereSql } from '../shared/kpi/srs-kpi-wo-not-invoiced'
+import { localCopy } from 'src/testing/local-copy'
 
-const LOCAL_COPY = 'srssui5_srs_20261204'
-const ready = process.env.DB_DATABASE === LOCAL_COPY && process.env.DB_PORT === '3307'
-if (!ready) console.warn(`SKIPPED wo-not-invoiced-integration.spec.ts: the database is not the local copy ${LOCAL_COPY} on 127.0.0.1:3307`)
-const describeIf = ready ? describe : describe.skip
+localCopy()
 
 /** La foto de T5 (copia del 04/12, antes de A.1), al lado de este spec. */
 const FOTO = join(__dirname, 'wo-not-invoiced-foto-antes-a1.json')
@@ -45,7 +43,7 @@ const SWITCHES = [
 
 const cents = (n: unknown) => Math.round(Number(n) * 100)
 
-describeIf('WO Not Invoiced — the card, the modal and WO to be Billed (local copy, read only)', () => {
+describe('WO Not Invoiced — the card, the modal and WO to be Billed (local copy, read only)', () => {
   let srs: DataSource
   let kpi: BillingKpiRepository
   let wtb: WoToBeBilledRepository

@@ -1,7 +1,5 @@
 /**
- * «By pay period» (plans/plan-monthly-closing-quincena T4) contra la copia local de PROD del 04/12
- * (`srssui5_srs_20261204` en 127.0.0.1:3307), Auto Wax. Solo lecturas. Se salta solo, con aviso, si la base no es
- * esa copia. Con el mes, los números de hoy los siguen controlando window-tint-closing-tinteros-integration.spec.ts y
+ * «By pay period» (plans/plan-monthly-closing-quincena T4) contra la copia local de PROD, Auto Wax. Solo lecturas. Sin la base, o si le falta algo, falla. Con el mes, los números de hoy los siguen controlando window-tint-closing-tinteros-integration.spec.ts y
  * monthly-closing-integration.spec.ts (a).
  */
 import 'dotenv/config'
@@ -26,13 +24,9 @@ import { SrsMonthlyClosingModule } from './monthly-closing.module'
 import { MONTHLY_CLOSING_PAY_PERIOD_RULE } from './monthly-closing-pay-period-rule'
 import { MonthlyClosingService } from './service/monthly-closing.service'
 import { toCents } from './monthly-closing-math'
+import { localCopy } from 'src/testing/local-copy'
 
-const LOCAL_COPY = 'srssui5_srs_20261204'
-const ready = process.env.DB_DATABASE === LOCAL_COPY && process.env.DB_PORT === '3307'
-if (!ready) {
-  console.warn(`SKIPPED monthly-closing-pay-periods-integration.spec.ts: la base no es la copia local ${LOCAL_COPY} en 127.0.0.1:3307`)
-}
-const describeIf = ready ? describe : describe.skip
+localCopy()
 
 const PROVIDER = 79 // Auto Wax
 const ADMIN_USER = 76 // Admin Company de Auto Wax
@@ -97,7 +91,7 @@ function addMaps(...maps: Map<number, number>[]): Map<number, number> {
 const noZeros = (m: Map<number, number>) => new Map([...m].filter(([, v]) => v !== 0))
 const sorted = (m: Map<number, number>) => [...m].sort((a, b) => a[0] - b[0])
 
-describeIf('Monthly Closing «By pay period» — contra la copia local (solo lectura)', () => {
+describe('Monthly Closing «By pay period» — contra la copia local (solo lectura)', () => {
   let srs: DataSource
   let service: MonthlyClosingService
   let expenses: ExpenseReportRepository

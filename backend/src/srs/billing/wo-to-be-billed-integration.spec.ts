@@ -1,21 +1,18 @@
 /**
- * WO to be Billed (plans/plan-wo-to-be-billed-v0, T11): la lectura de Nest contra la copia local de PROD del 12/11
- * (`srssui5_srs_20261112` en 127.0.0.1:3307). **Solo lee.**
+ * WO to be Billed (plans/plan-wo-to-be-billed-v0, T11): la lectura de Nest contra la copia local de PROD. **No deja cambios:** solo lee, y un caso corre en una transacción que se deshace.
  *
  * 1. La lista y el total de Nest contra la consulta de legacy (`InvoiceDao::getWhere` con lo que manda la solapa,
  *    `api.datatable.php:54-89`), escrita acá aparte: tres dealers, dos rangos, con y sin «Include Zero Value», con
  *    Completed solo y con un servicio. Mismas WO, mismo total.
  * 2. Lista = facturable (D17): para cada dealer e Invoice Type, las WO de la lista son exactamente las de
- *    `pendingLines`; y los dos casos de la copia (WO 4215054 y 4421922) no aparecen con su Invoice Type.
- *
- * Se salta solo, con aviso, si la base no es esa copia.
+ *    `pendingLines`; y los dos casos de la copia (la WO 4215054 y una con sus servicios de otro departamento) no aparecen con su Invoice Type. Sin la base, o si le falta algo, falla.
  */
 import 'dotenv/config'
 import { ConfigModule } from '@nestjs/config'
 import { Test, TestingModule } from '@nestjs/testing'
 import { TypeOrmModule } from '@nestjs/typeorm'
 import { DataSource } from 'typeorm'
-import { addTransactionalDataSource, initializeTransactionalContext } from 'typeorm-transactional'
+import { addTransactionalDataSource, initializeTransactionalContext, runInTransaction } from 'typeorm-transactional'
 
 import configuration from 'src/configuration'
 import { dataSourceOptions } from 'src/typeorm.config'
@@ -25,13 +22,9 @@ import { WoToBeBilledFilterDto } from './dto/wo-to-be-billed.dto'
 import { WoToBeBilledRepository } from './repository/wo-to-be-billed.repository'
 import { WoToBeBilledService } from './service/wo-to-be-billed.service'
 import { SrsBillingModule } from './srs-billing.module'
+import { localCopy } from 'src/testing/local-copy'
 
-const LOCAL_COPY = 'srssui5_srs_20261112'
-const ready = process.env.DB_DATABASE === LOCAL_COPY && process.env.DB_PORT === '3307'
-if (!ready) {
-  console.warn(`SKIPPED wo-to-be-billed-integration.spec.ts: la base no es la copia local ${LOCAL_COPY} en 127.0.0.1:3307.`)
-}
-const describeIf = ready ? describe : describe.skip
+localCopy()
 
 /** Tres empresas internas, su Admin Company y el dealer con más WO pendientes de cada una. */
 const CASES = [
@@ -99,7 +92,7 @@ function legacySql(opts: { includeZero: boolean; completedOnly: boolean; service
        AND i.estado=1 AND i.id_dealer_provider=? AND dpto.id_dealer=?`
 }
 
-describeIf('WO to be Billed — la lectura contra la copia local (solo lee)', () => {
+describe('WO to be Billed — la lectura contra la copia local (solo lee)', () => {
   jest.setTimeout(600_000)
   let moduleRef: TestingModule
   let db: DataSource
@@ -198,28 +191,46 @@ describeIf('WO to be Billed — la lectura contra la copia local (solo lee)', ()
     ).rejects.toThrow('Select both dates or none.')
   })
 
+  /** El primer caso, empezando por el de siempre, con WO de legacy para lo que se prueba. Sin ninguno, falla. */
+  const caseWithWos = async (opts: Parameters<typeof legacyAll>[2]) => {
+    for (const range of [RANGES[0], ...(await recentRange())]) {
+      for (const c of [CASES[1], CASES[0], CASES[2]]) {
+        const legacy = await legacyAll(c, range, opts)
+        if (legacy.ids.length) return { c, range, legacy }
+      }
+    }
+    throw new Error('Ningún caso de la copia tiene WO pendientes para esta prueba')
+  }
+  /** Los últimos 30 días con WO de la copia: lo viejo se va facturando. */
+  const recentRange = async () => {
+    const [r]: { a: string; b: string }[] = await db.query(
+      `SELECT DATE_FORMAT(MAX(fecha_alta) - INTERVAL 30 DAY, '%Y-%m-%d') AS a, DATE_FORMAT(MAX(fecha_alta), '%Y-%m-%d') AS b
+         FROM INVOICE WHERE estado = 1 AND fecha_alta <= NOW()`,
+    )
+    return [{ dateFrom: r.a, dateTo: r.b }]
+  }
+
   it('Completed como único Status: contra el día en que la WO pasó a Completed, igual que legacy', async () => {
-    const c = CASES[1]
-    const range = RANGES[0]
+    const { c, range, legacy } = await caseWithWos({ includeZero: false, completedOnly: true, services: [] })
     const nest = await nestAll(ctxOf(c), { idDealer: c.dealer, ...range, status: [7] } as WoToBeBilledFilterDto)
-    const legacy = await legacyAll(c, range, { includeZero: false, completedOnly: true, services: [] })
     expect(nest.ids.length).toBeGreaterThan(0)
     expect(sorted(nest.ids)).toEqual(sorted(legacy.ids))
     expect(cents(nest.summary.total)).toBe(legacy.total)
   })
 
   it('con un servicio (sin Invoice Type): las WO de legacy que tienen ese servicio para facturar, mismo total', async () => {
-    const c = CASES[1]
-    const range = RANGES[0]
+    const { c, range, legacy: pending } = await caseWithWos({ includeZero: false, completedOnly: false, services: [] })
     const [top]: { id: unknown; dep: unknown }[] = await db.query(
       `SELECT isr.id_service_invoice AS id, s.id_department AS dep, COUNT(*) n
          FROM INVOICE i JOIN DEPARTMENT d ON d.id = i.id_department
          JOIN INVOICE_SERVICE_REL isr ON isr.id_invoice = i.id
          JOIN INVOICE_SERVICE s ON s.id = isr.id_service_invoice
-        WHERE i.estado = 1 AND i.id_dealer_provider = ? AND d.id_dealer = ? AND i.fecha_alta >= ?
-          AND s.id_department = i.id_department
+         LEFT JOIN INVOICE_STATEMENT_INV_REL isir ON isir.id_invoice = isr.id_invoice
+              AND isir.id_invoice_service = isr.id_service_invoice AND IS_INVOICE_ACTIVE(isir.id_statement) = 1
+        WHERE i.id IN (${pending.ids.join(',')}) AND i.id_dealer_provider = ? AND d.id_dealer = ?
+          AND s.id_department = i.id_department AND isr.price > 0 AND isir.id IS NULL
         GROUP BY 1, 2 ORDER BY n DESC LIMIT 1`,
-      [c.prov, c.dealer, range.dateFrom],
+      [c.prov, c.dealer],
     )
     const svc = Number(top.id)
     const nest = await nestAll(ctxOf(c), {
@@ -301,26 +312,33 @@ describeIf('WO to be Billed — la lectura contra la copia local (solo lee)', ()
       expect(without.ids).toContain(4215054)
     })
 
-    it('WO 4421922: con «by Services» sin servicio no aparece; sin Invoice Type, sí', async () => {
-      const [wo]: { fecha: unknown; dealer: unknown; prov: unknown }[] = await db.query(
-        `SELECT DATE_FORMAT(i.fecha_alta, '%Y-%m-%d') AS fecha, d.id_dealer AS dealer, i.id_dealer_provider AS prov
-           FROM INVOICE i JOIN DEPARTMENT d ON d.id = i.id_department WHERE i.id = 4421922`,
+    it('una WO con sus servicios de otro departamento: con «by Services» sin servicio no aparece; sin Invoice Type, sí', async () => {
+      // La WO 4421922 era así hasta que en PROD le pusieron $0. Se arma el caso con una pendiente y se deshace.
+      const { c, legacy } = await caseWithWos({ includeZero: false, completedOnly: false, services: [] })
+      const [wo]: { id: unknown; fecha: unknown; other: unknown }[] = await db.query(
+        `SELECT i.id, DATE_FORMAT(i.fecha_alta, '%Y-%m-%d') AS fecha, o.id AS other
+           FROM INVOICE i JOIN DEPARTMENT o ON o.id_dealer = ?
+          WHERE i.id IN (${legacy.ids.join(',')})
+            AND NOT EXISTS (SELECT 1 FROM INVOICE_SERVICE_REL isr JOIN INVOICE_SERVICE s ON s.id = isr.id_service_invoice
+                             WHERE isr.id_invoice = i.id AND s.id_department = o.id)
+          ORDER BY i.id DESC, o.id LIMIT 1`,
+        [c.dealer],
       )
-      const [admin]: { id: unknown }[] = await db.query(
-        `SELECT u.id_usuario AS id FROM usuarios u JOIN USUARIO_ROL_REL ur ON ur.id_usuario = u.id_usuario AND ur.id_rol = 2
-          WHERE u.id_contratista_owner = ? AND u.estado = 1 LIMIT 1`,
-        [Number(wo.prov)],
-      )
-      const c = { prov: Number(wo.prov), admin: Number(admin.id), dealer: Number(wo.dealer) }
+      if (!wo) throw new Error('El dealer de la prueba no tiene otro departamento para armar el caso')
+      const idWo = Number(wo.id)
       const range = { dateFrom: String(wo.fecha), dateTo: String(wo.fecha) }
-      const withType = await nestAll(ctxOf(c as any), {
-        idDealer: c.dealer,
-        ...range,
-        invoiceType: 2,
-      } as WoToBeBilledFilterDto)
-      expect(withType.ids).not.toContain(4421922)
-      const without = await nestAll(ctxOf(c as any), { idDealer: c.dealer, ...range } as WoToBeBilledFilterDto)
-      expect(without.ids).toContain(4421922)
+      const rollback = new Error('rollback')
+      const seen: { withType?: number[]; without?: number[] } = {}
+      await runInTransaction(async () => {
+        await db.query('UPDATE INVOICE SET id_department = ? WHERE id = ?', [Number(wo.other), idWo])
+        seen.withType = (await nestAll(ctxOf(c), { idDealer: c.dealer, ...range, invoiceType: 2 } as WoToBeBilledFilterDto)).ids
+        seen.without = (await nestAll(ctxOf(c), { idDealer: c.dealer, ...range } as WoToBeBilledFilterDto)).ids
+        throw rollback
+      }).catch((e) => {
+        if (e !== rollback) throw e
+      })
+      expect(seen.withType).not.toContain(idWo)
+      expect(seen.without).toContain(idWo)
     })
   })
 

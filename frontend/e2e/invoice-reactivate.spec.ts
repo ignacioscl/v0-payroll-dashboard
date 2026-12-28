@@ -1,7 +1,7 @@
 /**
  * Billing › Invoices: Reactivate invoice (plans/plan-reactivar-invoice, T4), en compu y celular (los dos proyectos de
- * playwright.config.ts), contra http://pro.srs.com local y la copia `srssui5_srs_20261204`, con el usuario de `.env.e2e.local`
- * (Admin Company de Auto Wax). Correr con `E2E_LOCAL_DB=srssui5_srs_20261204`: la misma base que usan el Nest y el PHP.
+ * playwright.config.ts), contra http://pro.srs.com local y su copia local de la base, con el usuario de `.env.e2e.local`
+ * (Admin Company de Auto Wax). La misma base que usan el Nest y el PHP (`local-db.ts`).
  *
  * Datos: LF15453, WO pendiente de Lorenzo Ford of Homestead del 12/04/2026, con un solo servicio de $95.00; y NPH910, Generic
  * eliminada con la NPH909 activa por lo mismo. **No deja datos:** borra las invoices que creó, con su foto y su Log, y devuelve
@@ -21,11 +21,10 @@ import {
   pickDealerAndRange,
   setAllDealers,
 } from './helpers'
-import { deletedSnapshotsSql, exec, ids, localDbMissing, query, scalar, sqlText } from './local-db'
+import { NO_MARK, clearPending, deletedSnapshotsSql, exec, ids, pendingMark, query, requireLocalDb, scalar, sqlText } from './local-db'
 
 test.skip(E2E_MISSING_USER, E2E_MISSING_USER_REASON)
-const dbMissing = localDbMissing()
-test.skip(dbMissing != null, dbMissing ?? '')
+requireLocalDb()
 
 const API = '/api/srs-kpis/billing'
 const PROVIDER = 79
@@ -40,8 +39,9 @@ const REACTIVATE = 157
 
 test.describe.configure({ mode: 'serial' })
 
-let maxStatement = 0
-let maxLog = 0
+let maxStatement = NO_MARK
+let maxLog = NO_MARK
+let pending = NO_MARK
 /** La WO estaba como dice el encabezado: solo entonces la limpieza la toca. */
 let ready = false
 
@@ -71,9 +71,11 @@ function purge() {
   }
   setPrice(PRICE)
   exec(`DELETE FROM LOG_CHANGE WHERE id > ${maxLog} AND id_invoice = ${WO.id};`)
+  clearPending(pending, { statements: created, workOrders: [WO.id] })
 }
 
 test.beforeAll(() => {
+  pending = pendingMark()
   maxStatement = Number(scalar('SELECT COALESCE(MAX(id), 0) FROM INVOICE_STATEMENT;'))
   maxLog = Number(scalar('SELECT COALESCE(MAX(id), 0) FROM LOG_CHANGE;'))
   // La WO tiene que estar como dice el encabezado; si otra sesión la usó, se avisa claro.
@@ -283,7 +285,7 @@ test('sin «Reactivate Invoice»: ve el botón, lee qué permiso necesita y el s
       WHERE u.login = ${sqlText(E2E_USER_REPORTS)} AND u.estado = 1 LIMIT 1;`,
     ['rol', 'dealer'],
   )
-  test.skip(!user, 'E2E_USER_REPORTS is not in the local copy: create it with plans/plan-reunion-juan-18-11/usuario-e2e-reportes.php')
+  expect(user, 'E2E_USER_REPORTS is not in the local copy: create it with plans/plan-reunion-juan-18-11/usuario-e2e-reportes.php').toBeTruthy()
   const [deleted] = query(
     `SELECT s.id, s.full_nro, DATE_FORMAT(s.fecha_desde, '%m/%d/%Y'), DATE_FORMAT(s.fecha_hasta, '%m/%d/%Y') FROM INVOICE_STATEMENT s
       WHERE s.id_dealer = ${Number(user.dealer)} AND s.id_dealer_provider = ${PROVIDER} AND s.estado = 0 AND CHAR_LENGTH(s.full_nro) > 3 ORDER BY s.id DESC LIMIT 1;`,
@@ -294,10 +296,10 @@ test('sin «Reactivate Invoice»: ve el botón, lee qué permiso necesita y el s
   expect(scalar(`SELECT COUNT(*) FROM ROL_ACCION_REL WHERE id_rol = ${rol} AND id_rol_accion IN (${INVOICES_MODULE}, ${REACTIVATE});`)).toBe('0')
 
   // Entra a Invoices, sin el permiso nuevo: así el 403 es por ese permiso y no por el módulo.
-  exec(`INSERT INTO ROL_ACCION_REL (id_rol, id_rol_accion) VALUES (${rol}, ${INVOICES_MODULE});`)
   const context = await browser.newContext(test.info().project.use)
-  const page = await context.newPage()
   try {
+    const page = await context.newPage()
+    exec(`INSERT INTO ROL_ACCION_REL (id_rol, id_rol_accion) VALUES (${rol}, ${INVOICES_MODULE});`)
     await login(page, E2E_USER_REPORTS, E2E_PASSWORD_REPORTS)
     const asked: string[] = []
     page.on('request', (r) => {

@@ -23,12 +23,11 @@ import {
   E2E_USER_REPORTS,
   login,
 } from './helpers'
-import { exec, ids, localDbMissing, query, scalar, sqlText } from './local-db'
+import { exec, ids, query, requireLocalDb, scalar, sqlText } from './local-db'
 
 test.skip(E2E_MISSING_USER, E2E_MISSING_USER_REASON)
 test.skip(E2E_MISSING_USER_REPORTS, E2E_MISSING_USER_REPORTS_REASON)
-const dbMissing = localDbMissing()
-test.skip(dbMissing != null, dbMissing ?? '')
+requireLocalDb()
 
 const PROVIDER = 79
 const MODULE_ACCESS = 15
@@ -89,13 +88,16 @@ test('Reconciliations: sin Billing, 403 en todo; sin «Edit/Delete Reconciliatio
   const maxBilling = Number(scalar('SELECT COALESCE(MAX(id), 0) FROM BILLING;'))
   const maxLog = Number(scalar('SELECT COALESCE(MAX(id), 0) FROM LOG_CHANGE;'))
   const maxPending = Number(scalar('SELECT COALESCE(MAX(id), 0) FROM PAY_STATUS_PENDING;'))
+  // El guardado de permisos vuelve a escribir las filas del rol (otros ids) y anota cada cambio en su historial.
+  const roleRows = query(`SELECT id, id_rol_accion FROM ROL_ACCION_REL WHERE id_rol = ${idRol} ORDER BY id;`, ['id', 'action'])
+  const maxRoleLog = Number(scalar('SELECT COALESCE(MAX(id), 0) FROM ROL_ACTIVITY_LOG;'))
   const stamp = String(Date.now()).slice(-6)
-  const reconciled = insertCheck(idDealer, adminId, 1, `881${stamp}`)
-  const othersPending = insertCheck(idDealer, adminId, 0, `882${stamp}`)
   const anyInvoice = Number(scalar(`SELECT id FROM INVOICE_STATEMENT WHERE id_dealer = ${idDealer} AND id_dealer_provider = ${PROVIDER} AND estado = 1 ORDER BY id DESC LIMIT 1;`))
   const fields = { checkNumber: `883${stamp}`, checkDate: TODAY, amount: 10, notes: null }
 
   try {
+    const reconciled = insertCheck(idDealer, adminId, 1, `881${stamp}`)
+    const othersPending = insertCheck(idDealer, adminId, 0, `882${stamp}`)
     // 1. Sin Billing (15) ni el 31: todo da 403.
     await setPermissions(adminPage.request, idRol, [MODULE_ACCESS, EDIT_DELETE], false)
     const calls: Array<[string, 'get' | 'post' | 'put', string, unknown?]> = [
@@ -143,8 +145,20 @@ test('Reconciliations: sin Billing, 403 en todo; sin «Edit/Delete Reconciliatio
     expect(checkRow(own.id).estado).toBe('1')
   } finally {
     // El rol, como estaba; la copia, sin los cheques de la prueba.
-    await setPermissions(adminPage.request, idRol, [MODULE_ACCESS, EDIT_DELETE], false)
-    if (had.length) await setPermissions(adminPage.request, idRol, had, true)
+    // Por la API primero, como lo haría una persona; si falla, la base se devuelve igual.
+    const failed = await (async () => {
+      await setPermissions(adminPage.request, idRol, [MODULE_ACCESS, EDIT_DELETE], false)
+      if (had.length) await setPermissions(adminPage.request, idRol, had, true)
+    })().then(
+      () => null,
+      (e: Error) => e,
+    )
+    if (failed) console.warn(`the role was restored only in the database: ${failed.message}`)
+    exec(
+      `DELETE FROM ROL_ACCION_REL WHERE id_rol = ${idRol};
+       ${roleRows.map((r) => `INSERT INTO ROL_ACCION_REL (id, id_rol, id_rol_accion) VALUES (${Number(r.id)}, ${idRol}, ${Number(r.action)});`).join('\n')}
+       DELETE FROM ROL_ACTIVITY_LOG WHERE id > ${maxRoleLog} AND id_rol = ${idRol};`,
+    )
     const created = query(`SELECT id FROM BILLING WHERE id > ${maxBilling};`, ['id']).map((r) => Number(r.id))
     if (created.length) {
       exec(

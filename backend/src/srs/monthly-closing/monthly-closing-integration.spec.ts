@@ -1,7 +1,7 @@
 /**
- * Monthly Closing y Window Tint Closing contra la copia local de PROD (`srssui5_srs_20261030` en 127.0.0.1:3307):
+ * Monthly Closing y Window Tint Closing contra la copia local de PROD:
  * P1, P3, P4, P6 y P7 de plans/plan-monthly-closing/PLAN.md y P1–P4 y P6 de plans/plan-reporte-tint/PLAN.md. Solo
- * lecturas. Se salta solo, con aviso, si la base no es la copia local.
+ * lecturas. Sin la base, o si le falta algo, falla.
  */
 import 'dotenv/config'
 import { PassThrough } from 'stream'
@@ -12,7 +12,7 @@ import { ConfigModule } from '@nestjs/config'
 import { Test, TestingModule } from '@nestjs/testing'
 import { TypeOrmModule } from '@nestjs/typeorm'
 import { DataSource } from 'typeorm'
-import { addTransactionalDataSource, initializeTransactionalContext } from 'typeorm-transactional'
+import { addTransactionalDataSource, deleteDataSourceByName, initializeTransactionalContext } from 'typeorm-transactional'
 
 import configuration from 'src/configuration'
 import { dataSourceOptions } from 'src/typeorm.config'
@@ -29,12 +29,11 @@ import { MonthlyClosingService } from './service/monthly-closing.service'
 import type { MonthlyClosingDto } from './dto/monthly-closing.dto'
 import { toCents } from './monthly-closing-math'
 import { TINT_CLOSING_COLUMN_NOTES } from './tint-closing-column-notes'
+import { legacyClosing } from 'src/testing/legacy-closing'
+import { localCopy } from 'src/testing/local-copy'
 
 // Expenses necesita la migration 020 (EXP_EXPENSE_GROUP), que solo tiene la copia del 30/10.
-const LOCAL_COPY = 'srssui5_srs_20261030'
-const ready = process.env.DB_DATABASE === LOCAL_COPY && process.env.DB_PORT === '3307'
-if (!ready) console.warn(`SKIPPED monthly-closing-integration.spec.ts: la base no es la copia local ${LOCAL_COPY} en 127.0.0.1:3307`)
-const describeIf = ready ? describe : describe.skip
+const { db: LOCAL_COPY } = localCopy()
 
 const PROVIDER = 79 // Auto Wax
 const ADMIN_USER = 76 // Admin Company de Auto Wax
@@ -44,22 +43,42 @@ const DEALER_NOT_SEEN = 86
 const OTHER_COMPANY_DEALER = 186 // dealer de GC Installations, no de Auto Wax (expense-integration.spec.ts)
 const LEXUS_PALM_BEACH = 301 // AutoNation Lexus of Palm Beach
 const DELRAY_GENESIS = 626
-const GC_PROVIDER = 188 // GC Installations: Expenses sí, Window Tint Closing no (migration 021)
 
-/**
- * Septiembre 2026 en esta copia. Income = el Closing de legacy (`plans/plan-monthly-closing/conciliacion/scripts/
- * closing_rows.php`, 04/11): 32,402 filas, $2,138,720.93, y los 80 dealers iguales en filas y monto. En la copia del
- * 16/10 los dos dan hoy $2,141,229.84 (el plan midió $2,141,149.84 el 29/10: la base cambió después, no el cálculo).
- */
-const SEP_INCOME = 2138720.93
-/**
- * Payroll y Expenses de septiembre en esta copia, con el SQL independiente del plan (MC P7): Expenses
- * `SUM(e.amount) … e.id_detailer=79 AND e.estado=1 AND ticket_date en septiembre` = $177,970.49; Lexus of Palm Beach
- * con el redondeo de T2 = $68,518.73. En la copia del 16/10 el mismo SQL da los $161,917.16 y $69,818.73 del plan.
- */
-const SEP_PAYROLL_WITH_WITHOUT_DEALER = 1479913.45
-const SEP_LEXUS_PAYROLL = 68518.73
-const SEP_EXPENSES = 177970.49
+/** Payroll por dealer, en centavos, con SQL propio y el redondeo de legacy (T2): por dealer, período, tipo y concepto; el tax aparte. */
+async function independentPayroll(db: DataSource, provider: number, desde: string, hasta: string): Promise<Map<number, number>> {
+  const rows: Array<{ dealer: unknown; cents: unknown }> = await db.query(
+    `SELECT t.dealer, SUM(t.cents) AS cents FROM (
+       SELECT IFNULL(id_dealer, 0) AS dealer, ROUND(ROUND(SUM(monto), 2) * 100) AS cents FROM PAYROLL_SNAPSHOT_DAY
+        WHERE id_contratista = ? AND periodo_desde >= ? AND periodo_hasta <= ? GROUP BY id_dealer, periodo_desde, id_payment_type, concepto
+       UNION ALL
+       SELECT IFNULL(id_dealer, 0), ROUND(ROUND(SUM(monto_tax), 2) * 100) FROM PAYROLL_SNAPSHOT_DAY
+        WHERE id_contratista = ? AND periodo_desde >= ? AND periodo_hasta <= ? GROUP BY id_dealer, periodo_desde
+       UNION ALL
+       SELECT pw.id_dealer, -ROUND(SUM(pw.amount) * 100) FROM EXP_EXPENSE_PIECEWORK_WO pw
+         JOIN EXP_EXPENSE e ON e.id = pw.id_expense AND e.estado = 1 AND e.id_detailer = ?
+        WHERE pw.deleted_at IS NULL AND pw.work_date BETWEEN ? AND ? GROUP BY pw.id_dealer
+     ) t GROUP BY t.dealer`,
+    [provider, desde, hasta, provider, desde, hasta, provider, desde, hasta],
+  )
+  return new Map(rows.map((r) => [Number(r.dealer), Number(r.cents)]))
+}
+
+/** Expenses por dealer, en centavos (SQL independiente del plan, MC P7). */
+async function independentExpenses(db: DataSource, provider: number, desde: string, hasta: string): Promise<Map<number, number>> {
+  const rows: Array<{ dealer: unknown; cents: unknown }> = await db.query(
+    `SELECT e.id_dealer AS dealer, ROUND(SUM(e.amount) * 100) AS cents FROM EXP_EXPENSE e
+      WHERE e.id_detailer = ? AND e.estado = 1 AND e.ticket_date >= ? AND e.ticket_date < DATE_ADD(?, INTERVAL 1 DAY) GROUP BY e.id_dealer`,
+    [provider, desde, hasta],
+  )
+  return new Map(rows.map((r) => [Number(r.dealer), Number(r.cents)]))
+}
+
+/** Solo los dealers con diferencia, para que la falla diga cuáles son. */
+function dealerDiffs(got: Map<number, number>, control: Map<number, number>): string[] {
+  return [...new Set([...got.keys(), ...control.keys()])]
+    .filter((id) => (got.get(id) ?? 0) !== (control.get(id) ?? 0))
+    .map((id) => `${id}: PRO ${(got.get(id) ?? 0) / 100} vs control ${(control.get(id) ?? 0) / 100}`)
+}
 
 const admin: SrsContext = { idUsuario: ADMIN_USER, idUsuarioRolrel: null, idRol: 2, idDealerProvider: PROVIDER, isUserDealer: false, isActive: true }
 const restricted: SrsContext = { ...admin, idUsuario: RESTRICTED_USER, idRol: 5 }
@@ -127,7 +146,7 @@ function sheetColumnCents(wb: ExcelJS.Workbook, sheet: string, header: string, s
   return cents
 }
 
-describeIf('Monthly Closing — integración contra la copia local (solo lectura)', () => {
+describe('Monthly Closing — integración contra la copia local (solo lectura)', () => {
   let moduleRef: TestingModule
   let srs: DataSource
   let service: MonthlyClosingService
@@ -146,6 +165,8 @@ describeIf('Monthly Closing — integración contra la copia local (solo lectura
 
   afterAll(async () => {
     await moduleRef?.close()
+    // Los dos bloques de este archivo registran la misma conexión: sin esto el segundo no arranca.
+    deleteDataSourceByName('default')
   })
 
   describe('Monthly Closing, septiembre 2026', () => {
@@ -167,14 +188,16 @@ describeIf('Monthly Closing — integración contra la copia local (solo lectura
       ])
     })
 
-    it('P7: Income = Closing de legacy; Payroll y Expenses = el SQL independiente', () => {
-      expect(mc.total.income).toBe(SEP_INCOME)
-      expect({
-        payroll: mc.total.payroll,
-        lexus: mc.rows.find((r) => r.dealerId === LEXUS_PALM_BEACH)?.payroll,
-        expenses: mc.total.expenses,
-      }).toEqual({ payroll: SEP_PAYROLL_WITH_WITHOUT_DEALER, lexus: SEP_LEXUS_PAYROLL, expenses: SEP_EXPENSES })
-    })
+    it('P7: Income = Closing de legacy; Payroll y Expenses = el SQL independiente; dealer por dealer', async () => {
+      const got = (pick: 'income' | 'payroll' | 'expenses') => new Map(mc.rows.map((r) => [r.dealerId, toCents(r[pick])]))
+      const legacy = legacyClosing(LOCAL_COPY, PROVIDER, '2026-09-01', '2026-09-30')
+      expect(legacy.size).toBeGreaterThan(0)
+      expect(dealerDiffs(got('income'), legacy)).toEqual([])
+      expect(toCents(mc.total.income)).toBe([...legacy.values()].reduce((a, c) => a + c, 0))
+      const payrollGot = got('payroll').set(0, toCents(mc.withoutDealer!.payroll))
+      expect(dealerDiffs(payrollGot, await independentPayroll(srs, PROVIDER, '2026-08-31', '2026-09-30'))).toEqual([])
+      expect(dealerDiffs(got('expenses'), await independentExpenses(srs, PROVIDER, '2026-09-01', '2026-09-30'))).toEqual([])
+    }, 240000)
 
     it('P1: las líneas de Income de cada dealer suman su Income al centavo', async () => {
       const cc = await (service as any).prepare(admin, q('2026-09'), allDealers)
@@ -269,34 +292,36 @@ describeIf('Monthly Closing — integración contra la copia local (solo lectura
     }, 300000)
   })
 
-  // Un check por reporte desde plans/plan-closing-check-por-reporte (migration 048). GC no tiene ninguno en la copia.
+  // Un check por reporte desde plans/plan-closing-check-por-reporte (migration 048). Se usa una empresa que no tenga ninguno.
   describe('Checks «Monthly Closing» y «Window Tint Closing» de la empresa', () => {
-    const gcAdmin: SrsContext = { ...admin, idUsuario: 1, idDealerProvider: GC_PROVIDER }
-    let gcDealers: string
+    let offAdmin: SrsContext
+    let offDealers: string
 
     beforeAll(async () => {
-      const rows: { id: number }[] = await srs.query(
-        `SELECT c.id FROM CONTRATISTA c WHERE c.estado = 1 AND c.tipo_empresa = 1
-           AND EXISTS (SELECT 1 FROM DEALER_REL dr WHERE dr.id_dealer_customer = c.id AND dr.id_dealer_provider = ?)
-         ORDER BY c.id`,
-        [GC_PROVIDER],
+      const [off]: { id: unknown }[] = await srs.query(
+        `SELECT p.id FROM CONTRATISTA p WHERE p.estado = 1 AND p.has_monthly_closing = 0 AND p.has_tint_closing = 0
+            AND EXISTS (SELECT 1 FROM DEALER_REL dr JOIN CONTRATISTA c ON c.id = dr.id_dealer_customer AND c.estado = 1 AND c.tipo_empresa = 1
+                         WHERE dr.id_dealer_provider = p.id)
+          ORDER BY p.id LIMIT 1`,
       )
-      gcDealers = rows.map((r) => r.id).join(',')
+      if (!off) throw new Error('Ninguna empresa de la copia tiene los dos checks de cierre apagados: esta prueba necesita una')
+      offAdmin = { ...admin, idUsuario: 1, idDealerProvider: Number(off.id) }
+      offDealers = await companyDealers(srs, Number(off.id))
     })
 
     it('sin el check: 403 en el resumen, el dealer y el export de tint', async () => {
-      const tint = { month: '2026-09', idDealer: gcDealers, scope: 'tint' as const }
-      await expect(service.getSummary(gcAdmin, tint)).rejects.toBeInstanceOf(ForbiddenException)
-      await expect(service.getDealer(gcAdmin, Number(gcDealers.split(',')[0]), tint)).rejects.toBeInstanceOf(
+      const tint = { month: '2026-09', idDealer: offDealers, scope: 'tint' as const }
+      await expect(service.getSummary(offAdmin, tint)).rejects.toBeInstanceOf(ForbiddenException)
+      await expect(service.getDealer(offAdmin, Number(offDealers.split(',')[0]), tint)).rejects.toBeInstanceOf(
         ForbiddenException,
       )
-      await expect(service.export(gcAdmin, tint, fakeResponse().res)).rejects.toBeInstanceOf(ForbiddenException)
+      await expect(service.export(offAdmin, tint, fakeResponse().res)).rejects.toBeInstanceOf(ForbiddenException)
     })
 
     it('sin el check: Monthly Closing (scope=all) también da 403 (D17), aunque sea admin', async () => {
-      const mc = { month: '2026-09', idDealer: gcDealers }
-      await expect(service.getSummary(gcAdmin, mc)).rejects.toBeInstanceOf(ForbiddenException)
-      await expect(service.export(gcAdmin, mc, fakeResponse().res)).rejects.toBeInstanceOf(ForbiddenException)
+      const mc = { month: '2026-09', idDealer: offDealers }
+      await expect(service.getSummary(offAdmin, mc)).rejects.toBeInstanceOf(ForbiddenException)
+      await expect(service.export(offAdmin, mc, fakeResponse().res)).rejects.toBeInstanceOf(ForbiddenException)
     })
   })
 
@@ -330,27 +355,12 @@ describeIf('Monthly Closing — integración contra la copia local (solo lectura
 })
 
 /**
- * Vendors en el closing (plans/plan-reunion-juan-18-11, tema 4, D6) contra la copia del 12/11, que tiene
- * `usuarios.is_vendor` (migration 030) y EXP_EXPENSE_PIECEWORK_WO (migration 032). Ya no se excluye a nadie: el vendor
- * cuenta en el Payroll como cualquier empleado, y solo lo que está en una expense Piecework activa sale del Payroll y
- * entra en Expenses. Esto último, con escrituras y su limpieza, lo prueba
- * src/features/srs-expense/expense-piecework-integration.spec.ts. Acá, solo lecturas: el Payroll de Francol Services
- * LLC (6985, vendor de Auto Wax) sigue en Land Rover Ft Lauderdale, menos lo que ya esté en una expense Piecework activa
- * de la copia (se lee con SQL independiente: sin ninguna, entero).
+ * Vendors en el closing (plans/plan-reunion-juan-18-11, tema 4, D6). No se excluye a nadie: el vendor cuenta en el Payroll como
+ * cualquier empleado, y solo lo que está en una expense Piecework activa sale del Payroll y entra en Expenses. Esto último, con
+ * escrituras y su limpieza, lo prueba src/features/srs-expense/expense-piecework-integration.spec.ts. Acá, solo lecturas: el
+ * Payroll de octubre del vendor sigue en su dealer, menos lo que ya esté en una expense Piecework activa (SQL independiente).
  */
-const VENDORS_COPY = 'srssui5_srs_20261112'
-const vendorsReady = process.env.DB_DATABASE === VENDORS_COPY && process.env.DB_PORT === '3307'
-if (!vendorsReady) console.warn(`SKIPPED vendors de monthly-closing-integration.spec.ts: la base no es la copia local ${VENDORS_COPY}`)
-const describeVendors = vendorsReady ? describe : describe.skip
-
-const FRANCOL = 6985 // Francol Services LLC: vendor (is_vendor = 1), todo octubre en Land Rover Ft Lauderdale
-const LAND_ROVER_FTL = 627
-/** Octubre 2026 en la copia del 12/11 (SUM(monto + monto_tax) de PAYROLL_SNAPSHOT_DAY), con Francol adentro. */
-const OCT_LAND_ROVER_PAYROLL = 74312.21
-const OCT_FRANCOL = 14161
-const OCT_WITHOUT_DEALER = 10500
-
-describeVendors('Vendors en el Payroll del closing — copia del 12/11 (solo lectura)', () => {
+describe('Vendors en el Payroll del closing — octubre 2026 (solo lectura)', () => {
   let moduleRef: TestingModule
   let srs: DataSource
   let service: MonthlyClosingService
@@ -360,14 +370,17 @@ describeVendors('Vendors en el Payroll del closing — copia del 12/11 (solo lec
   let spend: PayrollKpiService
   let allDealers: string
   let mc: MonthlyClosingDto
+  let vendor: { id: number; name: string; dealer: number; periods: number }
   /** Lo de expenses Piecework activas en los pay periods de octubre, por `dealer|período`, en centavos (SQL propio). */
   let inExpenses: Map<string, number>
-  /** Land Rover y Francol en Land Rover, ya sin eso. */
-  let landRoverCents: number
-  let francolCents: number
+  /** Octubre 2026, SUM(monto + monto_tax) de PAYROLL_SNAPSHOT_DAY por SQL propio, con el vendor adentro. */
+  let october: { dealer: number; vendor: number; withoutDealer: number }
+  /** El dealer y el vendor en ese dealer, ya sin lo de las expenses. */
+  let dealerCents: number
+  let vendorCents: number
 
   const q = () => ({ month: '2026-10', idDealer: allDealers })
-  const isFrancol = (employee: string) => /francol/i.test(employee)
+  const isVendor = (employee: string) => employee.trim() === vendor.name
 
   beforeAll(async () => {
     moduleRef = await compileClosingModule()
@@ -378,6 +391,16 @@ describeVendors('Vendors en el Payroll del closing — copia del 12/11 (solo lec
     expenses = moduleRef.get(ExpenseReportRepository, { strict: false })
     spend = moduleRef.get(PayrollKpiService, { strict: false })
     allDealers = await companyDealers(srs, PROVIDER)
+    // El vendor activo con más Payroll en octubre en un solo dealer: quién es vendor cambia en PROD.
+    const [top]: { id: unknown; name: string; dealer: unknown; periods: unknown }[] = await srs.query(
+      `SELECT p.id_usuario AS id, TRIM(u.nombre) AS name, p.id_dealer AS dealer, COUNT(DISTINCT p.periodo_desde) AS periods
+         FROM PAYROLL_SNAPSHOT_DAY p JOIN usuarios u ON u.id_usuario = p.id_usuario AND u.is_vendor = 1 AND u.estado = 1 AND u.is_inactive = 0
+        WHERE p.id_contratista = ? AND p.id_dealer IS NOT NULL AND p.periodo_desde IN ('2026-10-01', '2026-10-16')
+        GROUP BY p.id_usuario, p.id_dealer HAVING SUM(p.monto) > 0 ORDER BY SUM(p.monto) DESC LIMIT 1`,
+      [PROVIDER],
+    )
+    if (!top) throw new Error('Ningún vendor activo de Auto Wax tiene Payroll en octubre de 2026 en la copia local')
+    vendor = { id: Number(top.id), name: top.name, dealer: Number(top.dealer), periods: Number(top.periods) }
     // Auto Wax no tiene % de payroll tax: lo de las expenses se resta sin tax.
     const [cfg]: { pct: string }[] = await srs.query(`SELECT IFNULL(daily_report_payroll_tax, 0) AS pct FROM CONTRATISTA WHERE id = ?`, [PROVIDER])
     expect(Number(cfg.pct)).toBe(0)
@@ -390,15 +413,25 @@ describeVendors('Vendors en el Payroll del closing — copia del 12/11 (solo lec
       [PROVIDER],
     )
     inExpenses = new Map(active.map((r) => [r.k, Number(r.cents)]))
-    const [francolIn]: { cents: string }[] = await srs.query(
+    const [vendorIn]: { cents: string }[] = await srs.query(
       `SELECT IFNULL(ROUND(SUM(pw.amount) * 100), 0) AS cents FROM EXP_EXPENSE_PIECEWORK_WO pw
          JOIN EXP_EXPENSE e ON e.id = pw.id_expense AND e.estado = 1 AND e.id_detailer = ?
         WHERE pw.deleted_at IS NULL AND pw.id_employee = ? AND pw.id_dealer = ? AND pw.work_date BETWEEN '2026-10-01' AND '2026-10-30'`,
-      [PROVIDER, FRANCOL, LAND_ROVER_FTL],
+      [PROVIDER, vendor.id, vendor.dealer],
     )
-    const landRoverIn = [...inExpenses].filter(([k]) => k.startsWith(`${LAND_ROVER_FTL}|`)).reduce((a, [, c]) => a + c, 0)
-    landRoverCents = toCents(OCT_LAND_ROVER_PAYROLL) - landRoverIn
-    francolCents = toCents(OCT_FRANCOL) - Number(francolIn.cents)
+    const dealerIn = [...inExpenses].filter(([k]) => k.startsWith(`${vendor.dealer}|`)).reduce((a, [, c]) => a + c, 0)
+    const [oct]: { lr: unknown; fr: unknown; wd: unknown }[] = await srs.query(
+      `SELECT ROUND(SUM(IF(id_dealer = ?, monto + monto_tax, 0)) * 100) AS lr,
+              ROUND(SUM(IF(id_dealer = ? AND id_usuario = ?, monto + monto_tax, 0)) * 100) AS fr,
+              ROUND(SUM(IF(id_dealer IS NULL, monto + monto_tax, 0)) * 100) AS wd
+         FROM PAYROLL_SNAPSHOT_DAY WHERE id_contratista = ? AND periodo_desde IN ('2026-10-01', '2026-10-16')`,
+      [vendor.dealer, vendor.dealer, vendor.id, PROVIDER],
+    )
+    october = { dealer: Number(oct.lr), vendor: Number(oct.fr), withoutDealer: Number(oct.wd) }
+    expect(october.vendor).toBeGreaterThan(0)
+    expect(october.dealer).toBeGreaterThanOrEqual(october.vendor)
+    dealerCents = october.dealer - dealerIn
+    vendorCents = october.vendor - Number(vendorIn.cents)
     mc = await service.getSummary(admin, q())
   }, 180000)
 
@@ -406,10 +439,12 @@ describeVendors('Vendors en el Payroll del closing — copia del 12/11 (solo lec
 
   afterAll(async () => {
     await moduleRef?.close()
+    // Los dos bloques de este archivo registran la misma conexión: sin esto el segundo no arranca.
+    deleteDataSourceByName('default')
   })
 
-  it('Francol está marcado vendor y el closing ya no mira la marca, en los dos scopes', async () => {
-    expect((await usuarios.activeVendors(PROVIDER)).map((v) => v.id)).toContain(FRANCOL)
+  it('el vendor está marcado y el closing ya no mira la marca, en los dos scopes', async () => {
+    expect((await usuarios.activeVendors(PROVIDER)).map((v) => v.id)).toContain(vendor.id)
     const activeVendors = jest.spyOn(usuarios, 'activeVendors')
     const all = await (service as any).prepare(admin, { ...q(), scope: 'all' }, allDealers)
     const tint = await (service as any).prepare(admin, { ...q(), scope: 'tint' }, allDealers)
@@ -418,10 +453,10 @@ describeVendors('Vendors en el Payroll del closing — copia del 12/11 (solo lec
     expect(tint).not.toHaveProperty('vendorIds')
   }, 60000)
 
-  it('Summary de octubre: Land Rover Ft Lauderdale con el Payroll de Francol (menos lo que esté en expenses Piecework) y Without dealer igual', async () => {
-    const landRover = mc.rows.find((r) => r.dealerId === LAND_ROVER_FTL)!
-    expect(toCents(landRover.payroll)).toBe(landRoverCents)
-    expect(mc.withoutDealer?.payroll).toBe(OCT_WITHOUT_DEALER)
+  it('Summary de octubre: su dealer con el Payroll del vendor (menos lo que esté en expenses Piecework) y Without dealer igual', async () => {
+    const dealerRow = mc.rows.find((r) => r.dealerId === vendor.dealer)!
+    expect(toCents(dealerRow.payroll)).toBe(dealerCents)
+    expect(toCents(mc.withoutDealer!.payroll)).toBe(october.withoutDealer)
 
     const cc = await (service as any).prepare(admin, q(), allDealers)
     const desdes: string[] = cc.periods.map((p: { desde: string }) => p.desde)
@@ -431,44 +466,37 @@ describeVendors('Vendors en el Payroll del closing — copia del 12/11 (solo lec
     const read = await expenses.pieceworkInExpenses(PROVIDER, '2026-10-01', '2026-10-30')
     expect(read.reduce((a, r) => a + toCents(r.amount), 0)).toBe([...inExpenses.values()].reduce((a, c) => a + c, 0))
 
-    // El snapshot, por SQL independiente: lo de Francol en 627 son $14,161.00, sin ninguna exclusión.
-    const [francol]: { cents: string }[] = await srs.query(
-      `SELECT ROUND(SUM(p.monto + p.monto_tax) * 100) AS cents FROM PAYROLL_SNAPSHOT_DAY p
-        WHERE p.id_contratista = ? AND p.id_usuario = ? AND p.id_dealer = ? AND p.periodo_desde IN (?, ?)`,
-      [PROVIDER, FRANCOL, LAND_ROVER_FTL, ...desdes],
-    )
-    expect(Number(francol.cents)).toBe(toCents(OCT_FRANCOL))
     const rows = await payroll.amountsByDealerPeriodType(cc.filter, desdes, true)
-    const cents = Math.round(rows.filter((r) => r.idDealer === LAND_ROVER_FTL).reduce((a, r) => a + r.monto + r.tax, 0) * 100)
-    expect(cents).toBe(toCents(OCT_LAND_ROVER_PAYROLL))
+    const cents = Math.round(rows.filter((r) => r.idDealer === vendor.dealer).reduce((a, r) => a + r.monto + r.tax, 0) * 100)
+    expect(cents).toBe(october.dealer)
   }, 120000)
 
-  it('detalle de Land Rover: las filas de Francol están (sus dos pay periods) y el detalle suma su fila', async () => {
-    const d = await service.getDealer(admin, LAND_ROVER_FTL, q())
-    const francol = d.payroll.filter((l) => isFrancol(l.employee))
-    expect(francol).toHaveLength(2)
-    expect(sumCents(francol.map((l) => l.amount))).toBe(francolCents)
-    expect(sumCents(d.payroll.map((l) => l.amount))).toBe(landRoverCents)
+  it('detalle del dealer: las filas del vendor están (una por pay period) y el detalle suma su fila', async () => {
+    const d = await service.getDealer(admin, vendor.dealer, q())
+    const vendorRows = d.payroll.filter((l) => isVendor(l.employee))
+    expect(vendorRows).toHaveLength(vendor.periods)
+    expect(sumCents(vendorRows.map((l) => l.amount))).toBe(vendorCents)
+    expect(sumCents(d.payroll.map((l) => l.amount))).toBe(dealerCents)
   }, 120000)
 
-  it('Excel: Summary y hoja Payroll con Francol, iguales a la pantalla', async () => {
+  it('Excel: Summary y hoja Payroll con el vendor, iguales a la pantalla', async () => {
     const { res, buffer } = fakeResponse()
     await service.export(admin, q(), res)
     const wb = await loadBook(buffer())
-    const landRover = mc.rows.find((r) => r.dealerId === LAND_ROVER_FTL)!
+    const dealerRow = mc.rows.find((r) => r.dealerId === vendor.dealer)!
 
     const summary = sheetRows(wb, 'Summary')
-    expect(toCents(Number(summary.find((r) => r.Dealer === landRover.dealer)?.Payroll))).toBe(landRoverCents)
+    expect(toCents(Number(summary.find((r) => r.Dealer === dealerRow.dealer)?.Payroll))).toBe(dealerCents)
 
     const payrollSheet = sheetRows(wb, 'Payroll')
-    const francolSheet = payrollSheet
-      .filter((r) => r.Dealer === landRover.dealer && isFrancol(String(r.Employee)))
+    const vendorSheet = payrollSheet
+      .filter((r) => r.Dealer === dealerRow.dealer && isVendor(String(r.Employee)))
       .reduce((a, r) => a + toCents(Number(r.Amount)), 0)
-    expect(francolSheet).toBe(francolCents)
+    expect(vendorSheet).toBe(vendorCents)
     const lrCents = payrollSheet
-      .filter((r) => r.Dealer === landRover.dealer)
+      .filter((r) => r.Dealer === dealerRow.dealer)
       .reduce((a, r) => a + toCents(Number(r.Amount)), 0)
-    expect(lrCents).toBe(landRoverCents)
+    expect(lrCents).toBe(dealerCents)
     expect(sheetColumnCents(wb, 'Payroll', 'Amount')).toBe(toCents(mc.total.payroll))
   }, 300000)
 

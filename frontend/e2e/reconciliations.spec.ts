@@ -12,31 +12,33 @@
  */
 import { chromium, expect, test, type Page } from '@playwright/test'
 import { dealersCombo, E2E_MISSING_USER, E2E_MISSING_USER_REASON, filtersScope, login, noHorizontalScroll, pickDealerAndRange } from './helpers'
-import { exec, ids, localDbMissing, query, scalar, sqlText } from './local-db'
+import { exec, ids, mdy, mustHave, query, requireLocalDb, scalar, sqlText, unpaidInvoices } from './local-db'
 
 test.skip(E2E_MISSING_USER, E2E_MISSING_USER_REASON)
-const dbMissing = localDbMissing()
-test.skip(dbMissing != null, dbMissing ?? '')
+requireLocalDb()
 
 const DEALER = 'AutoNation Chevrolet Pembroke Pines' // 664, empresa 79
 const EXISTING_CHECK = '3400334504' // otro cheque activo del mismo dealer
-const INVOICES = {
-  desktop: { whole: { id: 611884, nro: 'CPP50280' }, lines: { id: 612699, nro: 'CPP50359' } },
-  mobile: { whole: { id: 617484, nro: 'CPP50866' }, lines: { id: 617103, nro: 'CPP50807' } },
-} as const
+const ID_DEALER = 664
 
 const rows = (idBilling: number) =>
   Number(scalar(`SELECT COUNT(*) FROM BILLING_WO_REL WHERE id_billing=${idBilling};`))
 
-async function openScreen(page: Page) {
+async function openScreen(page: Page, from = '2026-10-01', to = '2026-11-30') {
   await page.goto('/billing/reconciliations')
   // El rango filtra las invoices por su período (v7) y los cheques por Check Date: entran las del e2e y la fecha del cheque.
-  await pickDealerAndRange(page, DEALER, '10/01/2026', '11/30/2026')
+  await pickDealerAndRange(page, DEALER, mdy(from), mdy(to))
 }
 
 test('Reconciliations: un cheque de punta a punta, y cerrar el navegador a mitad no pierde lo tildado', async ({ browser }, testInfo) => {
   test.setTimeout(300_000)
-  const inv = testInfo.project.name === 'mobile' ? INVOICES.mobile : INVOICES.desktop
+  // Dos invoices de WO sin cobrar, distintas en compu y en celular.
+  const first = testInfo.project.name === 'mobile' ? 2 : 0
+  const unpaid = unpaidInvoices(ID_DEALER, 2, { minLines: 2 })
+  const what = `four unpaid work order invoices of dealer ${ID_DEALER}`
+  const inv = { whole: mustHave(unpaid, first, what), lines: mustHave(unpaid, first + 1, what) }
+  const from = inv.whole.from < inv.lines.from ? inv.whole.from : inv.lines.from
+  const to = inv.whole.to > inv.lines.to ? inv.whole.to : inv.lines.to
   const touched = [inv.whole.id, inv.lines.id]
   for (const id of touched) {
     expect(scalar(`SELECT GET_STATEMENT_PAYMENT_STATUS(${id});`), `invoice ${id} sin cobro antes de empezar`).toBe('0')
@@ -52,14 +54,14 @@ test('Reconciliations: un cheque de punta a punta, y cerrar el navegador a mitad
   let page = await context.newPage()
   try {
     await login(page)
-    await openScreen(page)
+    await openScreen(page, from, to)
 
     // Al entrar: las invoices del dealer, sin cheque (casillas apagadas hasta «Start»), y el aviso de qué hacer.
     await expect(page.getByText('Fill in the check and press Start to select invoices.')).toBeVisible({ timeout: 30_000 })
 
     // Alta en la barra: doble clic en Start graba un solo cheque.
     await page.locator('#recon-check-number').fill(checkNumber)
-    await page.locator('#recon-check-date').fill('2026-10-20')
+    await page.locator('#recon-check-date').fill(from)
     await page.locator('#recon-check-amount').fill('350')
     await page.getByRole('button', { name: 'Start', exact: true }).dblclick()
     await expect(page.getByText(`Check ${checkNumber} started`)).toBeVisible({ timeout: 30_000 })
@@ -92,7 +94,7 @@ test('Reconciliations: un cheque de punta a punta, y cerrar el navegador a mitad
     context = await browser.newContext(testInfo.project.use)
     page = await context.newPage()
     await login(page)
-    await openScreen(page)
+    await openScreen(page, from, to)
     await page.getByRole('status').getByRole('button', { name: checkNumber }).click()
     await expect(page.getByRole('tab', { name: 'In this check (3)' })).toBeVisible({ timeout: 30_000 })
 
@@ -152,8 +154,7 @@ test('Reconciliations: un cheque de punta a punta, y cerrar el navegador a mitad
 
 /**
  * «Hide $0 invoices» en Open invoices (plans/plan-reconciliations-ocultar-invoices-en-cero, T3.2), con AutoNation BMW of
- * Delray Beach (903), el del mail de Tammy: 2.458 de sus 2.587 invoices abiertas valen $0.00. Usa la copia del 30/11
- * (`E2E_LOCAL_DB=srssui5_srs_20261130`, la del backend local). Cada proyecto, su invoice de $0 con dos líneas.
+ * Delray Beach (903), el del mail de Tammy: 2.458 de sus 2.587 invoices abiertas valen $0.00. Cada proyecto, su invoice de $0 con dos líneas.
  *
  * Recorre: prendido al entrar, la de $0 no sale; apagado sale; buscando sale y el switch queda trabado. Con el cheque:
  * buscando se carga una línea; sin búsqueda la invoice sigue en la lista porque ya está en el cheque, pero «Select all
@@ -286,7 +287,7 @@ test('Reconciliations: «Hide $0 invoices» oculta las de $0, salvo apagado, bus
  * Wax). Con una invoice entera en el cheque y el filtro de WO dejando ver una sola de sus líneas, destildar esa línea pasa
  * la invoice a líneas **con todas las demás**, no solo las visibles (review 1 de GPT, G1), y mientras se leen las líneas
  * Complete queda apagado (review 2, G1). Invoices de $7 por línea, sin descuento ni impuesto: el Applied baja justo $7.
- * Copia del 04/12 (`E2E_LOCAL_DB=srssui5_srs_20261204`). Deja la copia como estaba.
+ * Deja la copia como estaba.
  */
 test('Reconciliations: destildar sin cartel; con el filtro puesto, la invoice entera pasa a líneas con todas las demás', async ({ page }, testInfo) => {
   test.setTimeout(300_000)

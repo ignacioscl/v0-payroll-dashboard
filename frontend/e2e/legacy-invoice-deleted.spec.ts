@@ -13,11 +13,10 @@
  */
 import { expect, test, type APIRequestContext } from '@playwright/test'
 import { E2E_MISSING_USER, E2E_MISSING_USER_REASON, LEGACY, legacyLogin } from './helpers'
-import { deletedSnapshotsSql, exec, ids, localDbMissing, query, scalar, sqlText } from './local-db'
+import { deletedSnapshotsSql, exec, ids, query, requireLocalDb, scalar, sqlText } from './local-db'
 
 test.skip(E2E_MISSING_USER, E2E_MISSING_USER_REASON)
-const dbMissing = localDbMissing()
-test.skip(dbMissing != null, dbMissing ?? '')
+requireLocalDb()
 
 const PROVIDER = 79
 const RECON = `${LEGACY}/modulos/billing/api/api.reconciliation.php`
@@ -34,6 +33,11 @@ async function post(request: APIRequestContext, url: string, data: Params) {
   return (await res.json()) as { status: string; error: { message: string } }
 }
 
+/** Sin fotos de antes y con su estado de pago al día: la limpieza borra las fotos y recalcula el estado, y así vuelve a lo que había. */
+const UNTOUCHED = `
+       AND NOT EXISTS (SELECT 1 FROM INVOICE_STATEMENT_DELETED d WHERE d.id_statement=s.id)
+       AND EXISTS (SELECT 1 FROM INVOICE_STATEMENT_PAY_STATUS p WHERE p.id_statement=s.id AND p.payment_status=GET_STATEMENT_PAYMENT_STATUS(s.id))`
+
 const count = (sql: string) => Number(scalar(sql))
 const estado = (id: number) => count(`SELECT estado FROM INVOICE_STATEMENT WHERE id=${id};`)
 const fotos = (id: number) => count(`SELECT COUNT(*) FROM INVOICE_STATEMENT_DELETED WHERE id_statement=${id};`)
@@ -47,12 +51,12 @@ test('Legacy Billing: eliminar guarda cómo estaba, y una eliminada no se cobra'
   // Cuatro invoices de WO sin cobro, de un mismo dealer.
   const dealer = count(
     `SELECT s.id_dealer FROM INVOICE_STATEMENT s JOIN DEALER_REL dr ON dr.id_dealer_customer=s.id_dealer AND dr.id_dealer_provider=${PROVIDER} AND dr.estado=1
-      WHERE s.id_dealer_provider=${PROVIDER} AND s.estado=1 AND s.statement_type=2 AND s.id>620000 AND s.fecha_desde>IFNULL(dr.date_freeze,'2000-01-01') AND IS_STATEMENT_PARTIAL_OR_FULL_BILLED(s.id)=0
+      WHERE s.id_dealer_provider=${PROVIDER} AND s.estado=1 AND s.statement_type=2 AND s.id>620000 AND s.fecha_desde>IFNULL(dr.date_freeze,'2000-01-01') AND IS_STATEMENT_PARTIAL_OR_FULL_BILLED(s.id)=0 ${UNTOUCHED}
       GROUP BY s.id_dealer HAVING COUNT(DISTINCT s.id)>=4 ORDER BY s.id_dealer LIMIT 1;`,
   )
   const inv = query(
     `SELECT s.id FROM INVOICE_STATEMENT s WHERE s.id_dealer=${dealer} AND s.id_dealer_provider=${PROVIDER} AND s.estado=1 AND s.statement_type=2 AND s.id>620000
-       AND IS_STATEMENT_PARTIAL_OR_FULL_BILLED(s.id)=0 AND EXISTS (SELECT 1 FROM INVOICE_STATEMENT_INV_REL r WHERE r.id_statement=s.id) ORDER BY s.id DESC LIMIT 4;`,
+       AND IS_STATEMENT_PARTIAL_OR_FULL_BILLED(s.id)=0 AND EXISTS (SELECT 1 FROM INVOICE_STATEMENT_INV_REL r WHERE r.id_statement=s.id) ${UNTOUCHED} ORDER BY s.id DESC LIMIT 4;`,
     ['id'],
   ).map((r) => Number(r.id))
   expect(inv).toHaveLength(4)

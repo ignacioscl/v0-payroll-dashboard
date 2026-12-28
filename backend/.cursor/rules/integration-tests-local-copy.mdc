@@ -1,0 +1,25 @@
+---
+description: Las pruebas de integración y los e2e usan la base local actual (la de backend/.env); si falta la base o un dato fallan, nunca se saltean
+globs: v0-payroll-dashboard/backend/src/**/*integration.spec.ts,v0-payroll-dashboard/backend/src/testing/**/*.ts,v0-payroll-dashboard/frontend/e2e/**/*.ts
+alwaysApply: false
+---
+
+# Pruebas contra la base local
+
+- **La base sale de un solo lugar.** Integración: `localCopy()` de `src/testing/local-copy.ts`, al cargar el archivo, antes de
+  cualquier conexión. e2e: `requireLocalDb()` de `frontend/e2e/local-db.ts`, arriba de todo. Las dos leen `backend/.env`.
+  **Ningún archivo escribe el nombre de una copia con fecha**, tampoco en un comentario.
+- **Falta algo = falla.** Sin la base, la migration o el usuario de prueba se tira un error que dice qué correr. Nada de
+  `describe.skip` ni de `if (!x) return`: un salto se ve igual que una prueba que pasa.
+- **Los datos cambian en PROD.** Un número certificado un día no se escribe en la prueba: se compara al centavo contra un SQL
+  propio, que no usa el código que se prueba, o contra el PHP de legacy. Un id o una fecha se buscan por la condición que tienen
+  que cumplir, y si no hay ninguno, falla.
+- **Lo que escribe deja todo como estaba**, también lo que anotan los triggers: `pendingMark()` antes de la primera escritura y
+  `clearPending()` después de la última.
+- **Un e2e escribe por la pantalla y limpia por SQL:** `requireLocalDb()` comprueba que legacy, PHP y Nest usan esa misma base.
+- Se corren de a una: `npm run test:integration` (en fila). No están en el gate.
+
+**Control, en el gate:** `src/testing/local-copy.boundary.spec.ts`.
+
+*(27/12/2026: 14 pruebas pedían por su nombre las copias del 30/10, 07/11 y 12/11. Con Pro en la del 04/12 se saltearon durante
+semanas: 13 casos quedaron viejos sin que nadie lo viera, entre ellos los permisos de Expenses y una columna del Excel de gastos.)*

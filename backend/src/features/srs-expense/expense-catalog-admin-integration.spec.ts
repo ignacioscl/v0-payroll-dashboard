@@ -1,8 +1,7 @@
 /**
  * Expenses › Settings: borrar, unificar, ver inactivas y reactivar al dar de alta (plans/plan-expenses-settings,
- * §10). Corre contra la copia local de PROD del 07/11/2026 (`srssui5_srs_20261107` en 127.0.0.1:3307) dentro de una
- * transacción que se deshace al final de cada test: nada queda grabado. Se salta solo, con aviso, si la base no es
- * esa copia.
+ * §10). Corre contra la copia local de PROD dentro de una
+ * transacción que se deshace al final de cada test: nada queda grabado. Sin la base, o si le falta algo, falla.
  */
 import 'dotenv/config'
 import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common'
@@ -30,13 +29,10 @@ import { SrsLogChangeModule } from 'src/features/srs-log-change/srs-log-change.m
 import { MSG_CATALOG_IN_USE, MSG_MERGE_OTHER_CATEGORY } from './rules/expense-rules'
 import { ExpenseCatalogAdminService } from './service/expense-catalog-admin.service'
 import { SrsExpenseModule } from './srs-expense.module'
+import { catalogDuplicateKey } from 'src/srs/expenses/expense-catalog-duplicate-key'
+import { localCopy } from 'src/testing/local-copy'
 
-const LOCAL_COPY = 'srssui5_srs_20261107'
-const ready = process.env.DB_DATABASE === LOCAL_COPY && process.env.DB_PORT === '3307'
-if (!ready) {
-  console.warn(`SKIPPED expense-catalog-admin-integration.spec.ts: la base no es la copia local ${LOCAL_COPY} en 127.0.0.1:3307.`)
-}
-const describeIf = ready ? describe : describe.skip
+localCopy()
 
 /** Fixtures de la copia del 07/11 (Auto Wax = 79). */
 const PROVIDER = 79
@@ -87,7 +83,7 @@ function fieldErrorOf(e: unknown): { field: string; message: string } {
   return (e as DataError).validationErrors[0]
 }
 
-describeIf('Expenses Settings — borrar, unificar y reactivar (transacción que se deshace)', () => {
+describe('Expenses Settings — borrar, unificar y reactivar (transacción que se deshace)', () => {
   let moduleRef: TestingModule
   let db: DataSource
   let adminService: ExpenseCatalogAdminService
@@ -210,12 +206,32 @@ describeIf('Expenses Settings — borrar, unificar y reactivar (transacción que
     inRollback(async () => {
       const page = await catalog.list(admin, 'company', { duplicatesOnly: '1', pageSize: 200 })
       const homeDepot = page.data.filter((i) => /home depot/i.test(i.name))
-      expect(homeDepot.length).toBe(4)
+      const [stored]: { n: unknown }[] = await db.query(
+        "SELECT COUNT(*) AS n FROM GENERIC_DATA WHERE id_dealer_provider = ? AND id_categoria = 34 AND LOWER(name) LIKE '%home depot%'",
+        [PROVIDER],
+      )
+      expect(homeDepot.length).toBeGreaterThan(1)
+      expect(homeDepot.length).toBe(Number(stored.n))
       expect(homeDepot[0]).toMatchObject({ name: 'The Home Depot', active: true })
       expect(new Set(homeDepot.map((i) => i.duplicateGroup)).size).toBe(1)
       const first = page.data.findIndex((i) => i.id === homeDepot[0].id)
-      expect(page.data.slice(first, first + 4).map((i) => i.id)).toEqual(homeDepot.map((i) => i.id))
-      expect(page.groups).toBe(7)
+      expect(page.data.slice(first, first + homeDepot.length).map((i) => i.id)).toEqual(homeDepot.map((i) => i.id))
+      // Todos los grupos vienen en esta página: la cuenta es la de los grupos distintos, cada uno con dos o más.
+      expect(page.data.length).toBe(page.total)
+      const sizes = new Map<unknown, number>()
+      for (const i of page.data) sizes.set(i.duplicateGroup, (sizes.get(i.duplicateGroup) ?? 0) + 1)
+      expect(page.groups).toBe(sizes.size)
+      expect([...sizes.values()].every((n) => n > 1)).toBe(true)
+      // Control aparte: todas las compañías, leídas de la tabla y agrupadas acá. Si la lista omite un grupo, no da igual.
+      const all: { id: unknown; name: string }[] = await db.query('SELECT id, name FROM GENERIC_DATA WHERE id_dealer_provider = ? AND id_categoria = 34', [PROVIDER])
+      const byKey = new Map<string, number[]>()
+      for (const c of all) {
+        const key = catalogDuplicateKey(c.name)
+        if (key) byKey.set(key, [...(byKey.get(key) ?? []), Number(c.id)])
+      }
+      const repeated = [...byKey.values()].filter((g) => g.length > 1)
+      expect(page.groups).toBe(repeated.length)
+      expect(page.data.map((i) => i.id).sort((a, b) => a - b)).toEqual(repeated.flat().sort((a, b) => a - b))
 
       const categories = await catalog.list(admin, 'category', { duplicatesOnly: '1' })
       expect(categories.groups).toBe(2)

@@ -19,7 +19,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "jest",
     "test:unit": "jest --ci --testPathIgnorePatterns integration",
-    "test:integration": "jest --ci integration",
+    "test:integration": "jest --ci --runInBand integration.spec",
     "gate": "npm run lint && npm run typecheck && npm run test:unit",
     "test:watch": "jest --watch",
     "test:cov": "jest --coverage",
