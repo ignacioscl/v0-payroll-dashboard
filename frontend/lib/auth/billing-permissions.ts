@@ -6,7 +6,7 @@ export const ROL_ACCION_INVOICE_PRINT = 19
 export const ROL_ACCION_INVOICE_REACTIVATE = 157
 export const ROL_ACCION_INVOICE_SEND_EMAIL = 20
 export const ROL_ACCION_INVOICE_EDIT_PO_RO = 64
-/** District filter on invoice list (legacy districtManager). */
+/** «District > Show Filter»: the districts filter of Invoices and Work Orders (legacy districtManager). */
 export const ROL_ACCION_BILLING_DISTRICT = 69
 /**
  * Reconciliation > Edit/Delete Reconciliation (legacy `app.binvoice_modal_recon.js:236`). Mismo número en
@@ -30,7 +30,7 @@ export function canReactivateInvoice(
   return Boolean(isSystemAdmin) || hasPermission(ROL_ACCION_INVOICE_REACTIVATE)
 }
 
-export function canFilterInvoiceDistrict(
+export function canFilterDistrict(
   hasPermission: (id: number) => boolean,
   isSystemAdmin?: boolean,
 ): boolean {
