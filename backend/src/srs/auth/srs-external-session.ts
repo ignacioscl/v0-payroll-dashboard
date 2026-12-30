@@ -76,8 +76,11 @@ async function loadOwner(db: SqlRunner, idUsuario: number): Promise<OwnerRow> {
   }
 }
 
-/** El tipo efectivo de cada empresa: el de su `id_empresa` si lo tiene; si no, el propio. Sin fila = no está. */
-async function loadCompanyTypes(db: SqlRunner, ids: number[]): Promise<Map<number, number | null>> {
+/**
+ * El tipo efectivo de cada empresa: el de su `id_empresa` si lo tiene; si no, el propio. Sin fila = no está.
+ * Lo usa también la puerta de Work Orders (`srs/work-orders/work-orders-access.service.ts`): la regla vive acá.
+ */
+export async function loadCompanyTypes(db: SqlRunner, ids: number[]): Promise<Map<number, number | null>> {
   const out = new Map<number, number | null>()
   if (!ids.length) return out
   const rows: Array<Record<string, unknown>> = await db.query(

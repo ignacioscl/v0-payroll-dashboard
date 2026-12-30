@@ -38,6 +38,7 @@ import { SrsInvoiceStatementModule } from './features/srs-invoice-statement/srs-
 import { SrsBillingFeatureModule } from './features/srs-billing/srs-billing.module'
 // --- Monthly Closing y Window Tint Closing (plans/plan-monthly-closing, plans/plan-reporte-tint) ---
 import { SrsMonthlyClosingModule } from './srs/monthly-closing/monthly-closing.module'
+import { SrsWorkOrdersModule } from './srs/work-orders/srs-work-orders.module'
 // --- Jobs (worker) ---
 import { jobsDataSourceOptions, JOBS_CONNECTION } from './jobs/jobs.datasource'
 import { JobsModule } from './jobs/jobs.module'
@@ -86,6 +87,8 @@ import { validateEnv } from './config/env.validation'
     SrsContratistaModule,
     SrsExpensesModule,
     SrsMonthlyClosingModule,
+    // Work Orders en PRO (plans/plan-migracion-wo-v0): en la etapa 0, la puerta de la pantalla y los combos.
+    SrsWorkOrdersModule,
     SrsGenericDataModule,
     SrsExpenseModule,
     ExpenseGroupModule,

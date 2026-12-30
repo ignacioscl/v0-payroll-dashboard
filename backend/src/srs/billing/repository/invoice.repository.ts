@@ -88,6 +88,14 @@ export type InvoiceExportWoLineRow = {
   neto: number
 }
 
+/**
+ * El nombre del dealer en los combos. Invoices muestra `CONTRATISTA.razon_social`, como siempre; Work Orders, el que le
+ * puso el proveedor (plans/plan-wo-v0-e0-preparacion, T5): `d` es el DEPARTMENT y `c` el CONTRATISTA del dealer.
+ */
+function dealerNameSql(byProvider?: boolean): string {
+  return byProvider ? 'GET_DEALER_NAME_BY_PROVIDER(d.id_dealer_provider, d.id_dealer)' : 'c.razon_social'
+}
+
 function rowIdentity(row: InvoiceRowDto): InvoiceRowIdentity {
   return {
     id: row.id,
@@ -862,6 +870,10 @@ export class InvoiceRepository {
     idUsuario: number
     dealerIds: number[]
     skipDealerRestriction: boolean
+    /** Work Orders, «Show deleted departments»: también los dados de baja, marcados `inactive`. Invoices no lo manda. */
+    includeInactive?: boolean
+    /** Work Orders: el dealer con el nombre que le puso el proveedor (regla `dealer-display-name-by-provider`). */
+    dealerNameByProvider?: boolean
     search?: string
     limit: number
   }): Promise<InvoiceLookupOptionDto[]> {
@@ -877,15 +889,16 @@ export class InvoiceRepository {
       searchSql = ' AND d.nombre LIKE CONCAT(\'%\', ?, \'%\')'
       params.push(f.search)
     }
+    const dealerName = dealerNameSql(f.dealerNameByProvider)
     const rows = await this.srs.query(
-      `SELECT d.id, d.nombre AS label, c.razon_social AS sublabel
+      `SELECT d.id, d.nombre AS label, d.estado AS estado, ${dealerName} AS sublabel
        FROM DEPARTMENT d
        INNER JOIN CONTRATISTA c ON c.id = d.id_dealer
-       WHERE d.estado = 1
+       WHERE ${f.includeInactive ? '1 = 1' : 'd.estado = 1'}
          AND d.id_dealer_provider = ?
          ${restrict.and}
          ${searchSql}
-       ORDER BY c.razon_social, d.nombre
+       ORDER BY ${dealerName}, d.nombre
        LIMIT ${Math.trunc(f.limit)}`,
       params,
     )
@@ -893,6 +906,7 @@ export class InvoiceRepository {
       id: Number(r.id),
       label: String(r.label ?? ''),
       sublabel: r.sublabel ? String(r.sublabel) : undefined,
+      ...(f.includeInactive && Number(r.estado) !== 1 ? { inactive: true } : {}),
     }))
   }
 
@@ -902,8 +916,20 @@ export class InvoiceRepository {
     dealerIds: number[]
     departmentIds: number[]
     skipDealerRestriction: boolean
-    /** WO to be Billed, «Show deleted services»: also `estado = 0`, marked `inactive`. Invoices never sends it. */
+    /** «Show deleted services» (WO to be Billed y Work Orders): also `estado = 0`, marked `inactive`. Invoices never sends it. */
     includeInactive?: boolean
+    /** Work Orders: el dealer con el nombre que le puso el proveedor (regla `dealer-display-name-by-provider`). */
+    dealerNameByProvider?: boolean
+    /**
+     * Work Orders: como el catálogo de legacy (`InvoiceServiceDao::getWhere`), el servicio es de la empresa
+     * (`ins.id_dealer_provider`) y tiene nombre. Los combos de Billing no lo mandan: siguen como estaban.
+     */
+    workOrdersCatalog?: boolean
+    /**
+     * Work Orders: solo los servicios asignados a este usuario (`ACCESS_SERVICE_USER`, como
+     * `api.datatable.services.php:67-69`). Quién lo necesita lo decide `needsServiceRestriction`.
+     */
+    onlyServicesOfUser?: number
     search?: string
     limit: number
   }): Promise<InvoiceLookupOptionDto[]> {
@@ -918,13 +944,22 @@ export class InvoiceRepository {
     if (f.departmentIds.length) {
       extra += ` AND d.id IN (${sqlInInts(f.departmentIds)})`
     }
+    if (f.workOrdersCatalog) {
+      extra += " AND ins.id_dealer_provider = ? AND ins.nombre <> ''"
+      params.push(f.idDealerProvider)
+    }
+    if (f.onlyServicesOfUser) {
+      extra += ' AND ACCESS_SERVICE_USER(?, ins.id, 0, 0)'
+      params.push(f.onlyServicesOfUser)
+    }
     if (f.search) {
       extra += ' AND ins.nombre LIKE CONCAT(\'%\', ?, \'%\')'
       params.push(f.search)
     }
+    const dealerName = dealerNameSql(f.dealerNameByProvider)
     const rows = await this.srs.query(
       `SELECT ins.id, ins.nombre AS label, ins.estado AS estado,
-              CONCAT(c.razon_social, ' · ', d.nombre) AS sublabel
+              CONCAT(${dealerName}, ' · ', d.nombre) AS sublabel
        FROM INVOICE_SERVICE ins
        INNER JOIN DEPARTMENT d ON d.id = ins.id_department
        INNER JOIN CONTRATISTA c ON c.id = d.id_dealer
@@ -932,7 +967,7 @@ export class InvoiceRepository {
          AND d.id_dealer_provider = ?
          ${restrict.and}
          ${extra}
-       ORDER BY c.razon_social, d.nombre, ins.nombre
+       ORDER BY ${dealerName}, d.nombre, ins.nombre
        LIMIT ${Math.trunc(f.limit)}`,
       params,
     )

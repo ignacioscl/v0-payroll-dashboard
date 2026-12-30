@@ -198,12 +198,8 @@ export function clearPending(mark: number, keys: { statements?: number[]; workOr
 
 // ------------------------------------------------------------------ datos vigentes de la copia
 
-/** `2026-11-30` → `11/30/2026`, como lo piden los calendarios. */
-export const mdy = (ymd: string): string => `${ymd.slice(5, 7)}/${ymd.slice(8, 10)}/${ymd.slice(0, 4)}`
-
-export function addDays(ymd: string, days: number): string {
-  return new Date(Date.parse(`${ymd}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10)
-}
+// Las fechas no tocan la base: viven en `helpers.ts`, para los e2e que no usan la copia.
+export { addDays, mdy } from './helpers'
 
 /** El último día con trabajo de verdad en la copia (más de 100 WO): después puede haber alguna WO suelta, cargada a mano para probar. */
 export function lastWorkDay(provider = 79): string {

@@ -18,6 +18,12 @@ export const ROL_ACCION_INVOICE_CREATE = 16
  */
 export const ROL_ACCION_INVOICE_REACTIVATE = 157
 
+/**
+ * Legacy ROL_ACCION: Work Orders > Module Access (`show-rol-action-4`). Es la puerta de la pantalla Work Orders de PRO y de
+ * todo lo que ella pide (plans/plan-wo-v0-e0-preparacion, D7): se revisa en `WorkOrdersAccessService.assertScreenAccess`.
+ */
+export const ROL_ACCION_WO_MODULE_ACCESS = 4
+
 /** Legacy ROL_ACCION: Work Orders > Delete WO (`api.invoice.php:880-905`; WO to be Billed, T5). */
 export const ROL_ACCION_WO_DELETE = 14
 

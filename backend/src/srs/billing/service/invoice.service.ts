@@ -23,6 +23,38 @@ import {
   capLookupRows,
 } from '../dto/invoice-lookup.dto'
 
+/** Lo que el núcleo de cada combo necesita ya resuelto por la pantalla que lo pide. `limit` es el tope que ve el usuario. */
+interface LookupCoreScope {
+  /** La empresa (proveedor) de la sesión: la del contexto en Billing; la elegida y verificada en Work Orders. */
+  idDealerProvider: number
+  idUsuario: number
+  dealerIds: number[]
+  skipDealerRestriction: boolean
+  /** Work Orders: el dealer con el nombre que le puso el proveedor. */
+  dealerNameByProvider?: boolean
+  search?: string
+  limit: number
+}
+
+export interface DepartmentLookupCore extends LookupCoreScope {
+  /** Work Orders, «Show deleted departments». */
+  includeInactive?: boolean
+}
+
+export interface ServiceLookupCore extends LookupCoreScope {
+  departmentIds: number[]
+  includeInactive?: boolean
+  /** Work Orders: el servicio es de la empresa y tiene nombre, como el catálogo de legacy. */
+  workOrdersCatalog?: boolean
+  /** Work Orders: solo los servicios asignados a este usuario. */
+  onlyServicesOfUser?: number
+}
+
+export interface DistrictLookupResponse {
+  results: Array<{ id: number; label: string; dealerIds: number[] }>
+  truncated: boolean
+}
+
 @Injectable()
 export class InvoiceService {
   constructor(
@@ -100,15 +132,25 @@ export class InvoiceService {
     if (dealerIds.length === 0) {
       throw new BadRequestException('Select at least one dealer')
     }
-    const rows = await this.repository.lookupDepartments({
+    return this.lookupDepartmentsCore({
       idDealerProvider: ctx.idDealerProvider,
       idUsuario: ctx.idUsuario,
       dealerIds,
       skipDealerRestriction: skipDealerRestrictionForRol(ctx.idRol),
       search,
-      limit: limit + 1,
+      limit,
     })
-    return capLookupRows(rows, limit)
+  }
+
+  /**
+   * Los tres combos sin puerta (`…Core`): el SQL de siempre, para la pantalla que ya revisó la suya. Los de Invoices, WO to
+   * be Billed y Reconciliations entran por los métodos de arriba y abajo, con «Invoices > Modulde Access»; Work Orders, por
+   * `srs/work-orders`, con «Work Orders > Module Access» y la empresa de su sesión (plans/plan-wo-v0-e0-preparacion, D6 y
+   * D7). **Quien llama a un `…Core` ya revisó el permiso y de qué empresa es `idDealerProvider`.**
+   */
+  async lookupDepartmentsCore(f: DepartmentLookupCore): Promise<InvoiceLookupResponseDto> {
+    const rows = await this.repository.lookupDepartments({ ...f, limit: f.limit + 1 })
+    return capLookupRows(rows, f.limit)
   }
 
   async lookupServices(
@@ -132,7 +174,7 @@ export class InvoiceService {
         }
       }
     }
-    const rows = await this.repository.lookupServices({
+    return this.lookupServicesCore({
       idDealerProvider: ctx.idDealerProvider,
       idUsuario: ctx.idUsuario,
       dealerIds,
@@ -140,9 +182,14 @@ export class InvoiceService {
       skipDealerRestriction: skipDealerRestrictionForRol(ctx.idRol),
       includeInactive,
       search,
-      limit: limit + 1,
+      limit,
     })
-    return capLookupRows(rows, limit)
+  }
+
+  /** Sin puerta: ver `lookupDepartmentsCore`. */
+  async lookupServicesCore(f: ServiceLookupCore): Promise<InvoiceLookupResponseDto> {
+    const rows = await this.repository.lookupServices({ ...f, limit: f.limit + 1 })
+    return capLookupRows(rows, f.limit)
   }
 
   async lookupAuthors(
@@ -185,21 +232,16 @@ export class InvoiceService {
     return capLookupRows(rows, limit)
   }
 
-  async lookupDistricts(
-    ctx: SrsContext,
-    query: InvoiceLookupQueryDto,
-  ): Promise<{
-    results: Array<{ id: number; label: string; dealerIds: number[] }>
-    truncated: boolean
-  }> {
+  async lookupDistricts(ctx: SrsContext, query: InvoiceLookupQueryDto): Promise<DistrictLookupResponse> {
     await this.assertInvoicesModuleAccess(ctx)
     await this.permissions.assertRolAccion(ctx, ROL_ACCION_BILLING_DISTRICT)
     const { search, limit } = buildDepartmentLookupFilter(query)
-    const rows = await this.repository.lookupDistricts({
-      idDealerProvider: ctx.idDealerProvider,
-      search,
-      limit: limit + 1,
-    })
-    return capLookupRows(rows, limit)
+    return this.lookupDistrictsCore({ idDealerProvider: ctx.idDealerProvider, search, limit })
+  }
+
+  /** Sin puerta: ver `lookupDepartmentsCore`. */
+  async lookupDistrictsCore(f: { idDealerProvider: number; search?: string; limit: number }): Promise<DistrictLookupResponse> {
+    const rows = await this.repository.lookupDistricts({ ...f, limit: f.limit + 1 })
+    return capLookupRows(rows, f.limit)
   }
 }

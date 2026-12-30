@@ -35,7 +35,7 @@ const TEMPLATE_MODULES = [
 const TEMPLATE_PROVIDERS = ['AuditContextInterceptor', 'AuditContextService', 'CompanyInterceptor', 'HttpConfigService', 'AuthUtils']
 const TEMPLATE_PATHS =
   /^\/?(users|roles|companies|auth|parametric-data|parametric-data-category|general-data|api\/user-company-rel|permission-action|role-permission-action|audit-log)(\/|$)/
-const LIVE_MODULES = ['HealthModule', 'SrsBillingModule', 'SrsProductionModule', 'SrsExpensesModule', 'RolTemplateModule', 'JobsModule']
+const LIVE_MODULES = ['HealthModule', 'SrsBillingModule', 'SrsProductionModule', 'SrsExpensesModule', 'RolTemplateModule', 'JobsModule', 'SrsWorkOrdersModule']
 
 describe('AppModule — arranque contra la copia local (sin escribir)', () => {
   let moduleRef: TestingModule
@@ -62,6 +62,8 @@ describe('AppModule — arranque contra la copia local (sin escribir)', () => {
     expect(moduleRef).toBeDefined()
     expect(LIVE_MODULES.filter((m) => !moduleNames.includes(m))).toEqual([])
     expect(controllerPaths).toContain('/health')
+    // Work Orders (plans/plan-wo-v0-e0-preparacion, T5): `routes.spec.ts` mira los archivos, no que el controlador esté montado.
+    expect(controllerPaths).toContain('/srs/work-orders')
   })
 
   it('no monta ningún módulo, interceptor ni endpoint de la plantilla', () => {

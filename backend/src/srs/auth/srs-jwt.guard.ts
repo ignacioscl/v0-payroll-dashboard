@@ -4,6 +4,7 @@ import { JwtService } from '@nestjs/jwt'
 import { ConfigService } from '@nestjs/config'
 
 import { IS_PUBLIC_KEY } from '../../commons/decorator/public.decorator'
+import { OWN_COMPANY_SCOPE_KEY } from '../../commons/decorator/own-company-scope.decorator'
 
 import { SrsAuthContextService } from './srs-auth-context.service'
 
@@ -67,7 +68,9 @@ export class SrsJwtGuard implements CanActivate {
     if (!context.isActive) {
       throw new UnauthorizedException('Inactive user')
     }
-    if (!context.idDealerProvider) {
+    // Las rutas `@OwnCompanyScope()` (Work Orders) resuelven su empresa del token y contestan su propio 403 con el motivo.
+    const ownCompanyScope = this.reflector.getAllAndOverride<boolean>(OWN_COMPANY_SCOPE_KEY, [ctx.getHandler(), ctx.getClass()])
+    if (!context.idDealerProvider && !ownCompanyScope) {
       throw new UnauthorizedException('No se pudo resolver el provider del usuario')
     }
 
