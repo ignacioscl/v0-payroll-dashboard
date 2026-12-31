@@ -21,8 +21,8 @@ import { cn } from '@/lib/utils'
 /**
  * La última columna de la lista de Work Orders (plans/plan-wo-v0-e1-lista, T8; M §2.1 n.º 10): los íconos que
  * **informan** van en un ícono que los despliega, o todos a la vista (lo elige el usuario en la ruedita de la tabla:
- * `wo-view-settings.tsx`), y las **acciones**, en el «⋯». Los dos se despliegan al pasar el mouse (y con foco o clic, para
- * el teclado y el celular). En esta etapa el «⋯» tiene solo Print WO.
+ * `wo-view-settings.tsx`), y las **acciones**, en el «⋯». Los íconos se despliegan al pasar el mouse (y con el teclado o el
+ * dedo); el «⋯» se abre con clic. En esta etapa el «⋯» tiene solo Print WO.
  */
 
 const PROMISE_TONE = { black: 'text-foreground', yellow: 'text-amber-500', red: 'text-destructive' } as const
@@ -50,7 +50,7 @@ export function useWoPrint() {
 const HOVER_CLOSE_MS = 150
 
 /**
- * Abrir al pasar el mouse, para los dos botones de la fila. Con el mouse se abre al pasar por arriba y se cierra al
+ * Abrir al pasar el mouse, para el ícono de ver íconos. Con el mouse se abre al pasar por arriba y se cierra al
  * salir; un clic con lo desplegado a la vista no lo cierra (si no, pasar el mouse y hacer clic lo abriría y cerraría).
  * Con el teclado y con el dedo se abre y se cierra como cualquier menú.
  */
@@ -92,29 +92,17 @@ function useHoverOpen() {
 
 const ROW_BUTTON = 'h-7 w-7 shrink-0 text-muted-foreground hover:text-foreground'
 
-/** El «⋯»: las acciones de la WO. */
-function HoverMenu({ label, children }: { label: string; children: React.ReactNode }) {
-  const { open, onOpenChange, hover } = useHoverOpen()
+/** El «⋯»: las acciones de la WO. Se abre **con clic**, nunca al pasar el mouse (Ignacio, 31/12/2026). */
+function ActionsMenu({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     // `modal={false}`: con el menú abierto el resto de la tabla sigue respondiendo al mouse.
-    <DropdownMenu open={open} onOpenChange={onOpenChange} modal={false}>
+    <DropdownMenu modal={false}>
       <DropdownMenuTrigger asChild>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          className={ROW_BUTTON}
-          aria-label={label}
-          {...hover}
-          onPointerDown={(e) => {
-            // Ya lo abrió el mouse al pasar: el clic no lo cierra.
-            if (open && e.pointerType === 'mouse') e.preventDefault()
-          }}
-        >
+        <Button type="button" variant="ghost" size="icon" className={ROW_BUTTON} aria-label={label}>
           <MoreHorizontal className="h-4 w-4" />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="min-w-[12rem]" {...hover}>
+      <DropdownMenuContent align="end" className="min-w-[12rem]">
         {children}
       </DropdownMenuContent>
     </DropdownMenu>
@@ -252,12 +240,12 @@ export function WoRowActions({
       )}
       {/* Sin ninguna acción para esta WO no se dibuja un botón que no abre nada. */}
       {flags.hasPrintIcon ? (
-        <HoverMenu label={t('workOrders.columns.actions')}>
+        <ActionsMenu label={t('workOrders.columns.actions')}>
           <DropdownMenuItem onClick={() => onPrint(row)}>
             <Printer className="size-4" />
             {t('workOrders.actions.print')}
           </DropdownMenuItem>
-        </HoverMenu>
+        </ActionsMenu>
       ) : null}
     </div>
   )

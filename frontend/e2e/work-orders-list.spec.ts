@@ -237,12 +237,16 @@ test.describe('Work Orders — la lista', () => {
     await row.getByRole('button', { name: 'Hide details' }).click()
     await expect(page.locator('[data-testid="wo-detail"]')).toHaveCount(0)
 
-    // ---- El botón único de acciones: con el mouse se despliega al pasar por arriba; con el dedo, al tocarlo.
+    // ---- El «⋯» se abre con clic: pasar el mouse por arriba no lo abre.
     const actions = row.getByRole('button', { name: 'Actions', exact: true })
     await actions.scrollIntoViewIfNeeded()
     const print = page.getByRole('menuitem', { name: 'Print WO' })
-    if ((page.viewportSize()?.width ?? 1280) < 768) await actions.click()
-    else await actions.hover()
+    if (!isMobile(page)) {
+      await actions.hover()
+      await page.waitForTimeout(500)
+      await expect(print).toHaveCount(0)
+    }
+    await actions.click()
     await expect(print).toBeVisible()
 
     // Print WO: la pestaña se abre en el clic y recibe el PDF; el pedido dice de qué pantalla viene.
