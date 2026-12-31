@@ -26,6 +26,12 @@ import { expect, test } from './work-orders-session'
 test.skip(E2E_MISSING_WO_ADMIN, E2E_MISSING_WO_ADMIN_REASON)
 
 const MOCK = '/components/work-orders-mock'
+/**
+ * La pantalla real. El menú lleva ahí (la maqueta salió del menú y queda solo por su dirección): a donde estas pruebas
+ * llegan **por el menú**, llegan a la real, que usa el mismo rango y la misma memoria. Lo que necesita los dealers y
+ * distritos de ejemplo sigue sobre la maqueta (la barra de la pantalla real muestra los de la empresa de la sesión).
+ */
+const WORK_ORDERS = '/work-orders'
 const WO_TO_BE_BILLED = '/billing/wo-to-be-billed'
 const RECONCILIATIONS = '/billing/reconciliations'
 const INVOICES = '/billing/invoices'
@@ -139,8 +145,8 @@ test.describe('Work Orders — la barra de arriba', () => {
     await expectHeaderDate(page, 'Select dates')
     await setHeaderDate(page, DAY_RECONCILIATIONS)
 
-    // Al revés: Work Orders conserva el suyo, y WO to be Billed el suyo.
-    await menuGo(page, 'Work Orders', MOCK)
+    // Al revés: Work Orders conserva el suyo (también la pantalla real, a la que lleva el menú), y WO to be Billed el suyo.
+    await menuGo(page, 'Work Orders', WORK_ORDERS)
     await expectHeaderDate(page, rangeOf(DAY_WORK_ORDERS))
     await menuGo(page, 'Billing', WO_TO_BE_BILLED)
     await expectHeaderDate(page, rangeOf(DAY_WO_TO_BE_BILLED))
@@ -208,7 +214,7 @@ test.describe('Billing › Invoices — distritos', () => {
     await noHorizontalScroll(page)
 
     // Al salir de la pantalla la selección de distritos no pasa a la siguiente.
-    await menuGo(page, 'Work Orders', MOCK)
+    await menuGo(page, 'Work Orders', WORK_ORDERS)
     const next = await filtersScope(page)
     await expect(combo(next.scope, 'All districts')).toBeVisible()
     await next.apply()

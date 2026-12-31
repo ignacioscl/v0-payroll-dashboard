@@ -24,6 +24,14 @@ export const ROL_ACCION_INVOICE_REACTIVATE = 157
  */
 export const ROL_ACCION_WO_MODULE_ACCESS = 4
 
+/**
+ * Legacy ROL_ACCION: Work Orders > View Survey Response. En la lista de Work Orders de PRO habilita los filtros de encuesta,
+ * también en el servidor (plans/plan-wo-v0-e1-lista, §15); legacy solo esconde las casillas.
+ */
+export const ROL_ACCION_WO_VIEW_SURVEY_RESPONSE = 77
+/** «Work Orders > View Piecework» (`RolAccion::$ID_ROL_ACCION_VIEW_PIECEWORK`): sin él, el historial no trae el piecework por empleado. */
+export const ROL_ACCION_WO_VIEW_PIECEWORK = 12
+
 /** Legacy ROL_ACCION: Work Orders > Delete WO (`api.invoice.php:880-905`; WO to be Billed, T5). */
 export const ROL_ACCION_WO_DELETE = 14
 

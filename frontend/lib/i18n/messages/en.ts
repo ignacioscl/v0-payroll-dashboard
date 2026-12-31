@@ -300,6 +300,10 @@ export const en: Messages = {
     selectDealer: 'Select a dealer to see its work orders',
     summaryTotal: 'Total',
     summaryTotalHelp: 'Sum of the Price column of every work order in the list with these filters.',
+    loadError: 'Could not load the work orders. Try again.',
+    vinChip: 'VIN {vin}',
+    vinChipClear: 'Back to the previous list',
+    windowError: 'Could not load this information. Try again.',
     tabs: {
       duplicated: 'Duplicated Work Orders',
       vendors: 'Work Orders by Vendors',
@@ -330,6 +334,13 @@ export const en: Messages = {
       completed: 'Completed',
       pause: 'Pause',
     },
+    statusAlt: {
+      inTransit: 'Service Requested',
+      arrived: 'Service Accepted',
+      inProcess: 'In Process',
+      completed: 'Completed',
+      pause: 'Hold Service',
+    },
     cell: {
       createdBy: 'Created by: {name} {date}',
       addedBy: 'Added by: {name} {date}',
@@ -348,6 +359,9 @@ export const en: Messages = {
       survey: 'View survey',
       showDetail: 'Show details',
       hideDetail: 'Hide details',
+      inspectedBy: 'Inspected By: {name} - {date}',
+      internalInspectedBy: 'Internal Inspected By: {name} - {date}',
+      inspectionRejected: 'Inspection rejected',
     },
     filters: {
       vin: 'VIN',
@@ -397,6 +411,7 @@ export const en: Messages = {
       remindersTitle: 'Service Reminders',
       repetition: 'Repetition services ({n})',
       repetitionTitle: 'Recurrent Service Reminder',
+      repetitionEmpty: 'No recurrent services',
       car: 'Car',
       service: 'Service',
     },
@@ -423,6 +438,7 @@ export const en: Messages = {
       bulk: 'Change selected ({n})',
       deleteSelected: 'Delete selected ({n})',
       excel: 'Excel',
+      printDenied: "You can't print work orders of this dealer.",
     },
     detail: {
       data: 'Work order',
@@ -460,8 +476,11 @@ export const en: Messages = {
       elapsed: 'Time since previous',
       source: 'Source',
       total: 'Total age: {age}',
+      empty: 'No changes yet',
     },
     media: {
+      photosEmpty: 'No photos',
+      surveysEmpty: 'No surveys',
       photosTitle: 'Photos of WO# {wo}',
       photoAlt: 'Photo {n} of WO# {wo}',
       damagesTitle: 'Damages of WO# {wo}',
@@ -2522,7 +2541,7 @@ export const en: Messages = {
       title: 'What this list counts',
       item1: 'With no dates selected: work orders In Transit, Arrived, In Process and Pause of any date, plus the Completed ones created today or not approved yet.',
       item2: 'With dates selected, they are compared against the day the work order was created. With “Filter date by Completed”, against the day it was completed.',
-      item3: 'Searching by VIN or WO # ignores the dates.',
+      item3: 'Searching by VIN or WO # ignores the date range, except when Filter Date by Completed is on.',
       item4: 'Total adds the price of the services times their quantity. Deleted work orders are only shown and added with “Deleted WO”.',
     },
     reconciliations: {

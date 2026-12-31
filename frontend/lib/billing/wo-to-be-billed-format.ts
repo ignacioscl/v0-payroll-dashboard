@@ -109,27 +109,7 @@ export function woApprovedDisplay(row: WoToBeBilledRow): WoApprovedDisplay {
 }
 
 /**
- * `YYYY-MM-DD HH:MM:SS` → `MM/DD/YYYY hh:mm AM/PM`, como `getFechaScreen()` + `amPm()` de legacy
- * (`public/js/app.commons.js:1034-1117`) para las marcas de aprobación e inspección del tooltip (R17 de CODE-review.md).
- * Igual que legacy: de 12 en adelante resta 12 y pone PM (00 → 12); antes, la hora tal cual y AM (medianoche: «00:00 AM»).
- * Sin hora, solo la fecha.
+ * Las fechas de la base, desde el texto y sin pasar por `Date`: viven en `lib/format-db-datetime.ts` (lugar común, también
+ * de Work Orders). Se reexportan acá para que WO to be Billed y Reconciliations sigan importando de este archivo.
  */
-export function woUsDateTime(value: string | null): string {
-  if (!value) return ''
-  const date = woUsDate(value)
-  const m = /^\d{4}-\d{2}-\d{2}[ T](\d{2}):(\d{2})/.exec(value)
-  if (!m) return date
-  const hour = Number(m[1])
-  if (hour > 11) {
-    const h = hour - 12
-    return `${date} ${h === 0 ? '12' : String(h).padStart(2, '0')}:${m[2]} PM`
-  }
-  return `${date} ${m[1]}:${m[2]} AM`
-}
-
-/** `YYYY-MM-DD HH:MM:SS` de la base → `MM/DD/YYYY` (sin convertir zona, como la muestra legacy). */
-export function woUsDate(value: string | null): string {
-  if (!value) return ''
-  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(value)
-  return m ? `${m[2]}/${m[3]}/${m[1]}` : value
-}
+export { woUsDate, woUsDateTime } from '@/lib/format-db-datetime'

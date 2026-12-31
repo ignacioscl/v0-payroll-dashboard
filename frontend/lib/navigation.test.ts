@@ -11,6 +11,7 @@ import {
   canAccessOpenInvoices,
   canAccessWindowTintClosing,
   canAccessWoToBeBilled,
+  canAccessWorkOrders,
 } from './auth/payroll-access'
 import {
   ROL_ACCION_REPORT_BUSINESS_KPIS,
@@ -446,5 +447,58 @@ describe('un permiso por reporte (148–153)', () => {
     for (const path of ['/reports/business-kpis', '/reports/production-vs-goal', '/reports/income-by-dealer']) {
       expect(getScreenAccess(path, admin, { isDev: false }), path).toBe('allowed')
     }
+  })
+})
+
+/**
+ * Work Orders (plans/plan-wo-v0-e1-lista, §7.7 y §15): hasta el cierre de la etapa 5 entra **solo el Admin General**, con
+ * sesión interna y empresa del lado proveedor. El Admin Company no, aunque tenga todos los permisos (`adminOr` le daría
+ * «sí»: por eso la regla usa `isAdminGeneralUser`).
+ */
+describe('Work Orders (solo el Admin General)', () => {
+  const ROUTE = '/work-orders'
+  const EVERY_PERMISSION = Array.from({ length: 200 }, (_, i) => i + 1)
+  const adminGeneral = (over: Partial<SrsMeUser> = {}) => user({ isSystemAdmin: true, rolSystemV2Name: 'Admin General', ...over })
+  const adminCompany = (over: Partial<SrsMeUser> = {}) => user({ isSystemAdmin: true, rolSystemV2Name: 'Admin Company', ...over })
+  const menu = (canAccess: boolean) =>
+    hrefs(getVisibleNavigation({ isDev: false, canAccessTtk: true, canAccessWorkOrders: canAccess, companyModules: ALL_MODULES, t }))
+
+  it('el Admin General entra y ve el ítem', () => {
+    expect(canAccessWorkOrders(adminGeneral(), none)).toBe(true)
+    expect(getScreenAccess(ROUTE, { user: adminGeneral(), permissionIds: [] }, { isDev: false })).toBe('allowed')
+    expect(getScreenAccess(`${ROUTE}/123`, { user: adminGeneral(), permissionIds: [] }, { isDev: false })).toBe('allowed')
+    expect(menu(canAccessWorkOrders(adminGeneral(), none))).toContain(ROUTE)
+  })
+
+  it('el Admin Company con todos los permisos no ve el ítem y /work-orders le da denied', () => {
+    const me = { user: adminCompany(), permissionIds: EVERY_PERMISSION }
+    expect(canAccessWorkOrders(me.user, granted(...EVERY_PERMISSION))).toBe(false)
+    expect(getScreenAccess(ROUTE, me, { isDev: false })).toBe('denied')
+    expect(menu(canAccessWorkOrders(me.user, granted(...EVERY_PERMISSION)))).not.toContain(ROUTE)
+  })
+
+  it('un interno que no es admin, con «Work Orders > Module Access» (4) y todo lo demás: denied', () => {
+    const me = { user: user(), permissionIds: EVERY_PERMISSION }
+    expect(canAccessWorkOrders(me.user, granted(...EVERY_PERMISSION))).toBe(false)
+    expect(getScreenAccess(ROUTE, me, { isDev: false })).toBe('denied')
+  })
+
+  it('el Admin General en una sesión externa o en una empresa del lado del dealer no entra', () => {
+    expect(canAccessWorkOrders(adminGeneral({ isExternalSession: true }), none)).toBe(false)
+    expect(canAccessWorkOrders(adminGeneral({ isCompanyTypeCompany: true, isExternalSession: false }), none)).toBe(false)
+    expect(canAccessWorkOrders(null, granted(...EVERY_PERMISSION))).toBe(false)
+  })
+
+  it('el permiso de Work Orders no abre ninguna otra pantalla, y el de otra no abre Work Orders', () => {
+    expect(isProdAllowedPath(ROUTE)).toBe(false)
+    expect(isProdAllowedPath('/billing/invoices', false, false, false, false, false, false, false, false, false, false, false, false, false, false, true)).toBe(false)
+    expect(isProdAllowedPath(ROUTE, false, false, false, false, false, false, false, false, false, false, false, false, false, false, true)).toBe(true)
+  })
+
+  it('la maqueta ya no está en el menú: sigue existiendo solo por su dirección, en desarrollo', () => {
+    const all = ALL_NAVIGATION.flatMap((item) => [item.href, ...(item.children ?? []).map((c) => c.href)])
+    expect(all.some((href) => href.startsWith('/components/work-orders-mock'))).toBe(false)
+    expect(DEV_ONLY_HREFS).toContain('/components/work-orders-mock')
+    expect(getScreenAccess('/components/work-orders-mock', { user: adminGeneral(), permissionIds: [] }, { isDev: false })).toBe('denied')
   })
 })

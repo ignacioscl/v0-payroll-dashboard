@@ -300,6 +300,10 @@ export const es: Messages = {
     selectDealer: 'Elegí un dealer para ver sus WO',
     summaryTotal: 'Total',
     summaryTotalHelp: 'Suma de la columna Price de todas las WO de la lista con estos filtros.',
+    loadError: 'No se pudieron cargar las WO. Probá de nuevo.',
+    vinChip: 'VIN {vin}',
+    vinChipClear: 'Volver a la lista anterior',
+    windowError: 'No se pudo cargar esta información. Probá de nuevo.',
     tabs: {
       duplicated: 'WO duplicadas',
       vendors: 'WO por vendor',
@@ -330,6 +334,13 @@ export const es: Messages = {
       completed: 'Completed',
       pause: 'Pause',
     },
+    statusAlt: {
+      inTransit: 'Service Requested',
+      arrived: 'Service Accepted',
+      inProcess: 'In Process',
+      completed: 'Completed',
+      pause: 'Hold Service',
+    },
     cell: {
       createdBy: 'Creada por: {name} {date}',
       addedBy: 'Agregado por: {name} {date}',
@@ -348,6 +359,9 @@ export const es: Messages = {
       survey: 'Ver encuesta',
       showDetail: 'Ver detalle',
       hideDetail: 'Ocultar detalle',
+      inspectedBy: 'Inspeccionada por: {name} - {date}',
+      internalInspectedBy: 'Inspección interna por: {name} - {date}',
+      inspectionRejected: 'Inspección rechazada',
     },
     filters: {
       vin: 'VIN',
@@ -397,6 +411,7 @@ export const es: Messages = {
       remindersTitle: 'Recordatorios de servicios',
       repetition: 'Servicios a repetir ({n})',
       repetitionTitle: 'Recordatorio de servicios recurrentes',
+      repetitionEmpty: 'Sin servicios recurrentes',
       car: 'Auto',
       service: 'Servicio',
     },
@@ -423,6 +438,7 @@ export const es: Messages = {
       bulk: 'Cambiar tildadas ({n})',
       deleteSelected: 'Eliminar tildadas ({n})',
       excel: 'Excel',
+      printDenied: 'No podés imprimir WO de este dealer.',
     },
     detail: {
       data: 'WO',
@@ -460,8 +476,11 @@ export const es: Messages = {
       elapsed: 'Tiempo desde el anterior',
       source: 'Origen',
       total: 'Antigüedad total: {age}',
+      empty: 'Sin cambios todavía',
     },
     media: {
+      photosEmpty: 'Sin fotos',
+      surveysEmpty: 'Sin encuestas',
       photosTitle: 'Fotos de la WO# {wo}',
       photoAlt: 'Foto {n} de la WO# {wo}',
       damagesTitle: 'Daños de la WO# {wo}',
@@ -2531,7 +2550,7 @@ export const es: Messages = {
       title: 'Qué cuenta esta lista',
       item1: 'Sin fechas elegidas: las WO In Transit, Arrived, In Process y Pause de cualquier fecha, más las Completed creadas hoy o todavía sin aprobar.',
       item2: 'Con fechas elegidas, se comparan contra el día en que se creó la WO. Con «Filtrar fecha por Completed», contra el día en que se completó.',
-      item3: 'Buscar por VIN o por WO # deja de lado las fechas.',
+      item3: 'Buscar por VIN o WO # no tiene en cuenta el rango de fechas, salvo con Filter Date by Completed marcado.',
       item4: 'Total suma el precio de los servicios por su cantidad. Las WO eliminadas solo se muestran y se suman con «WO eliminadas».',
     },
     reconciliations: {

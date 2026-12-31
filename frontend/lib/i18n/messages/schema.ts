@@ -287,6 +287,10 @@ export interface Messages {
     selectDealer: string
     summaryTotal: string
     summaryTotalHelp: string
+    loadError: string
+    vinChip: string
+    vinChipClear: string
+    windowError: string
     tabs: {
       duplicated: string
       vendors: string
@@ -317,6 +321,13 @@ export interface Messages {
       completed: string
       pause: string
     }
+    statusAlt: {
+      inTransit: string
+      arrived: string
+      inProcess: string
+      completed: string
+      pause: string
+    }
     cell: {
       createdBy: string
       addedBy: string
@@ -335,6 +346,9 @@ export interface Messages {
       survey: string
       showDetail: string
       hideDetail: string
+      inspectedBy: string
+      internalInspectedBy: string
+      inspectionRejected: string
     }
     filters: {
       vin: string
@@ -384,6 +398,7 @@ export interface Messages {
       remindersTitle: string
       repetition: string
       repetitionTitle: string
+      repetitionEmpty: string
       car: string
       service: string
     }
@@ -410,6 +425,7 @@ export interface Messages {
       bulk: string
       deleteSelected: string
       excel: string
+      printDenied: string
     }
     detail: {
       data: string
@@ -447,8 +463,11 @@ export interface Messages {
       elapsed: string
       source: string
       total: string
+      empty: string
     }
     media: {
+      photosEmpty: string
+      surveysEmpty: string
       photosTitle: string
       photoAlt: string
       damagesTitle: string

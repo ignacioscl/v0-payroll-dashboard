@@ -1,9 +1,7 @@
 'use client'
 
 import * as React from 'react'
-import type { ColumnDef } from '@tanstack/react-table'
 
-import { DATA_TABLE_PAGE_SIZE_ALL, DataTable, type DataTableColumnMeta } from '@/components/shared/data-table'
 import { EmployeeCombobox, EmployeePhoto } from '@/components/ttk/employee-combobox'
 import { Button } from '@/components/ui/button'
 import { FieldMessage } from '@/components/ui/form'
@@ -13,46 +11,8 @@ import { X } from 'lucide-react'
 
 import { EMPLOYEES, WO_STATUSES, type WoStatus } from './sample-data'
 
-export type SimpleColumn<T> = { id: string; title: string; size: number; numeric?: boolean; cell: (row: T) => React.ReactNode }
-
-/** Una tabla chica (de un cuadro o del detalle) con la tabla común: sin controles y con todas las filas. */
-export function SimpleTable<T extends { id: number | string }>({
-  tableId,
-  columns,
-  rows,
-  flex,
-}: {
-  tableId: string
-  columns: SimpleColumn<T>[]
-  rows: T[]
-  flex: string
-}) {
-  const defs = columns.map<ColumnDef<T>>((c) => ({
-    id: c.id,
-    header: c.title,
-    size: c.size,
-    minSize: c.size,
-    enableSorting: false,
-    enableHiding: false,
-    cell: ({ row }) => <div className="whitespace-normal break-words tabular-nums">{c.cell(row.original)}</div>,
-    meta: { label: c.title, numeric: c.numeric } satisfies DataTableColumnMeta<T>,
-  }))
-  return (
-    <DataTable<T>
-      tableId={tableId}
-      columns={defs}
-      data={rows}
-      getRowId={(row) => String(row.id)}
-      defaultPageSize={DATA_TABLE_PAGE_SIZE_ALL}
-      includeAllPageSize
-      flexColumnId={flex}
-      enableColumnResizing={false}
-      enableGlobalFilter={false}
-      enableViewOptions={false}
-      bare
-    />
-  )
-}
+/** La tabla chica es la de la pantalla real (una sola copia): la maqueta la usa desde acá. */
+export { SimpleTable, type SimpleColumn } from '@/components/work-orders/wo-ui'
 
 /** Rótulo, asterisco rojo si es obligatorio, el campo y su error. */
 export function Field({

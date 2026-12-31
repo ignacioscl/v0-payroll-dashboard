@@ -10,7 +10,35 @@
  * Las cinco se comparan contra **la empresa de la sesión** (D3), la que devuelve `WorkOrdersAccessService`. Al navegador
  * viajan ya resueltas para esa sesión, en el `/config` de la pantalla (etapa 1), nunca las listas.
  */
-import { COMPANY_LIST } from '../../config/env.validation'
+import { COMPANY_LIST, WO_LIST_REFRESH_SECONDS_MAX, WO_LIST_REFRESH_SECONDS_MIN } from '../../config/env.validation'
+
+/** Cada cuántos segundos se refresca sola la lista (plans/plan-wo-v0-e1-lista, §7.7): 5 minutos de fábrica. */
+export const WO_LIST_REFRESH_SECONDS_DEFAULT = 300
+
+/**
+ * `WO_LIST_REFRESH_SECONDS`: sin la línea (o vacía), 300. El arranque ya validó que sea un entero dentro del rango; acá
+ * se vuelve a mirar para que un valor que no pasó por el arranque (una prueba) no llegue a la pantalla.
+ */
+export function woListRefreshSeconds(): number {
+  const raw = process.env.WO_LIST_REFRESH_SECONDS?.trim()
+  if (raw === undefined || raw === '') return WO_LIST_REFRESH_SECONDS_DEFAULT
+  const n = Number(raw)
+  if (!Number.isInteger(n) || n < WO_LIST_REFRESH_SECONDS_MIN || n > WO_LIST_REFRESH_SECONDS_MAX) {
+    throw new Error(`WO_LIST_REFRESH_SECONDS must be an integer between ${WO_LIST_REFRESH_SECONDS_MIN} and ${WO_LIST_REFRESH_SECONDS_MAX}`)
+  }
+  return n
+}
+
+/**
+ * De qué ambiente son las fotos y los adjuntos de una WO (plans/plan-wo-v0-e1-lista, D-K): fuera de producción las rutas
+ * de Next le piden al Node con `?env=test` y las carpetas `_test`, como legacy con `isTesting`
+ * (`public/php/utils/TemplateManager.php:207`).
+ */
+export type WoFilesEnv = 'production' | 'test'
+
+export function woFilesEnv(): WoFilesEnv {
+  return process.env.NODE_ENV === 'production' ? 'production' : 'test'
+}
 
 /** Nombres de estado alternativos («Service Requested», «Service Accepted», …): `public/js/app.manager_workflow.js:3`. */
 export const WO_STATUS_ALT_NAMES_COMPANIES_DEFAULT: readonly number[] = [232]

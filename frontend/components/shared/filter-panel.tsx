@@ -11,7 +11,8 @@ import { cn } from '@/lib/utils'
 /** Etiqueta de un campo dentro del panel, como en `InvoiceFilterDeck`. */
 export const FILTER_FIELD_LABEL = 'text-[11px] font-medium uppercase tracking-wide text-muted-foreground'
 
-export type FilterPanelChip = { key: string; label: string; onRemove: () => void }
+/** `removeLabel`: el texto accesible de la X cuando no es «Clear <label>» (Work Orders: «Back to the previous list»). */
+export type FilterPanelChip = { key: string; label: string; onRemove: () => void; removeLabel?: string }
 
 /**
  * Panel de filtros plegable de una lista: tarjeta con título, cantidad de activos, chips y «Clear all».
@@ -121,7 +122,7 @@ export function FilterPanel({
               <button
                 type="button"
                 className="cursor-pointer rounded p-0.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-                aria-label={`${t('common.clear')} ${chip.label}`}
+                aria-label={chip.removeLabel ?? `${t('common.clear')} ${chip.label}`}
                 onClick={chip.onRemove}
               >
                 <X className="h-2.5 w-2.5" />

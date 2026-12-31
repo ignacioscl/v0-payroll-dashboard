@@ -703,7 +703,10 @@ export function DataTable<TData, TValue = unknown>({
         : updater
     persistPageSize(tableId, next.pageSize)
     if (isInfinite && onPageSizeChange) {
-      onPageSizeChange(next.pageSize)
+      // Solo se avisa si «Rows» cambió de verdad. TanStack vuelve a la primera página cada vez que cambian los datos
+      // (`autoResetPageIndex`) y eso también pasa por acá: avisarlo como un cambio de «Rows» redibujaba a la pantalla,
+      // y si ella entregaba otro arreglo de datos, el ciclo no terminaba (Work Orders colgaba la pestaña, 30/12/2026).
+      if (next.pageSize !== paginationState.pageSize) onPageSizeChange(next.pageSize)
       if (controlledPageSize === undefined) {
         setLocalPagination(next)
       }

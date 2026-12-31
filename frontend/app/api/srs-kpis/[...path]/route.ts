@@ -1,12 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { getSrsSession } from '@/lib/auth/session'
 import { fetchBackend } from '@/lib/backend-upstream'
+import { SRS_CLIENT_IP_HEADER, clientIpFromRequest } from '@/lib/client-ip'
 import { proxyResponseBody, securityHeadersFrom } from '@/lib/proxy-response'
 import { upstreamErrorResponse } from '@/lib/upstream-error'
 
 type RouteContext = { params: Promise<{ path: string[] }> }
 
 const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+const WO_ACCESS_LOG_PATH = 'work-orders/access-log'
 
 /**
  * Proxy server-side al backend NestJS (KPIs). El browser pega acá (mismo origen),
@@ -39,6 +41,13 @@ async function handle(request: NextRequest, context: RouteContext) {
   // External user (dealer company): the invoices export writes COMPANY instead of DEALER (D24 of
   // plans/plan-export-invoices-nest). Same rule: only the session sets it, never the browser.
   headers['x-srs-company-type'] = session.user.isCompanyTypeCompany ? '1' : '0'
+  // Registro de acceso a Work Orders (plans/plan-wo-v0-e1-lista §17 G1, §18): la IP de origen viaja en un encabezado
+  // interno, solo en ese pedido y solo si el borde la garantiza (`TRUSTED_CLIENT_IP_HEADER`). `headers` se arma de cero:
+  // un `x-srs-client-ip` que mande el navegador nunca llega al Nest.
+  if (request.method === 'POST' && path.join('/') === WO_ACCESS_LOG_PATH) {
+    const ip = clientIpFromRequest(request.headers)
+    if (ip) headers[SRS_CLIENT_IP_HEADER] = ip
+  }
 
   let upstream: Response
   try {

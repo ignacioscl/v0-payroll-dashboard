@@ -8,6 +8,8 @@ import {
 } from 'lucide-react'
 
 import { FormSection } from '@/components/layout/form-dialog'
+// El ícono con tooltip es el de la pantalla real (una sola copia).
+import { IconHint } from '@/components/work-orders/wo-ui'
 import { DataTable, type DataTableColumnMeta } from '@/components/shared/data-table'
 import { StatCell } from '@/components/shared/stat-cell'
 import { StateBlock } from '@/components/shared/state-block'
@@ -30,25 +32,6 @@ import { SimpleTable, StatusLabel } from './ui'
 export const woTotal = (wo: MockWo) => wo.services.reduce((sum, s) => sum + s.price * s.qty, 0)
 
 type Open = (dialog: NonNullable<WoDialog>) => void
-
-/** Un ícono con su tooltip; con `onClick` abre algo, sin él solo informa. */
-function IconHint({ label, onClick, className, children }: { label: string; onClick?: () => void; className?: string; children: React.ReactNode }) {
-  const look = cn('inline-flex h-6 min-w-6 items-center justify-center rounded-sm px-1 text-foreground/70 [&_svg]:size-3.5', className)
-  return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        {onClick ? (
-          <button type="button" aria-label={label} className={cn(look, 'cursor-pointer hover:bg-background hover:text-foreground')} onClick={onClick}>
-            {children}
-          </button>
-        ) : (
-          <span tabIndex={0} aria-label={label} className={look}>{children}</span>
-        )}
-      </TooltipTrigger>
-      <TooltipContent className="max-w-xs whitespace-normal">{label}</TooltipContent>
-    </Tooltip>
-  )
-}
 
 function ApprovedCell({ wo, open }: { wo: MockWo; open: Open }) {
   const { t } = useTranslation()
