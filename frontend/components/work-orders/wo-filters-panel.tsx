@@ -17,6 +17,7 @@ import type { WoLookupNames } from '@/lib/work-orders/wo-filters-memory'
 import {
   WO_CONTACT_KEYS,
   WO_FLAG_KEYS,
+  WO_HAS_KEYS,
   WO_PRICE_TYPING_RE,
   WO_TEXT_KEYS,
   WO_TEXT_MAX,
@@ -24,12 +25,14 @@ import {
   departmentsChangeNeedsServices,
   setWoContact,
   setWoFlag,
+  setWoHas,
   setWoTexts,
   type WoApprovedFilter,
   type WoContactChoice,
   type WoContactKey,
   type WoFiltersState,
   type WoFlagKey,
+  type WoHasFilter,
   type WoPaidFilter,
   type WoScreenFilters,
   type WoTextKey,
@@ -37,9 +40,10 @@ import {
 import { woStatusKey } from '@/lib/work-orders/wo-format'
 import type { WoFilterVisibility } from '@/lib/work-orders/wo-view'
 
-const SURVEY_FLAGS: readonly WoFlagKey[] = ['surveyResponse', 'surveyIgnored', 'surveyText']
+const SURVEY_FLAGS: readonly WoFlagKey[] = ['survey', 'surveyResponse', 'surveyIgnored', 'surveyText']
 const APPROVED_KEYS = ['approvedYes', 'approvedNo', 'inspectedYes', 'inspectedNo'] as const
 const PAID_KEYS = ['all', 'paidYes', 'paidNo'] as const
+const HAS_VALUES = ['all', 'with', 'without'] as const
 
 /** Un buscador de SP/SA/Tech: pide sus opciones recién cuando se lo toca (son tres, y el panel puede estar abierto). */
 function ContactField({
@@ -243,6 +247,11 @@ export function WoFiltersPanel({
           : []),
         ...(approved ? [{ key: 'approved', label: label(approved), onRemove: () => setApproved('') }] : []),
         ...(f.paid !== 'all' ? [{ key: 'paid', label: label(f.paid), onRemove: () => onFilters((prev) => ({ ...prev, paid: 'all' as WoPaidFilter })) }] : []),
+        ...WO_HAS_KEYS.filter((key) => f.has[key] !== 'all').map((key) => ({
+          key,
+          label: label(`${key}${f.has[key] === 'with' ? 'With' : 'Without'}`),
+          onRemove: () => onFilters((prev) => setWoHas(prev, key, 'all')),
+        })),
         ...flagKeys
           .filter((key) => f.flags[key])
           .map((key) => ({ key, label: label(key), onRemove: () => onFilters((prev) => setWoFlag(prev, key, false)) })),
@@ -385,17 +394,33 @@ export function WoFiltersPanel({
             )}
           </div>
         </div>
-        <div className="flex items-center gap-2 border-t border-border/60 pt-3">
-          <span className={FILTER_FIELD_LABEL}>{label('paid')}</span>
-          <SegmentedControl<WoPaidFilter>
-            value={f.paid}
-            onValueChange={(paid) => {
-              if (!disabled) onFilters((prev) => ({ ...prev, paid }))
-            }}
-            options={PAID_KEYS.map((key) => ({ value: key, label: label(key) }))}
-            aria-label={label('paid')}
-            data-testid="wo-filter-paid"
-          />
+        <div className="flex flex-wrap items-center gap-x-6 gap-y-2 border-t border-border/60 pt-3">
+          <div className="flex items-center gap-2">
+            <span className={FILTER_FIELD_LABEL}>{label('paid')}</span>
+            <SegmentedControl<WoPaidFilter>
+              value={f.paid}
+              onValueChange={(paid) => {
+                if (!disabled) onFilters((prev) => ({ ...prev, paid }))
+              }}
+              options={PAID_KEYS.map((key) => ({ value: key, label: label(key) }))}
+              aria-label={label('paid')}
+              data-testid="wo-filter-paid"
+            />
+          </div>
+          {WO_HAS_KEYS.map((key) => (
+            <div key={key} className="flex items-center gap-2">
+              <span className={FILTER_FIELD_LABEL}>{label(key)}</span>
+              <SegmentedControl<WoHasFilter>
+                value={f.has[key]}
+                onValueChange={(value) => {
+                  if (!disabled) onFilters((prev) => setWoHas(prev, key, value))
+                }}
+                options={HAS_VALUES.map((value) => ({ value, label: label(value) }))}
+                aria-label={label(key)}
+                data-testid={`wo-filter-${key}`}
+              />
+            </div>
+          ))}
         </div>
         <div className="grid grid-cols-1 gap-x-6 gap-y-2 sm:grid-cols-3 lg:grid-cols-5 2xl:grid-cols-7">
           {flagKeys.map((key) => switchRow(key, f.flags[key], (next) => onFilters((prev) => setWoFlag(prev, key, next))))}

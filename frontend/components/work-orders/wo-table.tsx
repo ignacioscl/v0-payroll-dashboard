@@ -28,6 +28,7 @@ import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { WoDetailPanel } from '@/components/work-orders/wo-detail'
 import { WoRowActions } from '@/components/work-orders/wo-row-actions'
+import { WoViewSettings } from '@/components/work-orders/wo-view-settings'
 import type { WoOpen } from '@/components/work-orders/wo-ui'
 import type { useWorkOrdersList } from '@/hooks/use-work-orders'
 import { useTranslation } from '@/lib/i18n/locale-context'
@@ -40,6 +41,7 @@ import {
   type WorkOrdersSummary,
   type WoViewFlags,
 } from '@/lib/srs-work-orders-api'
+import type { WoIconsView } from '@/lib/work-orders/wo-filters-memory'
 import type { WoVinOrder } from '@/lib/work-orders/wo-filters-state'
 import { woRowTone } from '@/lib/work-orders/wo-format'
 import { flagsForDealer, flagsForDealers } from '@/lib/work-orders/wo-view'
@@ -50,6 +52,9 @@ const ROW_TONE = {
   yellow: '[--dt-row-bg:var(--color-amber-100)] bg-amber-100',
   orange: '[--dt-row-bg:var(--color-orange-100)] bg-orange-100',
 } as const
+
+/** Agrupados: el ícono de ver íconos y el «⋯». A la vista: los siete íconos posibles y el «⋯». */
+const ACTIONS_WIDTH: Record<WoIconsView, number> = { grouped: 96, full: 215 }
 
 const PAGE_SIZES = [...WO_LIST_PAGE_SIZES]
 /**
@@ -85,6 +90,8 @@ export function WoTable({
   onPageSizeChange,
   autoRefresh,
   onAutoRefreshChange,
+  iconsView,
+  onIconsViewChange,
   onOpen,
   onPrint,
   onVinClick,
@@ -108,6 +115,9 @@ export function WoTable({
   /** La casilla «Refresh every 5 minutes»; el reloj lo lleva la pantalla. */
   autoRefresh: boolean
   onAutoRefreshChange: (next: boolean) => void
+  /** Los íconos de la fila, agrupados en uno o todos a la vista. */
+  iconsView: WoIconsView
+  onIconsViewChange: (next: WoIconsView) => void
   onOpen: WoOpen
   onPrint: (row: WorkOrderRow) => void
   onVinClick: (row: WorkOrderRow) => void
@@ -198,14 +208,14 @@ export function WoTable({
       ...optional(table.viewAge, column('age', 150, (row, flags) => <WoAgeCell row={row} flags={flags} />)),
       column('approved', 85, (row) => <WoApprovedCell row={row} />, { headerClassName: 'text-center', cellClassName: 'text-center' }),
       ...optional(table.viewIconsColumn, {
-        ...column('actions', 215, (row, flags) => <WoRowActions row={row} flags={flags} onOpen={onOpen} onPrint={onPrint} />, {
+        ...column('actions', ACTIONS_WIDTH[iconsView], (row, flags) => <WoRowActions row={row} flags={flags} iconsView={iconsView} onOpen={onOpen} onPrint={onPrint} />, {
           pin: 'right',
           headerClassName: 'text-right',
         }),
         enableHiding: false,
       }),
     ]
-  }, [t, table, flagsOf, altStatusNames, byCompleted, onOpen, onPrint, onVinClick])
+  }, [t, table, flagsOf, altStatusNames, byCompleted, iconsView, onOpen, onPrint, onVinClick])
 
   const sorting = React.useMemo<SortingState>(() => (vinOrder ? [{ id: 'vin', desc: vinOrder === 'desc' }] : []), [vinOrder])
   const onSortingChange = React.useCallback(
@@ -301,6 +311,7 @@ export function WoTable({
           </Label>
         </div>
       }
+      toolbarViewSettings={table.viewIconsColumn ? <WoViewSettings icons={iconsView} onIconsChange={onIconsViewChange} /> : undefined}
       renderSubComponent={(row) => <WoDetailPanel row={row.original} onOpen={onOpen} />}
       subComponentLayout="full"
       tableScrollHeight="calc(100dvh - 17.5rem)"

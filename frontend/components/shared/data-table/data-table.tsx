@@ -498,6 +498,8 @@ export interface DataTableProps<TData, TValue = unknown> {
    * (plans/plan-report-info-exports-tablas §8). The table has no browser-side Excel.
    */
   exportAction?: React.ReactNode
+  /** Botón de ajustes de la vista de esta tabla, a la derecha de «Columns» (p. ej. los íconos de Work Orders). */
+  toolbarViewSettings?: React.ReactNode
   toolbarLeading?: React.ReactNode
   toolbarTrailing?: React.ReactNode
   /** When set, overrides the toolbar records counter (e.g. total WOs on grouped tables). */
@@ -589,6 +591,7 @@ export function DataTable<TData, TValue = unknown>({
   exportAction,
   toolbarLeading,
   toolbarTrailing,
+  toolbarViewSettings,
   recordsCount,
   recordsCountLabel,
   recordsCountNote,
@@ -1183,6 +1186,7 @@ export function DataTable<TData, TValue = unknown>({
           globalFilterPlaceholder={globalFilterPlaceholder}
           enableViewOptions={enableViewOptions}
           exportAction={exportAction}
+          viewSettings={toolbarViewSettings}
           pageSizeOptions={pageSizeOptions}
           includeAllPageSize={includeAllPageSize}
           showPageSize={showPageSizeInInfiniteScroll || !isInfinite}

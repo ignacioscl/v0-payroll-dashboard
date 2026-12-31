@@ -58,6 +58,7 @@ type Row = {
   lng: number | null
   photosCount: number
   attachmentsCount: number
+  hasSurvey: boolean
 }
 type ListBody = { dealerIds: number[]; offset?: number; limit?: number } & Record<string, unknown>
 
@@ -100,10 +101,39 @@ async function openFilterPanel(page: Page) {
 const tableRows = (page: Page): Locator => page.locator('main table tbody tr').filter({ has: page.locator('[data-testid="wo-vin"]') })
 const rowOf = (page: Page, fullNro: string): Locator => tableRows(page).filter({ hasText: fullNro }).first()
 
+const isMobile = (page: Page) => (page.viewportSize()?.width ?? 1280) < 768
+
+/** Despliega los íconos de una fila: con el mouse, al pasar por «View icons»; con el dedo, al tocarlo. */
+async function openRowIcons(page: Page, fullNro: string): Promise<Locator> {
+  const trigger = rowOf(page, fullNro).getByRole('button', { name: /^View icons/ })
+  await trigger.scrollIntoViewIfNeeded()
+  if (isMobile(page)) await trigger.click()
+  else await trigger.hover()
+  const icons = page.getByTestId('wo-row-icons')
+  await expect(icons).toBeVisible()
+  return icons
+}
+
 /** Los WO # a la vista, en orden. */
 async function shownNumbers(page: Page, expected: Row[]) {
   await expect(tableRows(page)).toHaveCount(expected.length, { timeout: 60_000 })
   for (const [i, row] of expected.slice(0, 5).entries()) await expect(tableRows(page).nth(i)).toContainText(row.fullNro)
+}
+
+/**
+ * Volver a una lista que ya se vio: las mismas filas. Dentro del minuto sale de la memoria sin otro pedido
+ * (`staleTime` de `lib/providers/query-provider.tsx`); si pasó más, el pedido que sale tiene que ser el mismo de antes.
+ */
+async function backToList(page: Page, before: { body: ListBody; rows: Row[] }, act: () => Promise<void>) {
+  const asked: ListBody[] = []
+  const note = (r: Request) => {
+    if (isList(r) && (bodyOf(r).offset ?? 0) === 0) asked.push(bodyOf(r))
+  }
+  page.on('request', note)
+  await act()
+  await shownNumbers(page, before.rows)
+  page.off('request', note)
+  for (const body of asked) expect(body).toEqual(before.body)
 }
 
 test.describe('Work Orders — la lista', () => {
@@ -192,8 +222,7 @@ test.describe('Work Orders — la lista', () => {
     await expect(page.getByText(`WO #: ${target.fullNro}`)).toBeVisible()
 
     // La X del buscador borra el texto, vuelve la lista de antes y deja el cursor en el campo.
-    const cleared = await nextList(page, (b) => !('wo' in b), () => wo.locator('xpath=..').getByRole('button', { name: 'Clear search' }).click())
-    expect(cleared.rows.map((r) => r.id)).toEqual(first.rows.map((r) => r.id))
+    await backToList(page, first, () => wo.locator('xpath=..').getByRole('button', { name: 'Clear search' }).click())
     await expect(wo).toHaveValue('')
     await expect(wo).toBeFocused()
     await expect(page.getByText(`WO #: ${target.fullNro}`)).toHaveCount(0)
@@ -357,14 +386,7 @@ test.describe('Work Orders — la lista', () => {
     await emptyHeader.apply()
 
     // La X del chip: la misma lista de antes, con su rango y sus filtros.
-    const back = await nextList(
-      page,
-      (b) => !('idCar' in b),
-      () => page.getByRole('button', { name: 'Back to the previous list' }).click(),
-    )
-    expect(back.body).toEqual(before.body)
-    expect(back.rows.map((r) => r.id)).toEqual(before.rows.map((r) => r.id))
-    await shownNumbers(page, before.rows)
+    await backToList(page, before, () => page.getByRole('button', { name: 'Back to the previous list' }).click())
     await expect(chip).toHaveCount(0)
     await expect(page.getByText('Status: Completed')).toBeVisible()
     await expect(page.getByRole('columnheader', { name: 'Date Completed' })).toBeVisible()
@@ -433,7 +455,7 @@ test.describe('Work Orders — la lista', () => {
     // ---- El mapa de la WO, si alguna fila cargada tiene ubicación.
     const located = first.rows.find((r) => r.lat !== null && r.lng !== null)
     if (located) {
-      await rowOf(page, located.fullNro).getByRole('button', { name: 'View WO location' }).click()
+      await (await openRowIcons(page, located.fullNro)).getByRole('button', { name: 'View WO location' }).click()
       await expect(dialog.getByRole('heading', { name: `WO# ${located.fullNro} was created here` })).toBeVisible()
       await expect(dialog.locator('iframe')).toBeVisible()
       await closeWindow()
@@ -444,9 +466,10 @@ test.describe('Work Orders — la lista', () => {
     // ---- Fotos y adjuntos, si alguna fila tiene: la ventana abre y muestra la lista o su vacío (los archivos pasan por PRO).
     const withPhotos = first.rows.find((r) => r.photosCount > 0)
     if (withPhotos) {
+      const icons = await openRowIcons(page, withPhotos.fullNro)
       const [photos] = await Promise.all([
         page.waitForResponse((r) => new URL(r.url()).pathname === `/api/work-order-files/${withPhotos.id}/photos`, { timeout: 60_000 }),
-        rowOf(page, withPhotos.fullNro).getByRole('button', { name: /^Photos:/ }).click(),
+        icons.getByRole('button', { name: /^Photos:/ }).click(),
       ])
       await expect(dialog.getByRole('heading', { name: `Photos of WO# ${withPhotos.fullNro}` })).toBeVisible()
       if (photos.status() === 200) {
@@ -460,9 +483,10 @@ test.describe('Work Orders — la lista', () => {
     }
     const withAttachments = first.rows.find((r) => r.attachmentsCount > 0)
     if (withAttachments) {
+      const icons = await openRowIcons(page, withAttachments.fullNro)
       const [attachments] = await Promise.all([
         page.waitForResponse((r) => new URL(r.url()).pathname === `/api/work-order-files/${withAttachments.id}/attachments`, { timeout: 60_000 }),
-        rowOf(page, withAttachments.fullNro).getByRole('button', { name: 'View attachments' }).click(),
+        icons.getByRole('button', { name: 'View attachments' }).click(),
       ])
       await expect(dialog.getByRole('heading', { name: `Attachments of WO# ${withAttachments.fullNro}` })).toBeVisible()
       if (attachments.status() === 200) {
@@ -474,6 +498,103 @@ test.describe('Work Orders — la lista', () => {
       }
       await closeWindow()
     }
+    await noHorizontalScroll(page)
+  })
+
+  test('los íconos de la fila: agrupados se despliegan, la ruedita los deja a la vista y se recuerda', async ({ page }) => {
+    const first = await openWithAllDealers(page)
+    const target = first.rows.find((r) => r.lat !== null && r.lng !== null)
+    if (!target) throw new Error('no loaded work order has a location: pick another E2E_WO_COMPANY_ID')
+    const row = rowOf(page, target.fullNro)
+    const inRow = row.getByRole('button', { name: 'View WO location' })
+    const actionsHeader = page.getByRole('columnheader', { name: 'Actions' }).first()
+    const width = async () => (await actionsHeader.boundingBox())?.width ?? 0
+
+    // De fábrica: un ícono de ver íconos y el «⋯»; la columna, angosta y con todo adentro.
+    await expect(inRow).toHaveCount(0)
+    const grouped = await width()
+    expect(grouped).toBeLessThanOrEqual(110)
+    const icons = await openRowIcons(page, target.fullNro)
+    const pin = icons.getByRole('button', { name: 'View WO location' })
+    await expect(pin).toBeVisible()
+    const cell = await row.locator('td').last().boundingBox()
+    for (const name of [/^View icons/, /^Actions$/]) {
+      const box = await row.getByRole('button', { name }).boundingBox()
+      expect(box!.x, `${name} is cut by its column`).toBeGreaterThanOrEqual(cell!.x)
+      expect(box!.x + box!.width, `${name} is cut by its column`).toBeLessThanOrEqual(cell!.x + cell!.width + 0.5)
+    }
+
+    if (isMobile(page)) {
+      await row.getByRole('button', { name: /^View icons/ }).click()
+      await expect(icons).toHaveCount(0)
+    } else {
+      // Un clic sobre el ícono ya desplegado no lo cierra; pasar del ícono a lo desplegado, tampoco; salir, sí.
+      await row.getByRole('button', { name: /^View icons/ }).click()
+      await expect(icons).toBeVisible()
+      await pin.hover()
+      await page.waitForTimeout(400)
+      await expect(icons).toBeVisible()
+      await page.mouse.move(5, 5)
+      await expect(icons).toHaveCount(0)
+      // Con el teclado: Enter abre y el foco entra; Escape cierra y vuelve al botón.
+      await row.getByRole('button', { name: /^View icons/ }).focus()
+      await page.keyboard.press('Enter')
+      await expect(icons).toBeVisible()
+      await page.keyboard.press('Escape')
+      await expect(icons).toHaveCount(0)
+      await expect(row.getByRole('button', { name: /^View icons/ })).toBeFocused()
+    }
+
+    // La ruedita, a la derecha de «Columns».
+    const gear = page.getByRole('button', { name: 'Table settings' })
+    const choose = async (name: 'Full' | 'Grouped') => {
+      await gear.click()
+      await page.getByRole('radiogroup', { name: 'Row icons' }).or(page.getByRole('group', { name: 'Row icons' })).getByRole('radio', { name }).click()
+      await page.keyboard.press('Escape')
+    }
+    const columnsBox = await page.getByRole('button', { name: 'Toggle columns' }).boundingBox()
+    const gearBox = await gear.boundingBox()
+    expect(gearBox!.x).toBeGreaterThan(columnsBox!.x)
+    await choose('Full')
+    await expect(inRow).toBeVisible()
+    await expect(row.getByRole('button', { name: /^View icons/ })).toHaveCount(0)
+    expect(await width()).toBeGreaterThan(grouped + 80)
+
+    // Se recuerda al volver a entrar.
+    await page.reload()
+    await screenReady(page)
+    await expect(inRow).toBeVisible({ timeout: 60_000 })
+    await choose('Grouped')
+    await expect(inRow).toHaveCount(0)
+    await noHorizontalScroll(page)
+  })
+
+  test('Photos, Attachments y «WO with survey»: cada uno viaja, filtra y tiene su chip', async ({ page }) => {
+    const first = await openWithAllDealers(page)
+    await openFilterPanel(page)
+    const pick = (id: string, name: string) => page.getByTestId(id).getByRole('radio', { name, exact: true }).click()
+
+    const withPhotos = await nextList(page, (b) => b.photo === true, () => pick('wo-filter-photo', 'With'))
+    for (const r of withPhotos.rows) expect(r.photosCount, r.fullNro).toBeGreaterThan(0)
+    await expect(page.getByText('With photos', { exact: true })).toBeVisible()
+    const withoutPhotos = await nextList(page, (b) => b.photo === false, () => pick('wo-filter-photo', 'Without'))
+    for (const r of withoutPhotos.rows) expect(r.photosCount, r.fullNro).toBe(0)
+    expect(withPhotos.rows.length + withoutPhotos.rows.length, 'both sides are empty').toBeGreaterThan(0)
+    // Volver a «All» es la lista de antes (puede salir de la memoria, sin otro pedido).
+    await pick('wo-filter-photo', 'All')
+    await shownNumbers(page, first.rows)
+
+    const withFiles = await nextList(page, (b) => b.attachments === true, () => pick('wo-filter-attachments', 'With'))
+    for (const r of withFiles.rows) expect(r.attachmentsCount, r.fullNro).toBeGreaterThan(0)
+    const withoutFiles = await nextList(page, (b) => b.attachments === false, () => pick('wo-filter-attachments', 'Without'))
+    for (const r of withoutFiles.rows) expect(r.attachmentsCount, r.fullNro).toBe(0)
+    await pick('wo-filter-attachments', 'All')
+    await shownNumbers(page, first.rows)
+
+    const survey = page.getByRole('switch', { name: 'WO with survey', exact: true })
+    const surveyed = await nextList(page, (b) => b.survey === true, () => survey.click())
+    for (const r of surveyed.rows) expect(r.hasSurvey, r.fullNro).toBe(true)
+    test.info().annotations.push({ type: 'rows', description: `photos ${withPhotos.rows.length}/${withoutPhotos.rows.length}, attachments ${withFiles.rows.length}/${withoutFiles.rows.length}, survey ${surveyed.rows.length}` })
     await noHorizontalScroll(page)
   })
 

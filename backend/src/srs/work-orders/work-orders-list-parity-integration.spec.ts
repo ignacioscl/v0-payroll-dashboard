@@ -154,7 +154,7 @@ function toLegacyRequest(asked: WorkOrdersFilter, usr: LegacyUser): LegacyReques
     id_advisor: f.advisorId === null ? '' : String(f.advisorId),
     id_technician: f.technicianId === null ? '' : String(f.technicianId),
     orderBy: f.vinOrder === 'asc' ? 'c.vin' : f.vinOrder === 'desc' ? 'c.vin DESC' : '',
-    without_img: f.withoutPhoto ? '1' : '',
+    without_img: f.attachments === false ? '1' : '',
     wo_sin_po: f.withoutPo ? '1' : '',
     wo_sin_ro: f.withoutRo ? '1' : '',
     wo_sin_stock: f.withoutStock ? '1' : '',
@@ -543,7 +543,7 @@ function buildCases(fx: Fixtures, main: number[], today: string, idUsuarioOwn: {
 
   // ── Casillas ──
   both('Own WO (L-034)', { ownWo: true }, idUsuarioOwn)
-  both('WO without photo (L-035)', { withoutPhoto: true }, fx.wo as any)
+  both('WO without photo (L-035)', { attachments: false }, fx.wo as any)
   both('Unapproved WO (L-036)', { unapproved: true }, fx.unapproved as any)
   if (fx.deleted) of('Deleted WO + el día de una eliminada', { deleted: true, dateFrom: String(fx.deleted.day), dateTo: String(fx.deleted.day) }, [Number(fx.deleted.dealer)])
   of('Paid (L-041) + semana', { paid: true, ...week })
@@ -577,7 +577,7 @@ function buildCases(fx: Fixtures, main: number[], today: string, idUsuarioOwn: {
   both('Survey text response (L-040)', { surveyTextResponse: true }, fx.surveyResponse as any)
 
   // ── «services added» (L-120): reemplaza casi todo ──
-  of('services added + rango y filtros de la rama A: no rigen', { onlyServicesAdded: true, ...oneDay, vin: 'ZZZZ', statusIds: [15], withoutPhoto: true })
+  of('services added + rango y filtros de la rama A: no rigen', { onlyServicesAdded: true, ...oneDay, vin: 'ZZZZ', statusIds: [15], attachments: false })
   of('services added + Completed: «Completed sin fechas» sigue', { onlyServicesAdded: true, statusIds: [7] })
   of('services added + Completed y otros Status', { onlyServicesAdded: true, statusIds: [5, 6, 7, 15, 16] }, plus(fx.servicesAdded as any))
   if (fx.servicesAdded && Number(fx.servicesAdded.status) !== 7) {
@@ -1100,6 +1100,64 @@ describe('Lista de Work Orders — paridad con legacy sobre la copia local (solo
       'orden por VIN ascendente (L-016)',
     ]
     expect(names.filter((n) => !nonEmpty.has(n))).toEqual([])
+  })
+
+  /** No existen en legacy: se comparan contra las mismas WO sin el filtro, separadas con una consulta escrita acá aparte. */
+  it('solo PRO: fotos, adjuntos y «con encuesta» dan las WO que tienen ese ícono, y nada más', async () => {
+    const surveyed = Number(
+      (
+        await one(
+          `SELECT i.id_dealer_provider AS id FROM SURVEY_WO_USER_REL s JOIN INVOICE i ON i.id = s.id_workorder
+             JOIN CONTRATISTA c ON c.id = i.id_dealer_provider LEFT JOIN CONTRATISTA p ON p.id = c.id_empresa
+            WHERE (s.fecha_submited IS NOT NULL OR s.fecha_ignored IS NOT NULL) AND i.estado = 1 AND ${PROVIDER}
+            GROUP BY 1 ORDER BY COUNT(*) DESC LIMIT 1`,
+          [],
+          'una empresa con encuestas',
+        )
+      ).id,
+    )
+    const found: Record<string, number> = {}
+    for (const idCompany of new Set([mainCompany, surveyed])) {
+      const user = await userOf('Admin General', adminGeneral, idCompany)
+      // El mes que termina en la última WO con ese dato: así ningún filtro se compara vacío contra vacío por la fecha.
+      const last = async (condition: string) => {
+        const rows: Array<{ day: unknown }> = await srs.query(
+          `SELECT DATE(MAX(i.fecha_alta)) AS day FROM INVOICE i WHERE i.id_dealer_provider = ? AND i.estado = 1 AND ${condition}`,
+          [idCompany],
+        )
+        return rows[0]?.day ? String(rows[0].day).slice(0, 10) : null
+      }
+      const hasSurvey = 'EXISTS (SELECT 1 FROM SURVEY_WO_USER_REL s WHERE s.id_workorder = i.id AND COALESCE(s.fecha_submited, s.fecha_ignored) IS NOT NULL)'
+      const cases: Array<{ name: string; filter: Partial<WorkOrdersFilter>; condition: string; near: string }> = [
+        { name: 'con fotos', filter: { photo: true }, condition: 'i.have_image <> 0', near: 'i.have_image > 0' },
+        { name: 'sin fotos', filter: { photo: false }, condition: 'i.have_image = 0', near: 'i.have_image > 0' },
+        { name: 'con adjuntos', filter: { attachments: true }, condition: 'i.have_wo_image <> 0', near: 'i.have_wo_image > 0' },
+        { name: 'sin adjuntos', filter: { attachments: false }, condition: 'i.have_wo_image = 0', near: 'i.have_wo_image > 0' },
+        { name: 'con encuesta', filter: { survey: true }, condition: hasSurvey, near: hasSurvey },
+      ]
+      for (const c of cases) {
+        const day = await last(c.near)
+        if (!day) continue
+        const now: WoNow = { today: day, now: `${day} 12:00:00` }
+        const base: WorkOrdersFilter = {
+          ...EMPTY_WORK_ORDERS_FILTER,
+          dealerIds: await busiestDealers(idCompany, day, 500),
+          dateFrom: addDay(day, -29),
+          dateTo: day,
+        }
+        const everything = await nestAll(user, base, now)
+        const matching = new Set(
+          ids(await srs.query(`SELECT i.id FROM INVOICE i WHERE i.id IN (${everything.ids.map(() => '?').join(',')}) AND ${c.condition}`, everything.ids)),
+        )
+        const filtered = await nestAll(user, { ...base, ...c.filter }, now)
+        const where = `empresa ${idCompany}, ${c.name}`
+        expect({ where, ids: filtered.ids }).toEqual({ where, ids: everything.ids.filter((id) => matching.has(id)) })
+        expect({ where, count: filtered.summary.count, total: cents(filtered.summary.total) }).toEqual({ where, count: matching.size, total: filtered.rowsTotal })
+        found[c.name] = (found[c.name] ?? 0) + matching.size
+      }
+    }
+    console.log(`Filtros solo de PRO: ${JSON.stringify(found)}`)
+    for (const name of ['con fotos', 'sin fotos', 'con adjuntos', 'sin adjuntos', 'con encuesta']) expect({ name, some: (found[name] ?? 0) > 0 }).toEqual({ name, some: true })
   })
 
   describe('la puerta, por HTTP', () => {

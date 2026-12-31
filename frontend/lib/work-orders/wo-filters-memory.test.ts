@@ -131,24 +131,24 @@ describe('lo guardado se valida al leer', () => {
   })
 })
 
-describe('qué se recuerda entre visitas (L-134): «Filter Date by Completed» y «Rows»', () => {
+describe('qué se recuerda entre visitas (L-134): «Filter Date by Completed», «Rows» y la vista de los íconos', () => {
   const key = woPrefsKey(7, 79)
 
   it('se guardan y se leen', () => {
     const storage = memoryStorage()
-    writeWoPrefs(storage, key, { byCompleted: true, rows: 100 })
-    expect(readWoPrefs(storage, key)).toEqual({ byCompleted: true, rows: 100 })
+    writeWoPrefs(storage, key, { byCompleted: true, rows: 100, icons: 'full' })
+    expect(readWoPrefs(storage, key)).toEqual({ byCompleted: true, rows: 100, icons: 'full' })
   })
 
-  it('sin nada guardado: sin la casilla y de a 25', () => {
-    expect(readWoPrefs(memoryStorage(), key)).toEqual({ byCompleted: false, rows: 25 })
+  it('sin nada guardado: sin la casilla, de a 25 y con los íconos agrupados', () => {
+    expect(readWoPrefs(memoryStorage(), key)).toEqual({ byCompleted: false, rows: 25, icons: 'grouped' })
     expect(readWoPrefs(undefined, key)).toEqual(DEFAULT_WO_PREFS)
   })
 
   it('un «Rows» que el servidor no acepta vuelve a 25', () => {
     const storage = memoryStorage()
-    storage.setItem(key, JSON.stringify({ byCompleted: 'yes', rows: 500 }))
-    expect(readWoPrefs(storage, key)).toEqual({ byCompleted: false, rows: 25 })
+    storage.setItem(key, JSON.stringify({ byCompleted: 'yes', rows: 500, icons: 'tiny' }))
+    expect(readWoPrefs(storage, key)).toEqual({ byCompleted: false, rows: 25, icons: 'grouped' })
     storage.setItem(key, 'oops')
     expect(readWoPrefs(storage, key)).toEqual(DEFAULT_WO_PREFS)
   })

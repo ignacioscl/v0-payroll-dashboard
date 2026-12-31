@@ -210,11 +210,17 @@ export class WorkOrdersFilterDto {
   @IsBoolean()
   ownWo?: boolean
 
-  @ApiPropertyOptional({ description: 'WO without photo' })
+  @ApiPropertyOptional({ description: 'Fotos (cámara): true con fotos, false sin fotos; sin el campo, todas' })
   @IsOptional()
   @Transform(toFlag)
   @IsBoolean()
-  withoutPhoto?: boolean
+  photo?: boolean
+
+  @ApiPropertyOptional({ description: 'Adjuntos (clip): true con adjuntos, false sin adjuntos; sin el campo, todas' })
+  @IsOptional()
+  @Transform(toFlag)
+  @IsBoolean()
+  attachments?: boolean
 
   @ApiPropertyOptional({ description: 'Unapproved WO' })
   @IsOptional()
@@ -251,6 +257,12 @@ export class WorkOrdersFilterDto {
   @Transform(toFlag)
   @IsBoolean()
   withoutStock?: boolean
+
+  @ApiPropertyOptional({ description: 'Con encuesta contestada o ignorada' })
+  @IsOptional()
+  @Transform(toFlag)
+  @IsBoolean()
+  survey?: boolean
 
   @ApiPropertyOptional({ description: 'Con encuesta contestada' })
   @IsOptional()
@@ -358,13 +370,15 @@ export function toWorkOrdersFilter(dto: WorkOrdersFilterDto): WorkOrdersFilter {
     approved: dto.approved ?? null,
     inspected: dto.inspected ?? null,
     ownWo: dto.ownWo === true,
-    withoutPhoto: dto.withoutPhoto === true,
+    photo: dto.photo ?? null,
+    attachments: dto.attachments ?? null,
     unapproved: dto.unapproved === true,
     deleted: dto.deleted === true,
     dateByCompleted: dto.dateByCompleted === true,
     withoutPo: dto.withoutPo === true,
     withoutRo: dto.withoutRo === true,
     withoutStock: dto.withoutStock === true,
+    survey: dto.survey === true,
     surveyResponse: dto.surveyResponse === true,
     surveyIgnored: dto.surveyIgnored === true,
     surveyTextResponse: dto.surveyTextResponse === true,

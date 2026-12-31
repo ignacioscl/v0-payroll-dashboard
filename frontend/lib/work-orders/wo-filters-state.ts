@@ -19,12 +19,12 @@ export const WO_CONTACT_KEYS = ['salesperson', 'advisor', 'technician'] as const
  */
 export const WO_FLAG_KEYS = [
   'ownWo',
-  'withoutPhoto',
   'deleted',
   'byCompleted',
   'withoutPo',
   'withoutRo',
   'withoutStock',
+  'survey',
   'surveyResponse',
   'surveyIgnored',
   'surveyText',
@@ -37,6 +37,13 @@ export type WoFlagKey = (typeof WO_FLAG_KEYS)[number]
 /** Approved es de una sola opción (L-031). */
 export type WoApprovedFilter = '' | 'approvedYes' | 'approvedNo' | 'inspectedYes' | 'inspectedNo'
 export type WoPaidFilter = 'all' | 'paidYes' | 'paidNo'
+/**
+ * Fotos (la cámara de la fila) y adjuntos (el clip). **El «WO without photo» de legacy (L-035) es `attachments:
+ * 'without'`**: con ese nombre filtraba las WO sin adjuntos, no las que no tienen fotos.
+ */
+export type WoHasFilter = 'all' | 'with' | 'without'
+export const WO_HAS_KEYS = ['photo', 'attachments'] as const
+export type WoHasKey = (typeof WO_HAS_KEYS)[number]
 export type WoVinOrder = 'asc' | 'desc' | null
 
 /** El largo de cada texto: el ancho de su columna en la base (pareja de `work-orders-list.dto.ts` del Nest). */
@@ -59,6 +66,7 @@ export interface WoFiltersState {
   services: number[]
   approved: WoApprovedFilter
   paid: WoPaidFilter
+  has: Record<WoHasKey, WoHasFilter>
   /** Orden por VIN (L-016): el único orden que el usuario puede cambiar. */
   vinOrder: WoVinOrder
 }
@@ -68,12 +76,12 @@ export const EMPTY_WO_FILTERS: WoFiltersState = {
   contact: { salesperson: null, advisor: null, technician: null },
   flags: {
     ownWo: false,
-    withoutPhoto: false,
     deleted: false,
     byCompleted: false,
     withoutPo: false,
     withoutRo: false,
     withoutStock: false,
+    survey: false,
     surveyResponse: false,
     surveyIgnored: false,
     surveyText: false,
@@ -84,6 +92,7 @@ export const EMPTY_WO_FILTERS: WoFiltersState = {
   services: [],
   approved: '',
   paid: 'all',
+  has: { photo: 'all', attachments: 'all' },
   vinOrder: null,
 }
 
@@ -108,6 +117,10 @@ export function setWoTexts(f: WoFiltersState, values: Partial<Record<WoTextKey, 
   return { ...f, text }
 }
 
+export function setWoHas(f: WoFiltersState, key: WoHasKey, value: WoHasFilter): WoFiltersState {
+  return { ...f, has: { ...f.has, [key]: value } }
+}
+
 export function setWoFlag(f: WoFiltersState, key: WoFlagKey, value: boolean): WoFiltersState {
   return { ...f, flags: { ...f.flags, [key]: value } }
 }
@@ -124,7 +137,7 @@ export function setWoContact(f: WoFiltersState, key: WoContactKey, choice: WoCon
 
 /**
  * Reset (L-043): limpia VIN, Stock, WO, estado, Approved, departamentos y con ellos los servicios, Price, RO, PO, Own WO,
- * WO without photo, sin PO / RO / Stock, encuestas y SP/SA/Tech. **No limpia** TAG, Deleted WO, Filter Date by Completed,
+ * fotos y adjuntos, sin PO / RO / Stock, encuestas y SP/SA/Tech. **No limpia** TAG, Deleted WO, Filter Date by Completed,
  * Paid, «Filtering Out» ni el orden por VIN (los dealers son de la barra y tampoco se tocan).
  */
 export function resetWoFilters(f: WoFiltersState): WoFiltersState {
@@ -319,13 +332,14 @@ export function buildWorkOrdersRequest(input: WorkOrdersRequestInput): WorkOrder
   if (visible.inspection && f.approved === 'inspectedYes') out.inspected = true
   if (visible.inspection && f.approved === 'inspectedNo') out.inspected = false
   if (f.flags.ownWo) out.ownWo = true
-  if (f.flags.withoutPhoto) out.withoutPhoto = true
+  for (const key of WO_HAS_KEYS) if (f.has[key] !== 'all') out[key] = f.has[key] === 'with'
   if (f.flags.deleted) out.deleted = true
   if (f.flags.byCompleted) out.dateByCompleted = true
   if (f.flags.withoutPo) out.withoutPo = true
   if (f.flags.withoutRo) out.withoutRo = true
   if (f.flags.withoutStock) out.withoutStock = true
   if (visible.surveys) {
+    if (f.flags.survey) out.survey = true
     if (f.flags.surveyResponse) out.surveyResponse = true
     if (f.flags.surveyIgnored) out.surveyIgnored = true
     if (f.flags.surveyText) out.surveyTextResponse = true

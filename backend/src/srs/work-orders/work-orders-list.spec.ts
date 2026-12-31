@@ -48,13 +48,15 @@ describe('WorkOrdersFilterDto: lista cerrada', () => {
       approved: false,
       inspected: true,
       ownWo: true,
-      withoutPhoto: true,
+      photo: true,
+      attachments: false,
       unapproved: true,
       deleted: true,
       dateByCompleted: true,
       withoutPo: true,
       withoutRo: true,
       withoutStock: true,
+      survey: true,
       surveyResponse: true,
       surveyIgnored: true,
       surveyTextResponse: true,
@@ -70,7 +72,7 @@ describe('WorkOrdersFilterDto: lista cerrada', () => {
     expect(dto.vinOrder).toBe('desc')
     const filter = toWorkOrdersFilter(dto)
     expect(Object.keys(filter).sort()).toEqual([...Object.keys(EMPTY_WORK_ORDERS_FILTER), 'dealerIds'].sort())
-    expect(filter).toMatchObject({ dealerIds: [874, 921], approved: false, inspected: true, paid: false, idCar: 991, vinOrder: 'desc', price: 150.5 })
+    expect(filter).toMatchObject({ dealerIds: [874, 921], approved: false, inspected: true, photo: true, attachments: false, survey: true, paid: false, idCar: 991, vinOrder: 'desc', price: 150.5 })
   })
 
   it('listas como texto «1,2,3» y banderas 1/0 también valen', () => {
@@ -105,6 +107,8 @@ describe('WorkOrdersFilterDto: lista cerrada', () => {
     ['vin', { vin: 'x'.repeat(33) }],
     ['approved', { approved: 'maybe' }],
     ['paid', { paid: 2 }],
+    ['photo', { photo: 'maybe' }],
+    ['attachments', { attachments: 2 }],
     ['vinOrder', { vinOrder: 'c.vin DESC' }],
     ['idCar', { idCar: 0 }],
     ['limit', { limit: 10 }],

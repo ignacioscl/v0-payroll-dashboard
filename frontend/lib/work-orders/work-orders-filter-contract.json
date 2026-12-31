@@ -93,12 +93,12 @@
         "filters": {
           "flags": {
             "ownWo": true,
-            "withoutPhoto": true,
             "deleted": true,
             "byCompleted": true,
             "withoutPo": true,
             "withoutRo": true,
             "withoutStock": true,
+            "survey": true,
             "surveyResponse": true,
             "surveyIgnored": true,
             "surveyText": true
@@ -110,16 +110,26 @@
         "dateFrom": "2026-12-01",
         "dateTo": "2026-12-30",
         "ownWo": true,
-        "withoutPhoto": true,
         "deleted": true,
         "dateByCompleted": true,
         "withoutPo": true,
         "withoutRo": true,
         "withoutStock": true,
+        "survey": true,
         "surveyResponse": true,
         "surveyIgnored": true,
         "surveyTextResponse": true
       }
+    },
+    {
+      "name": "con fotos, sin adjuntos",
+      "input": { "dealerIds": [874], "range": { "from": "", "to": "" }, "filters": { "has": { "photo": "with", "attachments": "without" } } },
+      "request": { "dealerIds": [874], "photo": true, "attachments": false }
+    },
+    {
+      "name": "sin fotos, con adjuntos",
+      "input": { "dealerIds": [874], "range": { "from": "", "to": "" }, "filters": { "has": { "photo": "without", "attachments": "with" } } },
+      "request": { "dealerIds": [874], "photo": false, "attachments": true }
     },
     {
       "name": "orden por VIN",

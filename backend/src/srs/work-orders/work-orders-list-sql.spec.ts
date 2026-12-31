@@ -144,7 +144,7 @@ describe('buildWorkOrdersWhere — cada filtro (hechos 01 §4)', () => {
   })
 
   describe('L-019 VIN y WO # apagan otros filtros; Stock # no', () => {
-    const others: Partial<WorkOrdersFilter> = { ...RANGE, withoutPo: true, withoutRo: true, withoutStock: true, surveyResponse: true, surveyIgnored: true, surveyTextResponse: true }
+    const others: Partial<WorkOrdersFilter> = { ...RANGE, withoutPo: true, withoutRo: true, withoutStock: true, survey: true, surveyResponse: true, surveyIgnored: true, surveyTextResponse: true }
 
     it.each([['vin', { vin: 'ABC' }], ['wo', { wo: 'LPB' }]] as const)('con %s: sin fechas, sin «sin PO/RO/Stock», sin encuestas, sin vista por defecto', (_n, search) => {
       const w = where({ ...others, ...search })
@@ -273,8 +273,21 @@ describe('buildWorkOrdersWhere — cada filtro (hechos 01 §4)', () => {
     expect(w.params).toContain(internal.idUsuario)
   })
 
-  it('L-035 WO without photo', () => {
-    expect(where({ withoutPhoto: true }).sql).toContain('AND i.have_wo_image = 0')
+  it('L-035 «WO without photo» de legacy es no tener adjuntos: attachments = false', () => {
+    expect(where({ attachments: false }).sql).toContain('AND i.have_wo_image = 0')
+    expect(where({ attachments: true }).sql).toContain('AND i.have_wo_image > 0')
+    expect(where({ attachments: false }).sql).not.toContain('have_image ')
+    expect(where().sql).not.toContain('have_wo_image')
+  })
+
+  it('Fotos: las de la cámara (have_image), no los adjuntos; se combinan', () => {
+    expect(where({ photo: true }).sql).toContain('AND i.have_image > 0')
+    expect(where({ photo: false }).sql).toContain('AND i.have_image = 0')
+    expect(where({ photo: true }).sql).not.toContain('have_wo_image')
+    expect(where().sql).not.toContain('have_image')
+    const both = where({ photo: true, attachments: false }).sql
+    expect(both).toContain('AND i.have_image > 0')
+    expect(both).toContain('AND i.have_wo_image = 0')
   })
 
   it('L-036 Unapproved WO', () => {
@@ -336,6 +349,12 @@ describe('buildWorkOrdersWhere — cada filtro (hechos 01 §4)', () => {
     expect(where({ surveyResponse: true }).sql).toContain('swur.id_workorder = i.id AND swur.fecha_submited IS NOT NULL)')
     expect(where({ surveyIgnored: true }).sql).toContain('swur.id_workorder = i.id AND swur.fecha_ignored IS NOT NULL)')
     expect(where({ surveyTextResponse: true }).sql).toContain('lsq.id_survey = swur.id_survey AND lsq.type = 2))')
+  })
+
+  it('Con encuesta: contestada o ignorada, la misma condición que el ícono de la fila', () => {
+    const condition = 'swur.id_workorder = i.id AND (swur.fecha_submited IS NOT NULL OR swur.fecha_ignored IS NOT NULL)'
+    expect(where({ survey: true }).sql).toContain(condition)
+    expect(WORK_ORDERS_SELECT.replace(/\s+/g, ' ')).toContain(condition)
   })
 
   it('L-041 Paid options: pagas; impagas (y no importadas); sin el filtro, nada', () => {
@@ -467,7 +486,8 @@ describe('buildWorkOrdersWhere — cada filtro (hechos 01 §4)', () => {
       advisorId: 6,
       technicianId: 7,
       ownWo: true,
-      withoutPhoto: true,
+      photo: true,
+      attachments: false,
       unapproved: true,
       withoutPo: true,
       surveyResponse: true,
@@ -481,7 +501,7 @@ describe('buildWorkOrdersWhere — cada filtro (hechos 01 §4)', () => {
       expect(w.sql).toContain('AND i.id_dealer_provider = ?')
       expect(w.sql).toContain('AND dpto.id_dealer IN (?,?)')
       expect(w.sql).toContain(HIDDEN_FROM_INTERNALS)
-      for (const gone of ['i.stock_number LIKE', 'i.id_workflow IN', 'i.id_department IN', 'isr.id_service_invoice IN', 'i.id_phone', 'ID_ADVISOR', 'ID_TECHNICIAN', 'i.id_author = ?', 'have_wo_image', 'i.po IS NULL', 'SURVEY_WO_USER_REL', 'IS_WO_BILLED', 'wo_imported', 'i.fecha_alta']) {
+      for (const gone of ['i.stock_number LIKE', 'i.id_workflow IN', 'i.id_department IN', 'isr.id_service_invoice IN', 'i.id_phone', 'ID_ADVISOR', 'ID_TECHNICIAN', 'i.id_author = ?', 'have_wo_image', 'have_image', 'i.po IS NULL', 'SURVEY_WO_USER_REL', 'IS_WO_BILLED', 'wo_imported', 'i.fecha_alta']) {
         expect(w.sql).not.toContain(gone)
       }
       expect(w.params).toEqual([1, COMPANY, ...DEALERS])
@@ -613,7 +633,8 @@ describe('idCar: clic en el VIN de una fila (§16 M1)', () => {
     approved: true,
     inspected: true,
     ownWo: true,
-    withoutPhoto: true,
+    photo: true,
+    attachments: false,
     unapproved: true,
     dateByCompleted: true,
     withoutPo: true,
@@ -683,8 +704,8 @@ describe('filtros atados a una columna que el usuario no ve (§15 y §16 M7)', (
     expect(some.sql).toBe(where({ statusIds: [15] }).sql)
   })
 
-  it('encuestas: sin «Work Orders > View Survey Response» los tres filtros se ignoran', () => {
-    const w = where({ surveyResponse: true, surveyIgnored: true, surveyTextResponse: true }, adminGeneral, { surveyFilters: false })
+  it('encuestas: sin «Work Orders > View Survey Response» los cuatro filtros se ignoran', () => {
+    const w = where({ survey: true, surveyResponse: true, surveyIgnored: true, surveyTextResponse: true }, adminGeneral, { surveyFilters: false })
     expect(w.sql).toBe(where().sql)
     expect(where({ surveyResponse: true }, adminGeneral, { surveyFilters: true }).sql).toContain('SURVEY_WO_USER_REL')
   })

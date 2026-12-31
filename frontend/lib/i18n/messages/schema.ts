@@ -382,6 +382,7 @@ export interface Messages {
       withoutPo: string
       withoutRo: string
       withoutStock: string
+      survey: string
       surveyResponse: string
       surveyIgnored: string
       surveyText: string
@@ -389,6 +390,21 @@ export interface Messages {
       showDeletedServices: string
       servicesOut: string
       autoRefresh: string
+      photo: string
+      attachments: string
+      with: string
+      without: string
+      photoWith: string
+      photoWithout: string
+      attachmentsWith: string
+      attachmentsWithout: string
+    }
+    view: {
+      icons: string
+      settings: string
+      rowIcons: string
+      grouped: string
+      full: string
     }
     notices: {
       requiredEmpty: string

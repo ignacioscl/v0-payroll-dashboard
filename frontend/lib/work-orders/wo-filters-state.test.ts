@@ -40,6 +40,7 @@ const filters = (over: {
   services?: number[]
   approved?: WoFiltersState['approved']
   paid?: WoFiltersState['paid']
+  has?: Partial<WoFiltersState['has']>
   vinOrder?: WoFiltersState['vinOrder']
 } = {}): WoFiltersState => ({
   ...EMPTY_WO_FILTERS,
@@ -47,6 +48,7 @@ const filters = (over: {
   text: { ...EMPTY_WO_FILTERS.text, ...over.text },
   contact: { ...EMPTY_WO_FILTERS.contact, ...over.contact },
   flags: { ...EMPTY_WO_FILTERS.flags, ...over.flags },
+  has: { ...EMPTY_WO_FILTERS.has, ...over.has },
 })
 
 const karen = { id: 1, label: 'Karen Holloway' }
@@ -59,12 +61,12 @@ const FULL = filters({
   contact: { advisor: luis, technician: peter },
   flags: {
     ownWo: true,
-    withoutPhoto: true,
     deleted: true,
     byCompleted: true,
     withoutPo: true,
     withoutRo: true,
     withoutStock: true,
+    survey: true,
     surveyResponse: true,
     surveyIgnored: true,
     surveyText: true,
@@ -75,6 +77,7 @@ const FULL = filters({
   services: [100, 200],
   approved: 'approvedYes',
   paid: 'paidNo',
+  has: { photo: 'with', attachments: 'without' },
   vinOrder: 'desc',
 })
 
@@ -90,10 +93,11 @@ describe('Reset (L-043)', () => {
     expect(reset.contact).toEqual({ salesperson: null, advisor: null, technician: null })
   })
 
-  it('limpia Own WO, WO without photo, sin PO / RO / Stock y las encuestas', () => {
-    for (const key of ['ownWo', 'withoutPhoto', 'withoutPo', 'withoutRo', 'withoutStock', 'surveyResponse', 'surveyIgnored', 'surveyText'] as const) {
+  it('limpia Own WO, fotos y adjuntos, sin PO / RO / Stock y las encuestas', () => {
+    for (const key of ['ownWo', 'withoutPo', 'withoutRo', 'withoutStock', 'survey', 'surveyResponse', 'surveyIgnored', 'surveyText'] as const) {
       expect(reset.flags[key], key).toBe(false)
     }
+    expect(reset.has).toEqual({ photo: 'all', attachments: 'all' })
   })
 
   it('NO limpia TAG, Deleted WO, Filter Date by Completed, Paid, «Filtering Out» ni el orden por VIN', () => {
@@ -317,7 +321,7 @@ describe('el pedido', () => {
     for (const key of ['stock', 'statusIds', 'salespersonId', 'advisorId', 'technicianId', 'price', 'ro', 'po', 'tag']) {
       expect(request, key).not.toHaveProperty(key)
     }
-    for (const key of ['surveyResponse', 'surveyIgnored', 'surveyTextResponse']) expect(request, key).not.toHaveProperty(key)
+    for (const key of ['survey', 'surveyResponse', 'surveyIgnored', 'surveyTextResponse']) expect(request, key).not.toHaveProperty(key)
     // Lo que no depende de una columna sigue viajando.
     expect(request).toMatchObject({ vin: '4T1G', wo: 'BFM', departmentIds: [10, 20], serviceIds: [100, 200], approved: true, deleted: true })
   })
@@ -373,8 +377,8 @@ describe('buildWorkOrdersRequest — contrato del filtro', () => {
     const used = new Set(cases.flatMap((c) => Object.keys(c.request)))
     const offered = [
       'dealerIds', 'dateFrom', 'dateTo', 'vin', 'stock', 'wo', 'statusIds', 'departmentIds', 'serviceIds', 'servicesOut',
-      'salespersonId', 'advisorId', 'technicianId', 'price', 'ro', 'po', 'tag', 'approved', 'inspected', 'ownWo', 'withoutPhoto',
-      'deleted', 'dateByCompleted', 'withoutPo', 'withoutRo', 'withoutStock', 'surveyResponse', 'surveyIgnored',
+      'salespersonId', 'advisorId', 'technicianId', 'price', 'ro', 'po', 'tag', 'approved', 'inspected', 'ownWo', 'photo', 'attachments',
+      'deleted', 'dateByCompleted', 'withoutPo', 'withoutRo', 'withoutStock', 'survey', 'surveyResponse', 'surveyIgnored',
       'surveyTextResponse', 'paid', 'vinOrder', 'idCar',
     ]
     expect(offered.filter((key) => !used.has(key))).toEqual([])

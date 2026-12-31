@@ -7,7 +7,8 @@ import { WO_TEXT_MAX, type WoApprovedFilter, type WoFiltersState } from '@/lib/w
  * - **Mientras dure la pestaña** (`sessionStorage`), lo mismo que recuerda legacy (L-133): VIN, Stock, WO, estado,
  *   Approved, departamentos, servicios y «Filtering Out». **No** se recuerdan Price, RO, PO, TAG, SP/SA/Tech, las
  *   casillas, Paid ni el orden por VIN.
- * - **Entre visitas** (`localStorage`, L-134): «Filter Date by Completed» y «Rows».
+ * - **Entre visitas** (`localStorage`, L-134): «Filter Date by Completed» y «Rows»; y, solo en PRO, cómo se ven los
+ *   íconos de la fila (la ruedita de la tabla).
  *
  * **La clave lleva usuario y empresa**: lo guardado por una cuenta, o para una empresa, no lo lee otra.
  * El rango de la barra tiene su propia memoria de 30 minutos (`lib/filters/work-orders-header-memory.ts`).
@@ -107,14 +108,19 @@ export function restoreWoFilters(base: WoFiltersState, memory: WoFiltersMemory |
   }
 }
 
+/** Los íconos de la fila: en un solo ícono que los despliega (de fábrica), o todos a la vista. */
+export const WO_ICONS_VIEWS = ['grouped', 'full'] as const
+export type WoIconsView = (typeof WO_ICONS_VIEWS)[number]
+
 export interface WoPrefs {
   /** «Filter Date by Completed». */
   byCompleted: boolean
   /** «Rows»: cuántas WO trae cada tanda. */
   rows: WoListPageSize
+  icons: WoIconsView
 }
 
-export const DEFAULT_WO_PREFS: WoPrefs = { byCompleted: false, rows: WO_LIST_DEFAULT_PAGE_SIZE }
+export const DEFAULT_WO_PREFS: WoPrefs = { byCompleted: false, rows: WO_LIST_DEFAULT_PAGE_SIZE, icons: 'grouped' }
 
 export function readWoPrefs(storage: StorageLike, key: string): WoPrefs {
   try {
@@ -125,7 +131,7 @@ export function readWoPrefs(storage: StorageLike, key: string): WoPrefs {
     const rows = (WO_LIST_PAGE_SIZES as readonly number[]).includes(data.rows as number)
       ? (data.rows as WoListPageSize)
       : WO_LIST_DEFAULT_PAGE_SIZE
-    return { byCompleted: data.byCompleted === true, rows }
+    return { byCompleted: data.byCompleted === true, rows, icons: data.icons === 'full' ? 'full' : 'grouped' }
   } catch {
     return DEFAULT_WO_PREFS
   }

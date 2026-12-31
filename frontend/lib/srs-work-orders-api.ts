@@ -70,12 +70,17 @@ export interface WorkOrdersRequest {
   approved?: boolean
   inspected?: boolean
   ownWo?: boolean
-  withoutPhoto?: boolean
+  /** `true` con fotos (la cámara), `false` sin fotos. */
+  photo?: boolean
+  /** `true` con adjuntos (el clip), `false` sin adjuntos: el «WO without photo» de legacy. */
+  attachments?: boolean
   deleted?: boolean
   dateByCompleted?: boolean
   withoutPo?: boolean
   withoutRo?: boolean
   withoutStock?: boolean
+  /** Con encuesta contestada o ignorada: las que muestran el ícono. */
+  survey?: boolean
   surveyResponse?: boolean
   surveyIgnored?: boolean
   surveyTextResponse?: boolean

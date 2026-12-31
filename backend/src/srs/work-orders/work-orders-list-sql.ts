@@ -63,13 +63,18 @@ export interface WorkOrdersFilter {
   approved: boolean | null
   inspected: boolean | null
   ownWo: boolean
-  withoutPhoto: boolean
+  /** `true` con fotos (el ícono de la cámara), `false` sin fotos, `null` todas. No existe en legacy. */
+  photo: boolean | null
+  /** `true` con adjuntos (el clip), `false` sin adjuntos, `null` todas. `false` es el «WO without photo» de legacy (L-035). */
+  attachments: boolean | null
   unapproved: boolean
   deleted: boolean
   dateByCompleted: boolean
   withoutPo: boolean
   withoutRo: boolean
   withoutStock: boolean
+  /** Con encuesta contestada o ignorada: las WO que muestran el ícono de encuesta. No existe en legacy. */
+  survey: boolean
   surveyResponse: boolean
   surveyIgnored: boolean
   surveyTextResponse: boolean
@@ -101,13 +106,15 @@ export const EMPTY_WORK_ORDERS_FILTER: Omit<WorkOrdersFilter, 'dealerIds'> = {
   approved: null,
   inspected: null,
   ownWo: false,
-  withoutPhoto: false,
+  photo: null,
+  attachments: null,
   unapproved: false,
   deleted: false,
   dateByCompleted: false,
   withoutPo: false,
   withoutRo: false,
   withoutStock: false,
+  survey: false,
   surveyResponse: false,
   surveyIgnored: false,
   surveyTextResponse: false,
@@ -170,6 +177,7 @@ export function effectiveWorkOrdersFilter(filter: WorkOrdersFilter, scope: WoLis
   if (out.po !== null && isZeroText(out.po)) out.po = null
   if (out.tag !== null && isZeroText(out.tag)) out.tag = null
   if (scope.surveyFilters === false) {
+    out.survey = false
     out.surveyResponse = false
     out.surveyIgnored = false
     out.surveyTextResponse = false
@@ -254,10 +262,19 @@ export function buildWorkOrdersWhere(viewer: WoViewer, rawFilter: WorkOrdersFilt
     }
 
     if (f.paid === false) add('AND i.wo_imported = 0') // pedazo 23
-    if (f.withoutPhoto) add('AND i.have_wo_image = 0') // pedazo 24
+    // Legacy llama «without photo» a no tener adjuntos (`have_wo_image`); las fotos de la cámara son `have_image`.
+    if (f.attachments !== null) add(`AND i.have_wo_image ${f.attachments ? '> 0' : '= 0'}`) // pedazo 24 (el «= 0»)
+    if (f.photo !== null) add(`AND i.have_image ${f.photo ? '> 0' : '= 0'}`) // solo PRO
     if (f.paid === false) add('AND IS_WO_BILLED(i.id) = 0') // pedazo 25
     if (f.paid === true) add('AND IS_WO_BILLED(i.id) = 1') // pedazo 26
     if (noVinNoWo) {
+      if (f.survey) {
+        // Solo PRO. La misma condición que `has_survey` de la fila: lo que se filtra es lo que muestra el ícono.
+        add(
+          'AND EXISTS (SELECT swur.id FROM SURVEY_WO_USER_REL swur WHERE swur.id_workorder = i.id' +
+            ' AND (swur.fecha_submited IS NOT NULL OR swur.fecha_ignored IS NOT NULL))',
+        )
+      }
       if (f.surveyResponse) {
         add('AND EXISTS (SELECT swur.id FROM SURVEY_WO_USER_REL swur WHERE swur.id_workorder = i.id AND swur.fecha_submited IS NOT NULL)') // 27
       }

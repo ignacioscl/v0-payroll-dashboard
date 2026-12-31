@@ -35,6 +35,7 @@ import {
 import { formatDateParam } from '@/lib/ttk/map-header-filters'
 import {
   readWoFiltersMemory,
+  DEFAULT_WO_PREFS,
   readWoPrefs,
   restoreWoFilters,
   woFiltersMemoryKey,
@@ -42,6 +43,7 @@ import {
   woPrefsKey,
   writeWoFiltersMemory,
   writeWoPrefs,
+  type WoIconsView,
   type WoLookupNames,
 } from '@/lib/work-orders/wo-filters-memory'
 import {
@@ -70,6 +72,7 @@ interface ScreenStore {
   screen: WoScreenFilters
   names: WoLookupNames
   rows: WoListPageSize
+  icons: WoIconsView
 }
 
 const storageOf = (kind: 'sessionStorage' | 'localStorage'): Storage | null => {
@@ -84,7 +87,7 @@ function loadStore(scope: string, keys: { filters: string; prefs: string }): Scr
   const memory = readWoFiltersMemory(storageOf('sessionStorage'), keys.filters)
   const prefs = readWoPrefs(storageOf('localStorage'), keys.prefs)
   const filters = setWoFlag(restoreWoFilters(EMPTY_WO_FILTERS, memory), 'byCompleted', prefs.byCompleted)
-  return { scope, screen: { filters, car: null }, names: memory?.names ?? NO_NAMES, rows: prefs.rows }
+  return { scope, screen: { filters, car: null }, names: memory?.names ?? NO_NAMES, rows: prefs.rows, icons: prefs.icons }
 }
 
 /**
@@ -137,6 +140,7 @@ export function WorkOrdersScreen() {
   const screen = memoryReady ? store.screen : EMPTY_WO_SCREEN_FILTERS
   const names = memoryReady ? store.names : NO_NAMES
   const pageSize = memoryReady ? store.rows : 25
+  const iconsView = memoryReady ? store.icons : DEFAULT_WO_PREFS.icons
 
   const setScreen = React.useCallback((change: (prev: WoScreenFilters) => WoScreenFilters) => {
     setStore((prev) => {
@@ -157,6 +161,7 @@ export function WorkOrdersScreen() {
       prev && Object.entries(found).some(([key, name]) => prev.names[key] !== name) ? { ...prev, names: { ...prev.names, ...found } } : prev,
     )
   }, [])
+  const setIconsView = React.useCallback((icons: WoIconsView) => setStore((prev) => (prev && prev.icons !== icons ? { ...prev, icons } : prev)), [])
   const setPageSize = React.useCallback((size: number) => {
     // El mismo valor no arma otro objeto: un aviso que no cambia nada no redibuja la pantalla.
     setStore((prev) => (prev && prev.rows !== size ? { ...prev, rows: size as WoListPageSize } : prev))
@@ -167,8 +172,8 @@ export function WorkOrdersScreen() {
   React.useEffect(() => {
     if (!memoryReady || !keys) return
     writeWoFiltersMemory(storageOf('sessionStorage'), keys.filters, woFiltersMemoryOf(remembered, names))
-    writeWoPrefs(storageOf('localStorage'), keys.prefs, { byCompleted: remembered.flags.byCompleted, rows: pageSize })
-  }, [memoryReady, keys, remembered, names, pageSize])
+    writeWoPrefs(storageOf('localStorage'), keys.prefs, { byCompleted: remembered.flags.byCompleted, rows: pageSize, icons: iconsView })
+  }, [memoryReady, keys, remembered, names, pageSize, iconsView])
 
   // ---- La barra, lo recordado y recién entonces los pedidos.
   const gateReady = filtersHydrated && workOrdersReady && memoryReady
@@ -366,6 +371,8 @@ export function WorkOrdersScreen() {
         onPageSizeChange={setPageSize}
         autoRefresh={autoRefresh}
         onAutoRefreshChange={setAutoRefresh}
+        iconsView={iconsView}
+        onIconsViewChange={setIconsView}
         onOpen={onOpen}
         onPrint={onPrint}
         onVinClick={onVinClick}
