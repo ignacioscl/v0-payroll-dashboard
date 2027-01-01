@@ -178,6 +178,9 @@ Notas:
 - **Pre-search**: `searchTerm.trim().length < minSearchChars` → hint "empezá a
   tipear".
 - **Loading inicial** (`isLoading`).
+  Mientras carga nunca se dice «sin resultados»: el texto de vacío va solo con la respuesta ya recibida. Vale igual para
+  `LookupMultiSelect` (`loading`), que decía «No records» mientras traía la lista (Ignacio, 31/12/2026). Lo prueba
+  `e2e/lookup-loading.spec.ts`.
 - **Loading next page** (`isLoadingMore`) → spinner en el botón Load more.
 - **Empty** (sin resultados con término válido) → `emptyTitle` / `emptyDescription`.
 - **Selected** con botón X para limpiar.

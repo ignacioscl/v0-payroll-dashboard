@@ -44,6 +44,25 @@ export const E2E_MISSING_USER_REPORTS = !E2E_USER_REPORTS || !E2E_PASSWORD_REPOR
 export const E2E_MISSING_USER_REPORTS_REASON =
   'Set E2E_USER_REPORTS and E2E_PASSWORD_REPORTS in frontend/.env.e2e.local (plans/plan-reunion-juan-18-11/usuario-e2e-reportes.php)'
 
+/**
+ * Work Orders (plans/plan-wo-v0-e0-preparacion, D10): hasta el cierre de la etapa 5 la pantalla la ve solo el Admin
+ * General, que entra por legacy y elige una empresa. El usuario, su clave y el número de una empresa **proveedora** de la
+ * copia local (p. ej. 79, Auto Wax). Cómo entra: `e2e/work-orders-session.ts`.
+ */
+export const E2E_WO_ADMIN_USER = env.E2E_WO_ADMIN_USER ?? ''
+export const E2E_WO_ADMIN_PASSWORD = env.E2E_WO_ADMIN_PASSWORD ?? ''
+export const E2E_WO_COMPANY_ID = Number(env.E2E_WO_COMPANY_ID ?? 0)
+export const E2E_MISSING_WO_ADMIN = !E2E_WO_ADMIN_USER || !E2E_WO_ADMIN_PASSWORD || !(E2E_WO_COMPANY_ID > 0)
+export const E2E_MISSING_WO_ADMIN_REASON =
+  'Set E2E_WO_ADMIN_USER, E2E_WO_ADMIN_PASSWORD and E2E_WO_COMPANY_ID in frontend/.env.e2e.local (plans/plan-wo-v0-e0-preparacion, D10)'
+
+/**
+ * El build de PRO en otra dirección, levantado por Ignacio al mismo tiempo que el servidor de desarrollo: ahí se prueba
+ * lo que depende de los encabezados de producción (el mapa incrustado: plans/plan-wo-v0-e0-preparacion, D12).
+ */
+export const E2E_BUILD_URL = (env.E2E_BUILD_URL ?? '').replace(/\/$/, '')
+export const E2E_MISSING_BUILD_REASON = 'Set E2E_BUILD_URL in frontend/.env.e2e.local (the production build of PRO, served on its own address)'
+
 export async function login(page: Page, user = E2E_USER, password = E2E_PASSWORD) {
   await page.goto('/login')
   // Si se escribe antes de que la página termine de hidratar, el formulario se vacía y el clic no hace nada (pasaba en
@@ -288,6 +307,13 @@ export async function filterExpensesByCompany(page: Page, company: string) {
   await field.click()
   await page.locator('[cmdk-input]').last().fill(company)
   await page.getByRole('option', { name: company }).first().click()
+}
+
+/** `2026-11-30` → `11/30/2026`, como lo piden los calendarios. */
+export const mdy = (ymd: string): string => `${ymd.slice(5, 7)}/${ymd.slice(8, 10)}/${ymd.slice(0, 4)}`
+
+export function addDays(ymd: string, days: number): string {
+  return new Date(Date.parse(`${ymd}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10)
 }
 
 /** `$1,234.50` → 1234.5. */

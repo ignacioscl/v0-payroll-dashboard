@@ -53,6 +53,7 @@ import {
   canAccessOpenInvoices,
   canAccessReconciliations,
   canAccessWoToBeBilled,
+  canAccessWorkOrders,
   canAccessProductionVsGoal,
   canAccessWindowTintClosing,
 } from '@/lib/auth/payroll-access'
@@ -131,6 +132,7 @@ function SidebarInner({
     canAccessOpenInvoices: canAccessOpenInvoices(user, hasPermission),
     canAccessWoToBeBilled: canAccessWoToBeBilled(user, hasPermission),
     canAccessReconciliations: canAccessReconciliations(user, hasPermission),
+    canAccessWorkOrders: canAccessWorkOrders(user, hasPermission),
     companyModules: companyModulesOf(user),
     t,
   })

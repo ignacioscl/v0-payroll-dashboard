@@ -10,6 +10,14 @@ import { IsIn, IsInt, IsNotEmpty, IsOptional, IsString, IsUrl, Matches, Max, Min
  */
 export const JWT_SECRET_MIN_PROD = 32
 
+/** Una lista de números de empresa (desde 1) separados por coma, con o sin espacios, o vacía. Ejemplo: `61,188`. */
+export const COMPANY_LIST = /^([1-9]\d*(\s*,\s*[1-9]\d*)*)?$/
+/** Entre qué valores puede ir el refresco de la lista de Work Orders (`WO_LIST_REFRESH_SECONDS`). */
+export const WO_LIST_REFRESH_SECONDS_MIN = 30
+export const WO_LIST_REFRESH_SECONDS_MAX = 86_400
+
+const COMPANY_LIST_MESSAGE ='$property must be a comma-separated list of company ids (example: 61,188) or empty'
+
 export class EnvironmentVariables {
   @IsOptional()
   @IsIn(['development', 'production', 'test'])
@@ -81,6 +89,41 @@ export class EnvironmentVariables {
   @IsInt()
   @Min(1)
   PAYROLL_SNAPSHOT_CHECK_MONTHS?: number
+
+  /*
+   * Work Orders: las empresas que ven algo propio (plans/plan-wo-v0-e0-preparacion, T6). Cada una es una lista de números
+   * de empresa separados por coma. Sin la línea vale la lista de hoy; con la línea vacía, ninguna empresa. Las lee
+   * `srs/work-orders/work-orders-env.ts`.
+   */
+  @IsOptional()
+  @Matches(COMPANY_LIST, { message: COMPANY_LIST_MESSAGE })
+  WO_STATUS_ALT_NAMES_COMPANIES?: string
+
+  @IsOptional()
+  @Matches(COMPANY_LIST, { message: COMPANY_LIST_MESSAGE })
+  WO_PROMISE_ROW_HIGHLIGHT_COMPANIES?: string
+
+  @IsOptional()
+  @Matches(COMPANY_LIST, { message: COMPANY_LIST_MESSAGE })
+  WO_ENVELOPE_LABEL_RECEIVING_REPORT_COMPANIES?: string
+
+  @IsOptional()
+  @Matches(COMPANY_LIST, { message: COMPANY_LIST_MESSAGE })
+  WO_KEY_LABEL_COMPANIES?: string
+
+  @IsOptional()
+  @Matches(COMPANY_LIST, { message: COMPANY_LIST_MESSAGE })
+  WO_AUTOFILL_RO_PO_COMPANIES?: string
+
+  /**
+   * Work Orders: cada cuántos segundos se refresca la lista sola (plans/plan-wo-v0-e1-lista, §7.7). Sin la línea, 300.
+   * La lee `srs/work-orders/work-orders-env.ts` y viaja en `/config`.
+   */
+  @IsOptional()
+  @IsInt()
+  @Min(WO_LIST_REFRESH_SECONDS_MIN)
+  @Max(WO_LIST_REFRESH_SECONDS_MAX)
+  WO_LIST_REFRESH_SECONDS?: number
 }
 
 class ProductionSecret {

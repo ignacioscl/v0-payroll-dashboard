@@ -17,6 +17,11 @@ export const SRS_PROXY_TIMEOUT_MS = 300_000
 export const BACKEND_TIMEOUT_MS = 300_000
 /** Los pedidos al Node de adjuntos de gastos, hasta que contesta; la subida o bajada del archivo no se corta. */
 export const NODE_TICKETS_TIMEOUT_MS = 60_000
+/**
+ * Los pedidos al Node de fotos y adjuntos de una WO (`/api/work-order-files/…`; plans/plan-wo-v0-e1-lista, D-K), hasta
+ * que contesta; la bajada del archivo no se corta.
+ */
+export const NODE_WO_FILES_TIMEOUT_MS = 60_000
 /** Fotos de ponchadas (Face). */
 export const FACE_TIMEOUT_MS = 60_000
 /**

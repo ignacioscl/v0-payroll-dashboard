@@ -11,7 +11,8 @@ import { cn } from '@/lib/utils'
 /** Etiqueta de un campo dentro del panel, como en `InvoiceFilterDeck`. */
 export const FILTER_FIELD_LABEL = 'text-[11px] font-medium uppercase tracking-wide text-muted-foreground'
 
-export type FilterPanelChip = { key: string; label: string; onRemove: () => void }
+/** `removeLabel`: el texto accesible de la X cuando no es «Clear <label>» (Work Orders: «Back to the previous list»). */
+export type FilterPanelChip = { key: string; label: string; onRemove: () => void; removeLabel?: string }
 
 /**
  * Panel de filtros plegable de una lista: tarjeta con título, cantidad de activos, chips y «Clear all».
@@ -28,6 +29,7 @@ export function FilterPanel({
   open: openProp,
   onOpenChange,
   onClearAll,
+  dense = false,
 }: {
   storageKey: string
   chips: FilterPanelChip[]
@@ -40,6 +42,8 @@ export function FilterPanel({
    * esto, llama a cada `onRemove` (sirve con un `setState` por filtro, como Expenses).
    */
   onClearAll?: () => void
+  /** Más bajo, para una pantalla donde la tabla necesita el alto (Work Orders). */
+  dense?: boolean
 }) {
   const { t } = useTranslation()
   const [openState, setOpenState] = React.useState(false)
@@ -88,7 +92,10 @@ export function FilterPanel({
       <CollapsibleTrigger asChild>
         <button
           type="button"
-          className="flex w-full cursor-pointer items-center gap-2.5 px-4 py-3 text-left transition-colors hover:bg-muted/30 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
+          className={cn(
+            'flex w-full cursor-pointer items-center gap-2.5 px-4 text-left transition-colors hover:bg-muted/30 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/30',
+            dense ? 'py-1' : 'py-3',
+          )}
         >
           <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-primary/8 text-primary">
             <Filter className="h-3.5 w-3.5" />
@@ -115,7 +122,7 @@ export function FilterPanel({
               <button
                 type="button"
                 className="cursor-pointer rounded p-0.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-                aria-label={`${t('common.clear')} ${chip.label}`}
+                aria-label={chip.removeLabel ?? `${t('common.clear')} ${chip.label}`}
                 onClick={chip.onRemove}
               >
                 <X className="h-2.5 w-2.5" />

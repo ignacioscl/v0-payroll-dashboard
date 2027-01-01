@@ -17,9 +17,9 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import {
   useDeleteWorkOrders,
   useGenerateIndividualInvoice,
-  useSingleFlight,
   useWoPdf,
 } from '@/hooks/use-wo-to-be-billed-mutations'
+import { useSingleFlight } from '@/lib/hooks/use-single-flight'
 import { useTranslation } from '@/lib/i18n/locale-context'
 import { cn } from '@/lib/utils'
 import { openPdfTabNow } from '@/lib/srs/parse-srs-response'

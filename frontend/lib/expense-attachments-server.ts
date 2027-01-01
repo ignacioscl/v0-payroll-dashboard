@@ -4,6 +4,7 @@ import { NextResponse } from 'next/server'
 import { getSrsSession } from '@/lib/auth/session'
 import { fetchBackend } from '@/lib/backend-upstream'
 import type { SrsSession } from '@/lib/auth/types'
+import { nestSessionHeaders } from '@/lib/nest-session-headers'
 import { fetchWithHeadersTimeout } from '@/lib/upstream-fetch'
 import { NODE_TICKETS_TIMEOUT_MS } from '@/lib/upstream-timeouts'
 
@@ -35,14 +36,7 @@ type ExpenseDetailLite =
   | { kind: 'group'; rows: { id: number; dealer: { id: number } }[] }
 
 /** Cabeceras que el Nest espera del BFF (las mismas que el proxy `/api/srs-kpis`). */
-function nestHeaders(session: SrsSession): Record<string, string> {
-  const headers: Record<string, string> = { 'Content-Type': 'application/json' }
-  if (session.user.idDealerProvider && session.user.idDealerProvider > 0) {
-    headers['x-srs-dealer-provider'] = String(session.user.idDealerProvider)
-  }
-  headers['x-srs-company-type'] = session.user.isCompanyTypeCompany ? '1' : '0'
-  return headers
-}
+const nestHeaders = nestSessionHeaders
 
 /**
  * Deja «Attachment {filename}» en el log del gasto (`POST /api/srs/expenses/:id/attachment-log`,

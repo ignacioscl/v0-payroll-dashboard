@@ -173,9 +173,11 @@ export function LookupMultiSelect({
   const isFiltering = search.trim().length > 0
   const allVisibleSelected =
     visibleIds.length > 0 && visibleIds.every((id) => draft.includes(id))
-  const checkAllLabel = isFiltering
-    ? t('common.checkAllFilteredCount', { count: visibleIds.length })
-    : t('common.checkAllCount', { count: visibleIds.length })
+  /** Todavía no llegó la lista: ni «No records» ni un «(0)», que se leen como que no hay nada. */
+  const waitingOptions = loading && options.length === 0
+  const checkAllLabel = waitingOptions
+    ? t(isFiltering ? 'common.checkAllFiltered' : 'common.checkAll')
+    : t(isFiltering ? 'common.checkAllFilteredCount' : 'common.checkAllCount', { count: visibleIds.length })
 
   const handleOpenChange = (next: boolean) => {
     if (disabled) return
@@ -329,7 +331,17 @@ export function LookupMultiSelect({
               checkAllFocused && '[&_[data-selected=true]]:!text-foreground',
             )}
           >
-            <CommandEmpty>{emptyLabel ?? t('common.noRecords')}</CommandEmpty>
+            {waitingOptions ? (
+              <div
+                role="status"
+                className="flex items-center justify-center gap-2 px-4 py-6 text-sm text-muted-foreground"
+              >
+                <Loader2 className="size-4 animate-spin" aria-hidden />
+                {t('common.loading')}
+              </div>
+            ) : (
+              <CommandEmpty>{emptyLabel ?? t('common.noRecords')}</CommandEmpty>
+            )}
             <CommandGroup>
               {listOptions.map((opt) => {
                 const checked = draft.includes(opt.id)
@@ -343,7 +355,7 @@ export function LookupMultiSelect({
                     // `onMouseDown` y `onSelect` vacio: Enter no hacia nada.
                     onSelect={() => toggle(opt.id)}
                     onMouseDown={preventFocusSteal}
-                    className="cursor-pointer items-center gap-2 text-xs data-[selected=true]:text-foreground"
+                    className="group/row cursor-pointer items-center gap-2 text-xs data-[selected=true]:text-foreground"
                   >
                     <RowCheckbox checked={checked} />
                     {withPhotos ? <LookupPhoto option={opt} name={opt.label} /> : null}
@@ -352,7 +364,7 @@ export function LookupMultiSelect({
                         {opt.label}
                       </span>
                       {opt.sublabel ? (
-                        <span className="block truncate text-[10px] text-muted-foreground">
+                        <span className="block truncate text-[10px] text-muted-foreground group-data-[selected=true]/row:text-foreground">
                           {opt.sublabel}
                         </span>
                       ) : null}

@@ -21,6 +21,7 @@ import {
   Hourglass,
   Banknote,
   FilePlus2,
+  ClipboardList,
 } from 'lucide-react'
 import type { MessageKey } from '@/lib/i18n/messages'
 import {
@@ -30,6 +31,7 @@ import {
   canAccessOpenInvoices,
   canAccessReconciliations,
   canAccessWoToBeBilled,
+  canAccessWorkOrders,
   canAccessIncomeByDealer,
   canAccessPayrollDashboard,
   canAccessProductionVsGoal,
@@ -68,6 +70,9 @@ export const ALL_NAVIGATION: NavItemDef[] = [
       { nameKey: 'nav.openInvoices', href: '/reports/open-invoices', icon: Hourglass },
     ],
   },
+  // Work Orders (plans/plan-wo-v0-e1-lista): la lista. La maqueta quedó fuera del menú (solo en desarrollo, por su
+  // dirección: `DEV_ONLY_HREFS`). Duplicated y By Vendors se suman acá cuando existan (etapas 4 y 6).
+  { nameKey: 'nav.workOrders', href: '/work-orders', icon: ClipboardList },
   {
     nameKey: 'nav.billing',
     href: '/billing/invoices',
@@ -142,6 +147,9 @@ export const WO_TO_BE_BILLED_NAV_HREFS = ['/billing/wo-to-be-billed'] as const
 /** Reconciliations: internos con 15, o admin (`canAccessReconciliations`, plans/plan-reconciliations-v0 T8). */
 export const RECONCILIATIONS_NAV_HREFS = ['/billing/reconciliations'] as const
 
+/** Work Orders: solo el Admin General, con «Work Orders > Module Access» (`canAccessWorkOrders`, plans/plan-wo-v0-e1-lista). */
+export const WORK_ORDERS_NAV_HREFS = ['/work-orders'] as const
+
 /** Roles Admin — gated by ROL_ACCION 42 (list/view). Includes the Role Templates sub-route. */
 export const ROLES_NAV_HREFS = ['/roles', '/roles/templates'] as const
 
@@ -168,7 +176,13 @@ export const EXPENSES_NAV_HREFS = [
  * clasificado (plans/plan-buenas-practicas-v0, 4.6). Están acá para que `navigation.test.ts` pueda exigir que toda
  * pantalla de `app/(dashboard)` esté clasificada.
  */
-export const DEV_ONLY_HREFS = ['/components', '/reports/payroll-report'] as const
+export const DEV_ONLY_HREFS = [
+  '/components',
+  '/components/work-orders-mock',
+  '/components/work-orders-mock/duplicated',
+  '/components/work-orders-mock/vendors',
+  '/reports/payroll-report',
+] as const
 
 export function isDevEnvironment() {
   return process.env.NODE_ENV === 'development'
@@ -224,6 +238,7 @@ export function isProdAllowedPath(
   canAccessIncomeByDealer = false,
   canAccessWoToBeBilled = false,
   canAccessReconciliations = false,
+  canAccessWorkOrders = false,
 ) {
   if (pathname === '/') return !isCompanyTypeCompany
   if (pathname === '/issues') return true
@@ -238,6 +253,7 @@ export function isProdAllowedPath(
   if (canAccessBillingInvoices && matches(BILLING_NAV_HREFS)) return true
   if (canAccessWoToBeBilled && matches(WO_TO_BE_BILLED_NAV_HREFS)) return true
   if (canAccessReconciliations && matches(RECONCILIATIONS_NAV_HREFS)) return true
+  if (canAccessWorkOrders && matches(WORK_ORDERS_NAV_HREFS)) return true
   if (canManageRoleTemplates && matches(ROLE_TEMPLATES_NAV_HREFS)) return true
   if (canAccessSystemConfig && matches(SETTINGS_NAV_HREFS)) return true
   if (canViewRoles && (pathname === '/roles' || pathname.startsWith('/roles/'))) {
@@ -284,6 +300,8 @@ export function getVisibleNavigation(options: {
   canAccessWoToBeBilled?: boolean
   /** Reconciliations (internal, 15 or admin). */
   canAccessReconciliations?: boolean
+  /** Work Orders (solo el Admin General, con 4, sesión interna y lado proveedor). */
+  canAccessWorkOrders?: boolean
   /** Company checks: in dev the menu shows everything except the modules the company doesn't have. */
   companyModules: CompanyModules
   t: (key: MessageKey) => string
@@ -304,6 +322,7 @@ export function getVisibleNavigation(options: {
     canAccessOpenInvoices = false,
     canAccessWoToBeBilled = false,
     canAccessReconciliations = false,
+    canAccessWorkOrders = false,
     companyModules,
     t,
   } = options
@@ -337,7 +356,8 @@ export function getVisibleNavigation(options: {
     !canAccessWindowTintClosing &&
     !canAccessOpenInvoices &&
     !canAccessWoToBeBilled &&
-    !canAccessReconciliations
+    !canAccessReconciliations &&
+    !canAccessWorkOrders
   ) {
     return []
   }
@@ -354,6 +374,7 @@ export function getVisibleNavigation(options: {
     ...(canAccessBillingInvoices ? BILLING_NAV_HREFS : []),
     ...(canAccessWoToBeBilled ? WO_TO_BE_BILLED_NAV_HREFS : []),
     ...(canAccessReconciliations ? RECONCILIATIONS_NAV_HREFS : []),
+    ...(canAccessWorkOrders ? WORK_ORDERS_NAV_HREFS : []),
     ...(canViewRoles ? ['/roles'] : []),
     ...(canManageRoleTemplates ? ROLE_TEMPLATES_NAV_HREFS : []),
     ...(canAccessExpenses ? EXPENSES_NAV_HREFS : []),
@@ -413,6 +434,7 @@ export function getScreenAccess(
     openInvoices: canAccessOpenInvoices(user, hasPermission),
     woToBeBilled: canAccessWoToBeBilled(user, hasPermission),
     reconciliations: canAccessReconciliations(user, hasPermission),
+    workOrders: canAccessWorkOrders(user, hasPermission),
   }
   const hasAnyModule = Object.values(access).some(Boolean)
   if (!hasAnyModule) return options.isDev ? 'allowed' : 'no-modules'
@@ -439,6 +461,7 @@ export function getScreenAccess(
     access.incomeByDealer,
     access.woToBeBilled,
     access.reconciliations,
+    access.workOrders,
   )
     ? 'allowed'
     : 'denied'

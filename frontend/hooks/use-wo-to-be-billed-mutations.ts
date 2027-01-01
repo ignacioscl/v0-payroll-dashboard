@@ -34,24 +34,6 @@ function invalidateWoLists(queryClient: QueryClient) {
   void queryClient.invalidateQueries({ queryKey: ['srs-kpi'] })
 }
 
-/**
- * Un solo pedido por clic: una guarda sincrónica, además del botón deshabilitado (que llega un render tarde). Sin
- * ella, el segundo pedido espera el candado del servidor y vuelve con «There is nothing to invoice» después del éxito
- * del primero. `run` devuelve `undefined` si ya había uno en curso.
- */
-export function useSingleFlight() {
-  const busy = React.useRef(false)
-  return React.useCallback(async <T,>(fn: () => Promise<T>): Promise<T | undefined> => {
-    if (busy.current) return undefined
-    busy.current = true
-    try {
-      return await fn()
-    } finally {
-      busy.current = false
-    }
-  }, [])
-}
-
 export function useGenerateWoInvoices() {
   const queryClient = useQueryClient()
   return useMutation({
@@ -86,20 +68,26 @@ export function useUpdateWorkOrderRoPo() {
   })
 }
 
+/** De qué pantalla viene el pedido del PDF, cuando no es WO to be Billed (plans/plan-wo-v0-e1-lista, D-I). */
+export type WoPdfScreen = 'work-orders'
+
 /**
  * El PDF de una WO por `wo-pdf.php` (T7): Print WO, o la invoice individual si la WO la tiene. Devuelve el blob; quien
  * llama lo carga en la pestaña que abrió en el clic (`openPdfTabNow`).
+ *
+ * `screen` dice de qué pantalla viene el pedido: sin él, WO to be Billed, con los permisos de siempre; `'work-orders'`,
+ * la lista de Work Orders, que pide los suyos.
  */
 export function useWoPdf() {
-  const apiRequest = useSrsApiRequest<{ idInvoice: number }, undefined, unknown>(SrsPhpPath.WO_PDF)
+  const apiRequest = useSrsApiRequest<{ idInvoice: number; screen?: WoPdfScreen }, undefined, unknown>(SrsPhpPath.WO_PDF)
   // `useSrsApiRequest` devuelve un objeto nuevo en cada render: se lee de un ref para que la función sea estable (si
   // no, las acciones de la fila cambian en cada render y la tabla se redibuja entera).
   const apiRef = React.useRef(apiRequest)
   React.useEffect(() => {
     apiRef.current = apiRequest
   })
-  return React.useCallback(async (idInvoice: number): Promise<Blob> => {
-    const blob = await apiRef.current.postBlob({ idInvoice })
+  return React.useCallback(async (idInvoice: number, screen?: WoPdfScreen): Promise<Blob> => {
+    const blob = await apiRef.current.postBlob(screen ? { idInvoice, screen } : { idInvoice })
     return assertPdfBlob(blob, 'The PDF could not be opened.')
   }, [])
 }

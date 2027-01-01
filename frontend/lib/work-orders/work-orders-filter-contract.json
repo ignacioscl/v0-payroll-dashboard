@@ -1,0 +1,155 @@
+{
+  "_doc": "Work Orders, la lista (plans/plan-wo-v0-e1-lista, T7): el pedido que arma la pantalla para cada filtro. `input` son los filtros del panel (lo que no se nombra queda vacío), los dealers y el rango de la barra; `request` es el cuerpo de POST /api/srs/work-orders/list y /summary. Lo usa lib/work-orders/wo-filters-state.test.ts (el front arma exactamente esto). La otra punta, pendiente en el backend: pasar cada `request` por el ValidationPipe real con WorkOrdersFilterDto y comprobar que no se descarta ninguna clave (molde: backend/src/srs/billing/wo-to-be-billed-filter-contract.spec.ts).",
+  "cases": [
+    {
+      "name": "solo dealers: la vista por defecto (como se entra)",
+      "input": { "dealerIds": [874, 921], "range": { "from": "", "to": "" }, "filters": {} },
+      "request": { "dealerIds": [874, 921] }
+    },
+    {
+      "name": "dealers y rango",
+      "input": { "dealerIds": [874], "range": { "from": "2026-12-01", "to": "2026-12-30" }, "filters": {} },
+      "request": { "dealerIds": [874], "dateFrom": "2026-12-01", "dateTo": "2026-12-30" }
+    },
+    {
+      "name": "un solo día",
+      "input": { "dealerIds": [874], "range": { "from": "2026-12-30", "to": "2026-12-30" }, "filters": {} },
+      "request": { "dealerIds": [874], "dateFrom": "2026-12-30", "dateTo": "2026-12-30" }
+    },
+    {
+      "name": "los textos, recortados",
+      "input": {
+        "dealerIds": [874],
+        "range": { "from": "", "to": "" },
+        "filters": { "text": { "vin": " 4T1G11AK ", "stock": "B204", "wo": "BFM10", "price": "85.50", "ro": "R1A", "po": "P1", "tag": "118" } }
+      },
+      "request": { "dealerIds": [874], "vin": "4T1G11AK", "stock": "B204", "wo": "BFM10", "price": 85.5, "ro": "R1A", "po": "P1", "tag": "118" }
+    },
+    {
+      "name": "estados, departamentos, servicios y Filtering Out",
+      "input": {
+        "dealerIds": [874, 921],
+        "range": { "from": "2026-12-01", "to": "2026-12-30" },
+        "filters": { "status": [15, 7], "departments": [492, 493], "services": [13913, 147946], "flags": { "servicesOut": true } }
+      },
+      "request": {
+        "dealerIds": [874, 921],
+        "dateFrom": "2026-12-01",
+        "dateTo": "2026-12-30",
+        "statusIds": [15, 7],
+        "departmentIds": [492, 493],
+        "serviceIds": [13913, 147946],
+        "servicesOut": true
+      }
+    },
+    {
+      "name": "Filtering Out sin servicios no viaja",
+      "input": { "dealerIds": [874], "range": { "from": "", "to": "" }, "filters": { "flags": { "servicesOut": true } } },
+      "request": { "dealerIds": [874] }
+    },
+    {
+      "name": "Salesperson",
+      "input": {
+        "dealerIds": [874],
+        "range": { "from": "", "to": "" },
+        "filters": { "contact": { "salesperson": { "id": 5501, "label": "Karen Holloway" } } }
+      },
+      "request": { "dealerIds": [874], "salespersonId": 5501 }
+    },
+    {
+      "name": "Service Advisor y Technician juntos",
+      "input": {
+        "dealerIds": [874],
+        "range": { "from": "", "to": "" },
+        "filters": { "contact": { "advisor": { "id": 5502, "label": "Luis Benavente" }, "technician": { "id": 5503, "label": "Peter Vance" } } }
+      },
+      "request": { "dealerIds": [874], "advisorId": 5502, "technicianId": 5503 }
+    },
+    {
+      "name": "Approved = Approved, Paid",
+      "input": { "dealerIds": [874], "range": { "from": "", "to": "" }, "filters": { "approved": "approvedYes", "paid": "paidYes" } },
+      "request": { "dealerIds": [874], "approved": true, "paid": true }
+    },
+    {
+      "name": "Approved = Unapproved, Unpaid",
+      "input": { "dealerIds": [874], "range": { "from": "", "to": "" }, "filters": { "approved": "approvedNo", "paid": "paidNo" } },
+      "request": { "dealerIds": [874], "approved": false, "paid": false }
+    },
+    {
+      "name": "Approved = Inspected Approved",
+      "input": { "dealerIds": [874], "range": { "from": "", "to": "" }, "filters": { "approved": "inspectedYes" } },
+      "request": { "dealerIds": [874], "inspected": true }
+    },
+    {
+      "name": "Approved = Inspected Unapproved",
+      "input": { "dealerIds": [874], "range": { "from": "", "to": "" }, "filters": { "approved": "inspectedNo" } },
+      "request": { "dealerIds": [874], "inspected": false }
+    },
+    {
+      "name": "todas las casillas",
+      "input": {
+        "dealerIds": [874],
+        "range": { "from": "2026-12-01", "to": "2026-12-30" },
+        "filters": {
+          "flags": {
+            "ownWo": true,
+            "deleted": true,
+            "byCompleted": true,
+            "withoutPo": true,
+            "withoutRo": true,
+            "withoutStock": true,
+            "survey": true,
+            "surveyResponse": true,
+            "surveyIgnored": true,
+            "surveyText": true
+          }
+        }
+      },
+      "request": {
+        "dealerIds": [874],
+        "dateFrom": "2026-12-01",
+        "dateTo": "2026-12-30",
+        "ownWo": true,
+        "deleted": true,
+        "dateByCompleted": true,
+        "withoutPo": true,
+        "withoutRo": true,
+        "withoutStock": true,
+        "survey": true,
+        "surveyResponse": true,
+        "surveyIgnored": true,
+        "surveyTextResponse": true
+      }
+    },
+    {
+      "name": "con fotos, sin adjuntos",
+      "input": { "dealerIds": [874], "range": { "from": "", "to": "" }, "filters": { "has": { "photo": "with", "attachments": "without" } } },
+      "request": { "dealerIds": [874], "photo": true, "attachments": false }
+    },
+    {
+      "name": "sin fotos, con adjuntos",
+      "input": { "dealerIds": [874], "range": { "from": "", "to": "" }, "filters": { "has": { "photo": "without", "attachments": "with" } } },
+      "request": { "dealerIds": [874], "photo": false, "attachments": true }
+    },
+    {
+      "name": "orden por VIN",
+      "input": { "dealerIds": [874], "range": { "from": "", "to": "" }, "filters": { "vinOrder": "desc" } },
+      "request": { "dealerIds": [874], "vinOrder": "desc" }
+    },
+    {
+      "name": "Price 0 viaja como número",
+      "input": { "dealerIds": [874], "range": { "from": "", "to": "" }, "filters": { "text": { "price": "0" } } },
+      "request": { "dealerIds": [874], "price": 0 }
+    },
+    {
+      "name": "clic en el VIN de una fila: solo los dealers y el auto, aunque haya rango",
+      "input": {
+        "dealerIds": [874, 921],
+        "range": { "from": "2026-12-01", "to": "2026-12-30" },
+        "filters": {},
+        "car": { "idCar": 3310442, "vin": "4T1G11AK8RU284617" }
+      },
+      "request": { "dealerIds": [874, 921], "idCar": 3310442 }
+    }
+  ]
+}

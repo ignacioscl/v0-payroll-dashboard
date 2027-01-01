@@ -8,6 +8,7 @@ import {
   ROL_ACCION_REPORT_OPEN_INVOICES,
   ROL_ACCION_REPORT_PRODUCTION_VS_GOAL,
   ROL_ACCION_REPORT_WINDOW_TINT_CLOSING,
+  ROL_ACCION_WORK_ORDERS_MODULE_ACCESS,
 } from './ttk-permissions'
 
 /** Same rule as Legacy `show-payroll-dashboard-sso` (admin or System v2 role). */
@@ -131,8 +132,23 @@ export function canAccessReconciliations(
   return adminOr(user, hasPermission, ROL_ACCION_INVOICES_MODULE_ACCESS)
 }
 
-/** @deprecated Prefer {@link canAccessBusinessKpis}. True only for Admin General (not Admin Company). */
+/** True only for Admin General (not Admin Company). Para un permiso de reporte, {@link canAccessBusinessKpis}. */
 export function isAdminGeneralUser(user: SrsMeUser | null | undefined): boolean {
   if (!user?.isSystemAdmin) return false
   return user.rolSystemV2Name === 'Admin General'
+}
+
+/**
+ * Work Orders (`/work-orders`, plans/plan-wo-v0-e1-lista §7.7 y §15). Hasta el cierre de la etapa 5 la ve **solo el
+ * Admin General** (no `adminOr`: el Admin Company no entra, aunque tenga todos los permisos), con «Work Orders > Module
+ * Access» (4), sesión no externa y empresa del lado proveedor. Pareja de `WorkOrdersAccessService` del Nest, que es el
+ * que decide de verdad en cada pedido (además exige la empresa elegida en legacy).
+ */
+export function canAccessWorkOrders(
+  user: SrsMeUser | null | undefined,
+  hasPermission: (id: number) => boolean,
+): boolean {
+  if (!user || isExternalUser(user) || user.isCompanyTypeCompany) return false
+  if (!isAdminGeneralUser(user)) return false
+  return adminOr(user, hasPermission, ROL_ACCION_WORK_ORDERS_MODULE_ACCESS)
 }

@@ -489,6 +489,8 @@ export interface DataTableProps<TData, TValue = unknown> {
   footer?: React.ReactNode
 
   // ---------- Toolbar ----------
+  /** Only the table: no toolbar and no pagination. For a short table with every row in it, inside a dialog or a detail. */
+  bare?: boolean
   enableViewOptions?: boolean
   /**
    * Export button of the grid (right end of the toolbar). Every export carries Report Info (rule
@@ -496,6 +498,8 @@ export interface DataTableProps<TData, TValue = unknown> {
    * (plans/plan-report-info-exports-tablas §8). The table has no browser-side Excel.
    */
   exportAction?: React.ReactNode
+  /** Botón de ajustes de la vista de esta tabla, a la derecha de «Columns» (p. ej. los íconos de Work Orders). */
+  toolbarViewSettings?: React.ReactNode
   toolbarLeading?: React.ReactNode
   toolbarTrailing?: React.ReactNode
   /** When set, overrides the toolbar records counter (e.g. total WOs on grouped tables). */
@@ -582,10 +586,12 @@ export function DataTable<TData, TValue = unknown>({
   subComponentLayout = 'content',
   infiniteScroll,
   footer,
+  bare = false,
   enableViewOptions = true,
   exportAction,
   toolbarLeading,
   toolbarTrailing,
+  toolbarViewSettings,
   recordsCount,
   recordsCountLabel,
   recordsCountNote,
@@ -700,7 +706,10 @@ export function DataTable<TData, TValue = unknown>({
         : updater
     persistPageSize(tableId, next.pageSize)
     if (isInfinite && onPageSizeChange) {
-      onPageSizeChange(next.pageSize)
+      // Solo se avisa si «Rows» cambió de verdad. TanStack vuelve a la primera página cada vez que cambian los datos
+      // (`autoResetPageIndex`) y eso también pasa por acá: avisarlo como un cambio de «Rows» redibujaba a la pantalla,
+      // y si ella entregaba otro arreglo de datos, el ciclo no terminaba (Work Orders colgaba la pestaña, 30/12/2026).
+      if (next.pageSize !== paginationState.pageSize) onPageSizeChange(next.pageSize)
       if (controlledPageSize === undefined) {
         setLocalPagination(next)
       }
@@ -1168,26 +1177,29 @@ export function DataTable<TData, TValue = unknown>({
         className,
       )}
     >
-      <DataTableToolbar
-        table={table}
-        totalRows={pagination?.totalRows}
-        isLoading={isLoading}
-        enableGlobalFilter={enableGlobalFilter}
-        globalFilterPlaceholder={globalFilterPlaceholder}
-        enableViewOptions={enableViewOptions}
-        exportAction={exportAction}
-        pageSizeOptions={pageSizeOptions}
-        includeAllPageSize={includeAllPageSize}
-        showPageSize={showPageSizeInInfiniteScroll || !isInfinite}
-        leading={toolbarLeading}
-        trailing={toolbarTrailing}
-        recordsCount={recordsCount}
-        recordsCountLabel={recordsCountLabel}
-        recordsCountNote={recordsCountNote}
-        enableTableFocus={enableTableFocus}
-        isTableFocused={isTableFocused}
-        onFocusTable={handleFocusTable}
-      />
+      {bare ? null : (
+        <DataTableToolbar
+          table={table}
+          totalRows={pagination?.totalRows}
+          isLoading={isLoading}
+          enableGlobalFilter={enableGlobalFilter}
+          globalFilterPlaceholder={globalFilterPlaceholder}
+          enableViewOptions={enableViewOptions}
+          exportAction={exportAction}
+          viewSettings={toolbarViewSettings}
+          pageSizeOptions={pageSizeOptions}
+          includeAllPageSize={includeAllPageSize}
+          showPageSize={showPageSizeInInfiniteScroll || !isInfinite}
+          leading={toolbarLeading}
+          trailing={toolbarTrailing}
+          recordsCount={recordsCount}
+          recordsCountLabel={recordsCountLabel}
+          recordsCountNote={recordsCountNote}
+          enableTableFocus={enableTableFocus}
+          isTableFocused={isTableFocused}
+          onFocusTable={handleFocusTable}
+        />
+      )}
 
       {/* Top horizontal scrollbar mirror — `position: sticky` makes it follow
           the user as the page scrolls so they never have to scroll past all
@@ -1476,7 +1488,7 @@ export function DataTable<TData, TValue = unknown>({
 
       {footer ? <div className="border-t border-border">{footer}</div> : null}
 
-      {!isInfinite && (
+      {!isInfinite && !bare && (
         <DataTablePagination table={table} totalRows={pagination?.totalRows} />
       )}
     </Card>

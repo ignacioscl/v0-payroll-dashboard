@@ -5,14 +5,12 @@ import { useQuery } from '@tanstack/react-query'
 import {
   fetchInvoiceAuthors,
   fetchInvoiceDepartments,
-  fetchInvoiceDistricts,
   fetchInvoiceServices,
   fetchInvoiceWorkers,
-  type InvoiceDistrictOption,
   type InvoiceLookupOption,
 } from '@/lib/srs-invoices-api'
 
-export type { InvoiceDistrictOption, InvoiceLookupOption }
+export type { InvoiceLookupOption }
 
 export function useInvoiceDepartmentLookup(
   idDealer: string,
@@ -72,15 +70,6 @@ export function useInvoiceWorkerLookup(
     queryKey: ['invoice-worker-lookup', idDealer, search],
     queryFn: () => fetchInvoiceWorkers({ idDealer, search: search || undefined }),
     enabled: enabled && idDealer.length > 0,
-    staleTime: 60_000,
-  })
-}
-
-export function useInvoiceDistrictLookup(search: string, enabled: boolean) {
-  return useQuery({
-    queryKey: ['invoice-district-lookup', search],
-    queryFn: () => fetchInvoiceDistricts({ search: search || undefined }),
-    enabled,
     staleTime: 60_000,
   })
 }

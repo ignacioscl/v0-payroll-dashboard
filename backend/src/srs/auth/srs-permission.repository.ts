@@ -18,6 +18,20 @@ export const ROL_ACCION_INVOICE_CREATE = 16
  */
 export const ROL_ACCION_INVOICE_REACTIVATE = 157
 
+/**
+ * Legacy ROL_ACCION: Work Orders > Module Access (`show-rol-action-4`). Es la puerta de la pantalla Work Orders de PRO y de
+ * todo lo que ella pide (plans/plan-wo-v0-e0-preparacion, D7): se revisa en `WorkOrdersAccessService.assertScreenAccess`.
+ */
+export const ROL_ACCION_WO_MODULE_ACCESS = 4
+
+/**
+ * Legacy ROL_ACCION: Work Orders > View Survey Response. En la lista de Work Orders de PRO habilita los filtros de encuesta,
+ * también en el servidor (plans/plan-wo-v0-e1-lista, §15); legacy solo esconde las casillas.
+ */
+export const ROL_ACCION_WO_VIEW_SURVEY_RESPONSE = 77
+/** «Work Orders > View Piecework» (`RolAccion::$ID_ROL_ACCION_VIEW_PIECEWORK`): sin él, el historial no trae el piecework por empleado. */
+export const ROL_ACCION_WO_VIEW_PIECEWORK = 12
+
 /** Legacy ROL_ACCION: Work Orders > Delete WO (`api.invoice.php:880-905`; WO to be Billed, T5). */
 export const ROL_ACCION_WO_DELETE = 14
 

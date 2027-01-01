@@ -38,6 +38,8 @@ interface DataTableToolbarProps<TData> {
   enableViewOptions?: boolean
   /** The grid's own export button (built by Nest), at the right end. */
   exportAction?: React.ReactNode
+  /** Display settings of the grid, right after «Columns». */
+  viewSettings?: React.ReactNode
 
   pageSizeOptions?: number[]
   /** Adds an "All" option (server-side: `length: -1`). */
@@ -71,6 +73,7 @@ export function DataTableToolbar<TData>({
   globalFilterPlaceholder = 'Search…',
   enableViewOptions = true,
   exportAction,
+  viewSettings,
   pageSizeOptions = [10, 25, 50, 100],
   includeAllPageSize = false,
   showPageSize = true,
@@ -287,6 +290,7 @@ export function DataTableToolbar<TData>({
         )}
 
         {enableViewOptions && <DataTableViewOptions table={table} />}
+        {viewSettings}
 
         {exportAction}
       </div>
