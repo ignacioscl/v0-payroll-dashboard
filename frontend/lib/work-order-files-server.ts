@@ -29,7 +29,8 @@ import {
  *    esté ahí;
  * 4. responde con encabezados seguros y `Cache-Control: private, no-store`.
  *
- * Solo se lee: desde la lista no se sube ni se borra nada. Al Node no viaja ninguna credencial (legacy tampoco manda).
+ * Solo se lee: desde la lista no se sube ni se borra nada. Al Node viaja la credencial de la sesión: comprueba que la WO
+ * sea de quien pide (plans/plan-bug-node-sin-login).
  */
 
 const NO_STORE = 'private, no-store'
@@ -37,13 +38,18 @@ const NO_STORE = 'private, no-store'
 interface FilesAccess {
   idCar: number
   env: WoFilesEnv
+  token: string
 }
 
 const notFound = () => NextResponse.json({ error: 'Not found' }, { status: 404, headers: { 'Cache-Control': NO_STORE } })
 
 /** Pedido al Node con tiempo máximo hasta los encabezados; la bajada del archivo no se corta. */
-export function fetchNodeWoFiles(path: string): Promise<Response> {
-  return fetchWithHeadersTimeout(`${getSrsNodeApiBaseUrl()}${path}`, { method: 'GET', cache: 'no-store' }, NODE_WO_FILES_TIMEOUT_MS)
+export function fetchNodeWoFiles(path: string, token: string): Promise<Response> {
+  return fetchWithHeadersTimeout(
+    `${getSrsNodeApiBaseUrl()}${path}`,
+    { method: 'GET', cache: 'no-store', headers: { Authorization: token } },
+    NODE_WO_FILES_TIMEOUT_MS,
+  )
 }
 
 /** Paso 1: la sesión y el permiso sobre la WO. Devuelve la respuesta de error ya armada, o el auto y el ambiente. */
@@ -67,12 +73,12 @@ async function filesAccess(idInvoiceRaw: string): Promise<{ error: NextResponse 
   if (!Number.isInteger(idCar) || idCar <= 0 || (data?.env !== 'production' && data?.env !== 'test')) {
     return { error: NextResponse.json({ error: 'Unexpected response' }, { status: 502, headers: { 'Cache-Control': NO_STORE } }) }
   }
-  return { idInvoice, access: { idCar, env: data.env } }
+  return { idInvoice, access: { idCar, env: data.env, token: session.token } }
 }
 
 /** Paso 2: los nombres que tiene el Node para esa WO. `null` si el Node no contestó bien. */
 async function nodeFileNames(kind: WoFileKind, idInvoice: number, access: FilesAccess): Promise<string[] | null> {
-  const upstream = await fetchNodeWoFiles(nodeWoFilesListPath(kind, access.idCar, idInvoice, access.env))
+  const upstream = await fetchNodeWoFiles(nodeWoFilesListPath(kind, access.idCar, idInvoice, access.env), access.token)
   // Sin carpeta para esa WO: no hay archivos.
   if (upstream.status === 404) return []
   if (!upstream.ok) return null
@@ -123,7 +129,7 @@ export async function woFileResponse(kind: WoFileKind, idInvoiceRaw: string, fil
     if (!files) return NextResponse.json({ error: 'Files' }, { status: 502, headers: { 'Cache-Control': NO_STORE } })
     // El nombre tiene que ser uno de los que listó el Node: si no, 404 sin pedir el archivo.
     if (!files.includes(name)) return notFound()
-    upstream = await fetchNodeWoFiles(nodeWoFilePath(kind, auth.access.idCar, auth.idInvoice, name, auth.access.env))
+    upstream = await fetchNodeWoFiles(nodeWoFilePath(kind, auth.access.idCar, auth.idInvoice, name, auth.access.env), auth.access.token)
   } catch (err) {
     return upstreamErrorResponse(err)
   }
