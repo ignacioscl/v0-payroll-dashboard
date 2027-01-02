@@ -29,7 +29,7 @@ function listen(server: http.Server): Promise<string> {
 
 /** Lo que cada servidor falso recibió y lo que contesta. */
 const nest = { calls: [] as { url: string; headers: http.IncomingHttpHeaders }[], status: 200, body: { idCar: 77, env: 'production' } as unknown }
-const node = { calls: [] as string[], list: ['a.jpg', 'scan.pdf', 'b.PNG'] as unknown, listStatus: 200 }
+const node = { calls: [] as string[], auth: [] as (string | undefined)[], list: ['a.jpg', 'scan.pdf', 'b.PNG'] as unknown, listStatus: 200 }
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3])
 
 let nestServer: http.Server
@@ -47,6 +47,7 @@ beforeAll(async () => {
   nodeServer = http.createServer((req, res) => {
     const url = req.url ?? ''
     node.calls.push(url)
+    node.auth.push(req.headers.authorization)
     if (/^\/\d+\/(invoice|wo)\/\d+(\?env=test)?$/.test(url)) {
       res.writeHead(node.listStatus, { 'Content-Type': 'application/json' })
       res.end(JSON.stringify(node.list))
@@ -73,6 +74,7 @@ beforeEach(() => {
   nest.status = 200
   nest.body = { idCar: 77, env: 'production' }
   node.calls = []
+  node.auth = []
   node.list = ['a.jpg', 'scan.pdf', 'b.PNG']
   node.listStatus = 200
   process.env.SRS_NODE_API_URL = nodeUrl
@@ -149,6 +151,15 @@ describe('la lista', () => {
     expect(await (await list('photos')).json()).toEqual({ files: ['ok_1.jpg'] })
     node.listStatus = 404
     expect(await (await list('photos')).json()).toEqual({ files: [] })
+  })
+})
+
+describe('la credencial', () => {
+  it('la lista y el archivo le llegan al Node con la credencial de la sesión, nunca en la dirección', async () => {
+    await file('photos', 'a.jpg')
+    await list('attachments')
+    expect(node.auth).toEqual(['tok', 'tok', 'tok'])
+    expect(node.calls.join(' ')).not.toContain('tok')
   })
 })
 
